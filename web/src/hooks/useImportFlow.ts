@@ -263,18 +263,18 @@ export const useImportFlow = () => {
 			return;
 		}
 		setError(null);
+		// Ids are never reused. They used to be derived from the file and its
+		// position, so a file removed and added again got its old id back, and
+		// submit() skipped it for good because removedRef still held that id.
+		const stamped = next.map((file) => ({ file, id: crypto.randomUUID() }));
 		setQueue((prev) => {
 			const seen = new Set(prev.map((item) => fileKey(item.file)));
 			const merged = [...prev];
-			for (const file of next) {
+			for (const { file, id } of stamped) {
 				const key = fileKey(file);
 				if (seen.has(key)) continue;
 				seen.add(key);
-				merged.push({
-					id: `${key}-${merged.length}`,
-					file,
-					status: "queued",
-				});
+				merged.push({ id, file, status: "queued" });
 			}
 			return merged;
 		});
