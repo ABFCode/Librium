@@ -70,6 +70,118 @@ describe("useBookmarkSync in-flight operations", () => {
 		const tombstone = await db.bookmarks.toCollection().first();
 		expect(tombstone?.deletedAt).toBeGreaterThan(0);
 	});
+
+	it("a delete during an in-flight create is not resurrected when the create lands", async () => {
+		let resolveCreate: (id: string) => void = () => {};
+		mocks.createBookmark.mockImplementation(
+			() =>
+				new Promise<string>((resolve) => {
+					resolveCreate = resolve;
+				}),
+		);
+		// The server list has loaded and does not contain the bookmark yet: the
+		// create is still travelling.
+		mocks.remote = [];
+		const { result, rerender } = await renderHook(() =>
+			useBookmarkSync({ bookId: "book_inflight", canQuery: true }),
+		);
+
+		const clientKey = await result.current.createBookmark({
+			sectionIndex: 3,
+			blockIndex: 0,
+			offset: 0,
+		});
+		await expect.poll(() => mocks.createBookmark.mock.calls.length).toBe(1);
+		await result.current.deleteBookmark(clientKey ?? "missing");
+		// Give the merge a chance to run against the stale (empty) server list.
+		// It must not conclude "never landed" and drop the tombstone.
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(
+			(await db.bookmarks.get(clientKey ?? ""))?.deletedAt,
+		).toBeGreaterThan(0);
+
+		// The create lands. Convex reflects a mutation in query results before
+		// resolving it, so the server list shows the bookmark alive first.
+		mocks.remote = [
+			{
+				_id: "bm_inflight_1",
+				clientKey,
+				sectionIndex: 3,
+				blockIndex: 0,
+				offset: 0,
+				createdAt: 111,
+			},
+		];
+		resolveCreate("bm_inflight_1");
+		await rerender();
+
+		await expect.poll(() => mocks.deleteBookmark.mock.calls.length).toBe(1);
+		expect(mocks.deleteBookmark).toHaveBeenCalledWith({
+			bookmarkId: "bm_inflight_1",
+		});
+		expect(result.current.bookmarks).toHaveLength(0);
+	});
+
+	it("a create that was never sent is dropped locally when deleted", async () => {
+		// Signed out / offline: nothing is pushed, so there is nothing to undo
+		// on the server and the tombstone can go as soon as the list is known.
+		mocks.remote = [];
+		const { result } = await renderHook(() =>
+			useBookmarkSync({ bookId: "book_unsent", canQuery: false }),
+		);
+		const clientKey = await result.current.createBookmark({
+			sectionIndex: 1,
+			blockIndex: 0,
+			offset: 0,
+		});
+		await result.current.deleteBookmark(clientKey ?? "missing");
+		await expect
+			.poll(async () => await db.bookmarks.get(clientKey ?? ""))
+			.toBeUndefined();
+		expect(mocks.createBookmark).not.toHaveBeenCalled();
+	});
+
+	it("a deleted create whose response was lost is resolved by resending it", async () => {
+		// The create was sent in an earlier page life; its response never came
+		// back, so there is no server id to delete by.
+		await db.bookmarks.put({
+			clientKey: "lost-response",
+			bookId: "book_lost",
+			sectionIndex: 1,
+			blockIndex: 0,
+			offset: 0,
+			createdAt: 1,
+			deletedAt: 2,
+			dirty: 1,
+			createSent: 1,
+		});
+		mocks.remote = [];
+		mocks.createBookmark.mockImplementation(async () => {
+			mocks.remote = [
+				{
+					_id: "bm_lost_1",
+					clientKey: "lost-response",
+					sectionIndex: 1,
+					blockIndex: 0,
+					offset: 0,
+					createdAt: 1,
+				},
+			];
+			return "bm_lost_1";
+		});
+		await renderHook(() =>
+			useBookmarkSync({ bookId: "book_lost", canQuery: true }),
+		);
+
+		// The idempotent create returns the server id, then the delete follows.
+		await expect.poll(() => mocks.deleteBookmark.mock.calls.length).toBe(1);
+		expect(mocks.createBookmark).toHaveBeenCalledWith(
+			expect.objectContaining({ clientKey: "lost-response" }),
+		);
+		expect(mocks.deleteBookmark).toHaveBeenCalledWith({
+			bookmarkId: "bm_lost_1",
+		});
+	});
 });
 
 describe("useBookmarkSync delete resurrection", () => {
