@@ -92,8 +92,7 @@ export const quotaExceededError = (usedBytes: number, limitBytes: number) =>
 	});
 
 export type QuotaCheck =
-	| { ok: true }
-	| { ok: false; usedBytes: number; limitBytes: number };
+	{ ok: true } | { ok: false; usedBytes: number; limitBytes: number };
 
 /**
  * THE quota policy — the fast-fail pre-check (registerImport) and the

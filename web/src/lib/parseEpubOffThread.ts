@@ -1,8 +1,7 @@
 import { type EpubPayload, parseEpubToPayload } from "./epub";
 
 type WorkerResult =
-	| { ok: true; payload: EpubPayload }
-	| { ok: false; error: string };
+	{ ok: true; payload: EpubPayload } | { ok: false; error: string };
 
 /**
  * Parse an EPUB off the main thread so multi-thousand-chapter imports don't

@@ -143,11 +143,7 @@ export type LocalPendingUpload = {
 };
 
 export type ReaderSettingField =
-	| "fontScale"
-	| "lineHeight"
-	| "contentWidth"
-	| "theme"
-	| "fontFamily";
+	"fontScale" | "lineHeight" | "contentWidth" | "theme" | "fontFamily";
 
 export type LocalReaderSettings = {
 	key: "reader";

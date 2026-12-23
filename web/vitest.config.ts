@@ -84,9 +84,9 @@ export default defineConfig({
 						fileParallelism: false,
 						provider: playwright(),
 						instances: [{ browser: "chromium" }],
-						headless:
-							process.env.VITEST_BROWSER_HEADLESS === "true" ||
-							Boolean(process.env.CI),
+						// Headless unless explicitly asked otherwise: a headed run
+						// pops browser windows onto the developer's desktop.
+						headless: process.env.VITEST_BROWSER_HEADLESS !== "false",
 					},
 				},
 			},

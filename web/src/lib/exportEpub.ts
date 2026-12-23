@@ -35,8 +35,7 @@ async function localIdentity(bookId: string): Promise<{
 }
 
 type WorkerResult =
-	| { ok: true; bytes: Uint8Array }
-	| { ok: false; error: string };
+	{ ok: true; bytes: Uint8Array } | { ok: false; error: string };
 
 // In-page rewrite, lazily loaded so spine's writer never weighs down the
 // main bundle — the fallback when module workers can't run here.

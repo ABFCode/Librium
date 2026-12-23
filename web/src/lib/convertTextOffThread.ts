@@ -11,8 +11,7 @@ export function isTextImport(fileName: string): boolean {
 }
 
 type WorkerResult =
-	| { ok: true; bytes: Uint8Array }
-	| { ok: false; error: string };
+	{ ok: true; bytes: Uint8Array } | { ok: false; error: string };
 
 function convertInPage(
 	bytes: Uint8Array,
