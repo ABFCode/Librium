@@ -11,7 +11,7 @@ export function LocalDatabaseBoundary({
 }: {
 	children: React.ReactNode;
 }) {
-	const { data: session, isPending } = authClient.useSession();
+	const { data: session, isPending, error } = authClient.useSession();
 	const userId = session?.user.id ?? null;
 	const [mountedUserId, setMountedUserId] = useState(storedUserId);
 	const [isOnline, setIsOnline] = useState(() =>
@@ -40,7 +40,12 @@ export function LocalDatabaseBoundary({
 		// Keep the last confirmed account database active; RequireAuth applies the
 		// same previously-authenticated rule before it renders protected routes.
 		// A confirmed online sign-out still tears the database down below.
-		if (!isOnline && !userId && mountedUserId) {
+		//
+		// "Offline" includes a session check that FAILED. The online flag alone
+		// is not trustworthy: browsers fire stray `online` events and report
+		// online whenever an interface is up, even with the auth server
+		// unreachable. Only an answer from the server can end a session.
+		if (!userId && mountedUserId && (!isOnline || error)) {
 			return;
 		}
 		// Already bound to the right database (covers both signed-in and the
@@ -66,7 +71,7 @@ export function LocalDatabaseBoundary({
 		return () => {
 			cancelled = true;
 		};
-	}, [userId, mountedUserId, isPending, isOnline]);
+	}, [userId, mountedUserId, isPending, isOnline, error]);
 
 	// Never render an authenticated user's routes against the previous user's
 	// live Dexie binding. The effect switches synchronously, then this keyed
