@@ -64,6 +64,10 @@ export type LocalBookmark = {
 	// 1 = create or delete not yet acknowledged by the server.
 	dirty: 0 | 1;
 	convexId?: string;
+	// 1 = the create has been handed to the server at least once. Until it is
+	// acknowledged (convexId), the server may or may not hold the row, so a
+	// delete cannot be settled by dropping the local copy.
+	createSent?: 1;
 };
 
 export type LocalProgress = {

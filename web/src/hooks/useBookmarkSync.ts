@@ -108,11 +108,15 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 			// Local rows that reference a server row that no longer exists
 			// (hard-deleted/compacted): purge. Rows without a convexId are pending
 			// creates — unless they are tombstoned creates that never landed.
+			// A create that was sent but not yet acknowledged is neither: this
+			// server list may simply predate it. Dropping its tombstone here let
+			// the bookmark come back once the create landed; the push pass
+			// resolves it instead.
 			for (const l of localAll) {
 				try {
 					if (l.convexId && !remoteIds.has(l.convexId)) {
 						await syncDb.bookmarks.delete(l.clientKey);
-					} else if (!l.convexId && l.deletedAt) {
+					} else if (!l.convexId && l.deletedAt && !l.createSent) {
 						const landed = remote.some((r) => r.clientKey === l.clientKey);
 						if (!landed) {
 							await syncDb.bookmarks.delete(l.clientKey);
@@ -164,10 +168,24 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 								.modify((row) => {
 									row.dirty = 0;
 								});
+							continue;
 						}
-						// No convexId: an unacknowledged create — the merge pass settles
-						// it once the server list confirms whether it landed.
-						continue;
+						// No convexId and never sent: the merge pass drops it.
+						if (!l.createSent) {
+							continue;
+						}
+						// Sent but unacknowledged (response lost, or an abandoned
+						// pass): resend the idempotent create below to learn the
+						// server id; the tombstone stays dirty and the next pass
+						// deletes it.
+					}
+					if (!l.createSent) {
+						await syncDb.bookmarks
+							.where("clientKey")
+							.equals(l.clientKey)
+							.modify((row) => {
+								row.createSent = 1;
+							});
 					}
 					const id = await createRemote({
 						bookId: bookId as never,
