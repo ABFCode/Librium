@@ -152,6 +152,12 @@ jobs:
       - name: Run e2e
         run: pnpm test:e2e
 
+      # Production build served by the real service worker, then a cold start
+      # with the network off. Offline reading is the core promise; this spec
+      # is the only thing that exercises it end to end.
+      - name: Run offline PWA e2e
+        run: pnpm test:e2e:offline
+
       - name: Stop Convex
         if: always()
         run: |

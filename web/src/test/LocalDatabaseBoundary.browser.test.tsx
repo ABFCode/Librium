@@ -15,6 +15,7 @@ import { db, forgetActiveUserDatabase } from "../lib/db";
 type SessionState = {
 	data: { user: { id: string } } | null;
 	isPending: boolean;
+	error?: Error | null;
 };
 const store = vi.hoisted(() => {
 	let value: SessionState = { data: null, isPending: false };
@@ -153,5 +154,41 @@ describe("LocalDatabaseBoundary account lifecycle", () => {
 		});
 		window.dispatchEvent(new Event("online"));
 		await expect.poll(() => db.name).toBe("librium:signed-out");
+	});
+
+	it("keeps the account database when the session check fails, even if the browser claims to be online", async () => {
+		// Offline cold start: the session request fails with a network error.
+		const { activateUserDatabase } = await import("../lib/db");
+		activateUserDatabase(USER);
+		const unreachable: SessionState = {
+			data: null,
+			isPending: false,
+			error: new TypeError("Failed to fetch"),
+		};
+		store.set(unreachable);
+		Object.defineProperty(window.navigator, "onLine", {
+			configurable: true,
+			value: false,
+		});
+		await render(
+			<LocalDatabaseBoundary>
+				<div>offline library</div>
+			</LocalDatabaseBoundary>,
+		);
+
+		// A stray `online` event arrives (seen in Chromium while still offline,
+		// and the normal state on a network with no route to the server). The
+		// retried session check fails again.
+		window.dispatchEvent(new Event("online"));
+		store.set({ data: null, isPending: true });
+		store.set({ ...unreachable });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(db.name).toBe(dbFor(USER));
+		expect(localStorage.getItem("librium:activeLocalUser")).toBe(USER);
+
+		// A real answer from the server is still authoritative.
+		store.set(signedOut);
+		await expect.poll(() => db.name).toBe("librium:signed-out");
+		expect(localStorage.getItem("librium:activeLocalUser")).toBe(null);
 	});
 });
