@@ -76,12 +76,13 @@ export default defineConfig({
 					// node project.
 					setupFiles: ["./src/test/setup.ts"],
 					include: ["src/test/**/*.browser.test.{ts,tsx}"],
+					// These component suites mock shared modules such as convex/react.
+					// Run files serially so a slower CI browser cannot observe another
+					// file's mock graph while Vite is still loading it. (Vitest 5 moved
+					// this from the browser block to the project level.)
+					fileParallelism: false,
 					browser: {
 						enabled: true,
-						// These component suites mock shared modules such as convex/react.
-						// Run files serially so a slower CI browser cannot observe another
-						// file's mock graph while Vite is still loading it.
-						fileParallelism: false,
 						provider: playwright(),
 						instances: [{ browser: "chromium" }],
 						// Headless unless explicitly asked otherwise: a headed run

@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -144,7 +144,7 @@ describe("quota invariant under arbitrary interleavings", () => {
 					}),
 					{ minLength: 1, maxLength: 6 },
 				),
-				fc.infiniteStream(fc.boolean()),
+				fc.iterator(fc.boolean()),
 				async (specs, coins) => {
 					const { t, as } = await seed();
 					const limit = 1 * MB;
