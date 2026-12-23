@@ -100,6 +100,35 @@ describe("useImportFlow queue removal", () => {
 		expect(result.current.queue).toHaveLength(0);
 	});
 
+	it("imports a file that was removed and then added again", async () => {
+		const { result, act } = await renderHook(() => useImportFlow());
+		const files = [epub("a.epub"), epub("b.epub")];
+		await act(() => {
+			result.current.addFiles(files);
+		});
+		await act(() => {
+			result.current.clearQueued();
+		});
+		// Changed their mind: the same files go back in.
+		await act(() => {
+			result.current.addFiles(files);
+		});
+		expect(result.current.files).toHaveLength(2);
+		let run: Promise<void> = Promise.resolve();
+		await act(() => {
+			run = result.current.submit();
+		});
+		await act(async () => {
+			await run;
+		});
+		// Both were attempted (and fail fast on the bogus bytes). Neither may be
+		// left sitting on "queued".
+		expect(result.current.queue.map((item) => item.status)).toEqual([
+			"failed",
+			"failed",
+		]);
+	});
+
 	it("skips a queued item removed while an earlier one is importing", async () => {
 		const { result, act } = await renderHook(() => useImportFlow());
 		await act(() => {

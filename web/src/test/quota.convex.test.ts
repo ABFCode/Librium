@@ -144,7 +144,9 @@ describe("quota invariant under arbitrary interleavings", () => {
 					}),
 					{ minLength: 1, maxLength: 6 },
 				),
-				fc.iterator(fc.boolean()),
+				// Never-ending: fast-check 5's iterator may otherwise be finite or
+				// empty, and an exhausted coin stream would skip every delete below.
+				fc.iterator(fc.boolean(), { minLength: Number.POSITIVE_INFINITY }),
 				async (specs, coins) => {
 					const { t, as } = await seed();
 					const limit = 1 * MB;

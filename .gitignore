@@ -29,3 +29,5 @@ uploads/
 testbooks/
 web/src/test/__screenshots__/
 web/.vitest-attachments/
+# Vitest 5 moved failure screenshots here.
+web/.vitest/
