@@ -268,7 +268,7 @@ function buildSectionBlocks(
 		);
 		for (let i = 0; i < list.length; i++) {
 			const target = list[i];
-			let start = target.blockIndex < 0 ? 0 : target.blockIndex;
+			let start = Math.max(target.blockIndex, 0);
 			if (start > blocks.length) start = blocks.length;
 			let end = blocks.length;
 			for (let j = i + 1; j < list.length; j++) {

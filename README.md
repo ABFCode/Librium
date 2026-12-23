@@ -68,7 +68,7 @@ cd web
 pnpm test
 ```
 
-Browser tests run headless by default in CI. To see the browser locally:
+Browser tests run headless by default. To see the browser locally:
 ```
 cd web
 VITEST_BROWSER_HEADLESS=false pnpm test:watch

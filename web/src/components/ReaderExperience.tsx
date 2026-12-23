@@ -978,7 +978,7 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 		if (effectiveProgress === null && !initialProgressRef.current) {
 			initialProgressRef.current = true;
 			void saveProgress({
-				sectionIndex: activeIndex >= 0 ? activeIndex : 0,
+				sectionIndex: Math.max(activeIndex, 0),
 				blockIndex: 0,
 				blockOffset: 0,
 			});

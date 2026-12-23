@@ -6,11 +6,7 @@ import type { MetadataCandidate } from "../../convex/metadataProviders";
 // without the user seeing current vs proposed and leaving the box checked.
 
 export type DiffField =
-	| "title"
-	| "author"
-	| "series"
-	| "description"
-	| "subjects";
+	"title" | "author" | "series" | "description" | "subjects";
 
 export type FieldDiff = {
 	field: DiffField;
