@@ -62,9 +62,9 @@ function PrivacyPage() {
 					</h2>
 					<p>
 						Whoever runs Librium has a page listing each account's email
-						address, name, plan, number of books, storage used, when it last
-						read, and the browsers it is signed in on. It doesn't show which
-						books you have or what you read.
+						address, name, plan, number of books, storage used, when it was last
+						used to read, and the browsers it is signed in on. It doesn't show
+						which books you have or what you read.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">Payments</h2>
