@@ -27,4 +27,12 @@ describe("Cloudflare Pages security headers", () => {
 			"Cache-Control: no-cache, no-store, must-revalidate",
 		);
 	});
+
+	// Pages answers a missing file with index.html and status 200, also for a
+	// file whose deploy is still spreading. A long cache rule applies to that
+	// answer too and leaves the site blank. The service worker already keeps
+	// the real files on the device, so the rule isn't needed.
+	it("never lets a wrong answer be cached for long", () => {
+		expect(headers).not.toMatch(/immutable|max-age=(?!31536000; include)[1-9]/);
+	});
 });
