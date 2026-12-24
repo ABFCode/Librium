@@ -5,6 +5,7 @@ import {
 } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import {
 	type ActionCtx,
 	action,
@@ -13,6 +14,7 @@ import {
 	type QueryCtx,
 	query,
 } from "./_generated/server";
+import { logAdminAction } from "./adminLog";
 import { createAuth, siteUrl } from "./auth";
 import { findSuspension } from "./authHelpers";
 import { readSignupsOpen } from "./authPolicy";
@@ -21,8 +23,14 @@ import {
 	hasPaidSupporter,
 	isBillingConfigured,
 	type Plan,
+	paidSubscription,
 } from "./billing";
-import { hasBounceReports, isEmailConfigured, lastEmailOf } from "./email";
+import {
+	accountEmails,
+	describeEmail,
+	hasBounceReports,
+	isEmailConfigured,
+} from "./email";
 import { limitBytesForPlan, quotaEnforced } from "./quota";
 
 // Backend of the /admin page. These functions are PUBLIC endpoints that read
@@ -76,6 +84,8 @@ export const siteStatus = query({
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
 			emailConfigured: isEmailConfigured(),
 			bounceReportsOn: hasBounceReports(),
+			freeLimitBytes: limitBytesForPlan("free"),
+			supporterLimitBytes: limitBytesForPlan("supporter"),
 		};
 	},
 });
@@ -91,6 +101,7 @@ export const setSignupsOpen = mutation({
 		} else {
 			await ctx.db.insert("siteSettings", next);
 		}
+		await logAdminAction(ctx, args.open ? "signupsOpened" : "signupsClosed");
 	},
 });
 
@@ -121,6 +132,8 @@ const hasPassword = async (
 	return account !== null;
 };
 
+const RECENT_MS = 92 * 24 * 60 * 60 * 1000;
+
 const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 	const hasFreeSupporter = !!(await findSupporterGrant(ctx, authUser._id));
 	const planOf = (hasPaid: boolean) => {
@@ -132,6 +145,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 			limitBytes: limitBytesForPlan(plan),
 		};
 	};
+	const lastEmail = await accountEmails(ctx, authUser._id).first();
 	const base = {
 		id: authUser._id,
 		email: authUser.email,
@@ -140,7 +154,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		createdAt: authUser.createdAt,
 		isAdmin: authUser.email.toLowerCase() === adminEmail(),
 		isSuspended: (await findSuspension(ctx, authUser._id)) !== null,
-		lastEmail: await lastEmailOf(ctx, authUser._id),
+		lastEmail: lastEmail && (await describeEmail(ctx, lastEmail)),
 	};
 	const user = await ctx.db
 		.query("users")
@@ -156,6 +170,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 			hasSignedIn: false,
 			isInvitePending: !(await hasPassword(ctx, authUser._id)),
 			bookCount: 0,
+			recentBookTimes: [],
 			usedBytes: 0,
 			lastReadAt: null,
 		};
@@ -175,6 +190,10 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		hasSignedIn: true,
 		isInvitePending: false,
 		bookCount: books.length,
+		// When the last three months' books were added, for the chart.
+		recentBookTimes: books
+			.map((book) => book.createdAt)
+			.filter((time) => time > Date.now() - RECENT_MS),
 		// Same rule as quota.attachedUsageBytes: only backed-up files count.
 		usedBytes: books.reduce(
 			(total, book) => total + (book.epubKey ? (book.fileSize ?? 0) : 0),
@@ -199,16 +218,132 @@ export const listAccounts = query({
 			{
 				model: "user",
 				sortBy: { field: "createdAt", direction: "desc" },
-				paginationOpts: {
-					numItems: args.paginationOpts.numItems,
-					cursor: args.paginationOpts.cursor,
-				},
+				// All of it: endCursor is what keeps pages from overlapping when an
+				// account is added or deleted while the list is open.
+				paginationOpts: args.paginationOpts,
 			},
 		);
 		return {
 			page: await Promise.all(result.page.map((u) => accountRow(ctx, u))),
 			isDone: result.isDone,
 			continueCursor: result.continueCursor,
+		};
+	},
+});
+
+/** How many people read on each of the last three months' days. */
+export const dailyReaders = query({
+	args: {},
+	handler: async (ctx) => {
+		await requireAdmin(ctx);
+		const days = await ctx.db
+			.query("dailyStats")
+			.withIndex("by_day", (q) => q.gt("day", Date.now() - RECENT_MS))
+			.collect();
+		return days.map(({ day, activeReaders }) => ({ day, activeReaders }));
+	},
+});
+
+/** Every auth email sent, newest first. */
+export const listEmails = query({
+	args: { paginationOpts: paginationOptsValidator },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		const result = await ctx.db
+			.query("accountEmails")
+			.order("desc")
+			.paginate(args.paginationOpts);
+		return {
+			...result,
+			page: await Promise.all(
+				result.page.map((email) => describeEmail(ctx, email)),
+			),
+		};
+	},
+});
+
+const logEntry = ({ _id, action, externalId, createdAt }: Doc<"adminLog">) => ({
+	id: _id,
+	action,
+	externalId,
+	createdAt,
+});
+
+/** What was done on this page lately, newest first. */
+export const recentActions = query({
+	args: {},
+	handler: async (ctx) => {
+		await requireAdmin(ctx);
+		const entries = await ctx.db.query("adminLog").order("desc").take(300);
+		return entries.map(logEntry);
+	},
+});
+
+// "Chrome on Windows". The full text and the IP address stay on the server.
+const describeDevice = (userAgent: string): string => {
+	const find = (names: [RegExp, string][]) =>
+		names.find(([pattern]) => pattern.test(userAgent))?.[1];
+	const browser = find([
+		[/Edg/, "Edge"],
+		[/OPR|Opera/, "Opera"],
+		[/Firefox|FxiOS/, "Firefox"],
+		[/Chrome|CriOS/, "Chrome"],
+		[/Safari/, "Safari"],
+	]);
+	const system = find([
+		[/iPhone/, "iPhone"],
+		[/iPad/, "iPad"],
+		[/Android/, "Android"],
+		[/Windows/, "Windows"],
+		[/Mac OS/, "Mac"],
+		[/CrOS/, "Chromebook"],
+		[/Linux/, "Linux"],
+	]);
+	return browser && system
+		? `${browser} on ${system}`
+		: (browser ?? system ?? "Unknown device");
+};
+
+/** What the account's own page shows beyond its row in the list. */
+export const accountDetail = query({
+	args: { id: v.string() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		const user = await ctx.db
+			.query("users")
+			.withIndex("by_external_id", (q) =>
+				q.eq("authProvider", "better-auth").eq("externalId", args.id),
+			)
+			.first();
+		const sessions: {
+			page: { _id: string; userAgent?: string | null; updatedAt: number }[];
+		} = await ctx.runQuery(components.betterAuth.adapter.findMany, {
+			model: "session",
+			where: [
+				{ field: "userId", value: args.id },
+				{ field: "expiresAt", operator: "gt", value: Date.now() },
+			],
+			paginationOpts: { numItems: 50, cursor: null },
+		});
+		const emails = await accountEmails(ctx, args.id).take(20);
+		const entries = await ctx.db
+			.query("adminLog")
+			.withIndex("by_external_id", (q) => q.eq("externalId", args.id))
+			.order("desc")
+			.take(20);
+		return {
+			subscription: user && (await paidSubscription(ctx, user._id)),
+			devices: sessions.page
+				.map((session) => ({
+					id: session._id,
+					name: describeDevice(session.userAgent ?? ""),
+					lastSeenAt: session.updatedAt,
+				}))
+				.sort((a, b) => b.lastSeenAt - a.lastSeenAt),
+			emails: await Promise.all(
+				emails.map((email) => describeEmail(ctx, email)),
+			),
+			actions: entries.map(logEntry),
 		};
 	},
 });
@@ -256,7 +391,7 @@ export const inviteAccount = action({
 		// One line, sane length: it goes into an email.
 		const name = args.name.replace(/\s+/g, " ").trim().slice(0, 80);
 		const now = Date.now();
-		await ctx.runMutation(components.betterAuth.adapter.create, {
+		const user = await ctx.runMutation(components.betterAuth.adapter.create, {
 			input: {
 				model: "user",
 				data: {
@@ -267,6 +402,10 @@ export const inviteAccount = action({
 					updatedAt: now,
 				},
 			},
+		});
+		await ctx.runMutation(internal.adminLog.logInternal, {
+			action: "invited",
+			externalId: user._id,
 		});
 		await sendLink(ctx, email, { name });
 		return { emailSent: isEmailConfigured() };
@@ -288,18 +427,42 @@ export const setFreeSupporter = mutation({
 			throw new ConvexError("That account no longer exists.");
 		}
 		const grant = await findSupporterGrant(ctx, user._id);
-		if (args.free && !grant) {
+		if (args.free === Boolean(grant)) {
+			return;
+		}
+		await logAdminAction(
+			ctx,
+			args.free ? "supporterGiven" : "supporterRemoved",
+			user._id,
+		);
+		if (!grant) {
 			await ctx.db.insert("supporterGrants", {
 				externalId: user._id,
 				createdAt: Date.now(),
 			});
-		} else if (!args.free && grant) {
+		} else {
 			await ctx.db.delete("supporterGrants", grant._id);
 		}
 	},
 });
 
-/** Email someone a link to choose a new password. */
+const endSessions = async (ctx: MutationCtx, authUserId: string) => {
+	// Each round deletes what it reads, so always start from the top.
+	for (let isDone = false; !isDone; ) {
+		const result: { isDone: boolean } = await ctx.runMutation(
+			components.betterAuth.adapter.deleteMany,
+			{
+				input: {
+					model: "session",
+					where: [{ field: "userId", value: authUserId }],
+				},
+				paginationOpts: { cursor: null, numItems: 100 },
+			},
+		);
+		isDone = result.isDone;
+	}
+};
+
 /**
  * Lock someone out without deleting anything, or let them back in. It ends
  * their sessions; auth.ts refuses new ones and requireViewerUserId refuses
@@ -318,6 +481,13 @@ export const setSuspended = mutation({
 			throw new ConvexError("That account no longer exists.");
 		}
 		const existing = await findSuspension(ctx, user._id);
+		if (args.suspended !== (existing !== null)) {
+			await logAdminAction(
+				ctx,
+				args.suspended ? "suspended" : "unsuspended",
+				user._id,
+			);
+		}
 		if (!args.suspended) {
 			if (existing) {
 				await ctx.db.delete("suspensions", existing._id);
@@ -330,20 +500,21 @@ export const setSuspended = mutation({
 				createdAt: Date.now(),
 			});
 		}
-		// Each round deletes what it reads, so always start from the top.
-		for (let isDone = false; !isDone; ) {
-			const result: { isDone: boolean } = await ctx.runMutation(
-				components.betterAuth.adapter.deleteMany,
-				{
-					input: {
-						model: "session",
-						where: [{ field: "userId", value: user._id }],
-					},
-					paginationOpts: { cursor: null, numItems: 100 },
-				},
-			);
-			isDone = result.isDone;
+		await endSessions(ctx, user._id);
+	},
+});
+
+/** For a lost or shared device. Their password keeps working. */
+export const signOutEverywhere = mutation({
+	args: { email: v.string() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		const user = await findAuthUser(ctx, normalizeEmail(args.email));
+		if (!user) {
+			throw new ConvexError("That account no longer exists.");
 		}
+		await endSessions(ctx, user._id);
+		await logAdminAction(ctx, "signedOut", user._id);
 	},
 });
 
@@ -362,11 +533,12 @@ export const sendPasswordLink = action({
 		}
 		// Without a name, the start of the address was saved as one.
 		const name = user.name === user.email.split("@")[0] ? "" : user.name;
-		await sendLink(
-			ctx,
-			email,
-			(await hasPassword(ctx, user._id)) ? undefined : { name },
-		);
+		const isReset = await hasPassword(ctx, user._id);
+		await sendLink(ctx, email, isReset ? undefined : { name });
+		await ctx.runMutation(internal.adminLog.logInternal, {
+			action: isReset ? "passwordLinkSent" : "inviteResent",
+			externalId: user._id,
+		});
 		return { emailSent: isEmailConfigured() };
 	},
 });
@@ -383,6 +555,7 @@ export const deleteAccount = action({
 			internal.admin.deleteUserAccount,
 			{ email, confirm: "DELETE" },
 		);
+		await ctx.runMutation(internal.adminLog.logInternal, { action: "deleted" });
 		return { deletedBooks };
 	},
 });

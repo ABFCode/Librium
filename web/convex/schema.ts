@@ -253,8 +253,8 @@ const suspensions = defineTable({
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
-// The last auth email sent to each account. Whether it arrived is kept by the
-// Resend component, under emailId.
+// Every auth email sent. Whether it arrived is kept by the Resend component,
+// under emailId.
 const accountEmails = defineTable({
 	externalId: v.string(),
 	kind: v.union(v.literal("invite"), v.literal("reset"), v.literal("verify")),
@@ -262,8 +262,37 @@ const accountEmails = defineTable({
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
+// What was done on the admin page. Accounts are stored by id only, so a
+// deleted account leaves no address behind.
+const adminLog = defineTable({
+	action: v.union(
+		v.literal("invited"),
+		v.literal("inviteResent"),
+		v.literal("passwordLinkSent"),
+		v.literal("suspended"),
+		v.literal("unsuspended"),
+		v.literal("supporterGiven"),
+		v.literal("supporterRemoved"),
+		v.literal("signedOut"),
+		v.literal("deleted"),
+		v.literal("signupsOpened"),
+		v.literal("signupsClosed"),
+	),
+	externalId: v.optional(v.string()),
+	createdAt: v.number(),
+}).index("by_external_id", ["externalId"]);
+
+// One row per UTC day for the admin page's chart. A plain count: nothing here
+// says who read.
+const dailyStats = defineTable({
+	day: v.number(),
+	activeReaders: v.number(),
+}).index("by_day", ["day"]);
+
 export default defineSchema({
 	siteSettings,
+	adminLog,
+	dailyStats,
 	supporterGrants,
 	suspensions,
 	accountEmails,

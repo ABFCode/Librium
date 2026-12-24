@@ -1,6 +1,7 @@
 import { type EmailId, Resend } from "@convex-dev/resend";
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import {
 	type ActionCtx,
 	internalMutation,
@@ -42,43 +43,40 @@ export const recordEmailInternal = internalMutation({
 		emailId: v.string(),
 	},
 	handler: async (ctx, args) => {
-		const row = { ...args, createdAt: Date.now() };
-		const last = await findLastEmail(ctx, args.externalId);
-		if (last) {
-			await ctx.db.replace("accountEmails", last._id, row);
-		} else {
-			await ctx.db.insert("accountEmails", row);
-		}
+		await ctx.db.insert("accountEmails", { ...args, createdAt: Date.now() });
 	},
 });
 
-export const findLastEmail = async (ctx: QueryCtx, externalId: string) =>
-	await ctx.db
+export const accountEmails = (ctx: QueryCtx, externalId: string) =>
+	ctx.db
 		.query("accountEmails")
 		.withIndex("by_external_id", (q) => q.eq("externalId", externalId))
-		.first();
+		.order("desc");
 
-/** The last email sent to an account and what became of it. */
-export const lastEmailOf = async (ctx: QueryCtx, externalId: string) => {
-	const last = await findLastEmail(ctx, externalId);
-	if (!last) {
-		return null;
-	}
-	const status = await resend.status(ctx, last.emailId as EmailId);
-	const problem: "bounced" | "failed" | "spam" | null = !status
-		? null
-		: status.bounced || status.status === "bounced"
+/** A sent email and what became of it. */
+export const describeEmail = async (
+	ctx: QueryCtx,
+	email: Doc<"accountEmails">,
+) => {
+	const status = await resend.status(ctx, email.emailId as EmailId);
+	const outcome: "sent" | "delivered" | "bounced" | "failed" | "spam" =
+		status?.bounced || status?.status === "bounced"
 			? "bounced"
-			: status.failed || status.status === "failed"
+			: status?.failed || status?.status === "failed"
 				? "failed"
-				: status.complained
+				: status?.complained
 					? "spam"
-					: null;
+					: status?.status === "delivered"
+						? "delivered"
+						: "sent";
 	return {
-		kind: last.kind,
-		sentAt: last.createdAt,
-		isDelivered: status?.status === "delivered",
-		problem,
+		id: email._id,
+		externalId: email.externalId,
+		kind: email.kind,
+		sentAt: email.createdAt,
+		outcome,
+		isProblem:
+			outcome === "bounced" || outcome === "failed" || outcome === "spam",
 	};
 };
 

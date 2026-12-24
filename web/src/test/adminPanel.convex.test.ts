@@ -56,6 +56,14 @@ const calls: Record<
 > = {
 	siteStatus: (who) => who.query(api.adminPanel.siteStatus),
 	listAccounts: (who) => who.query(api.adminPanel.listAccounts, page),
+	dailyReaders: (who) => who.query(api.adminPanel.dailyReaders),
+	listEmails: (who) => who.query(api.adminPanel.listEmails, page),
+	recentActions: (who) => who.query(api.adminPanel.recentActions),
+	accountDetail: (who) => who.query(api.adminPanel.accountDetail, { id: "x" }),
+	signOutEverywhere: (who) =>
+		who.mutation(api.adminPanel.signOutEverywhere, {
+			email: "bob@test.local",
+		}),
 	setSignupsOpen: (who) =>
 		who.mutation(api.adminPanel.setSignupsOpen, { open: true }),
 	inviteAccount: (who) =>
@@ -198,6 +206,36 @@ describe("accounts", () => {
 				lastReadAt: 77,
 			},
 		]);
+	});
+
+	test("open pages neither repeat nor skip anyone when accounts come and go", async () => {
+		const t = setup();
+		for (const n of [1, 2, 3, 4]) {
+			await addAuthUser(t, `${n}@test.local`, n);
+		}
+		const list = async (cursor: string | null, endCursor?: string) => {
+			const result = await as(t, ADMIN).query(api.adminPanel.listAccounts, {
+				paginationOpts: { numItems: 2, cursor, endCursor },
+			});
+			return {
+				emails: result.page.map((a) => a.email[0]),
+				end: result.continueCursor,
+			};
+		};
+		const first = await list(null);
+		const second = await list(first.end);
+		expect([first.emails, second.emails]).toEqual([
+			["4", "3"],
+			["2", "1"],
+		]);
+		await addAuthUser(t, "5@test.local", 5);
+		await as(t, ADMIN).action(api.adminPanel.deleteAccount, {
+			email: "3@test.local",
+		});
+		expect((await list(null, first.end)).emails).toEqual(["5", "4"]);
+		await addAuthUser(t, "6@test.local", 6);
+		expect((await list(null, first.end)).emails).toEqual(["6", "5", "4"]);
+		expect((await list(first.end, second.end)).emails).toEqual(["2", "1"]);
 	});
 
 	test("the admin's own account can't be deleted", async () => {
@@ -390,8 +428,8 @@ describe("what became of the last email", () => {
 		await send("one");
 		expect(await lastEmail()).toMatchObject({
 			kind: "invite",
-			isDelivered: false,
-			problem: null,
+			outcome: "sent",
+			isProblem: false,
 		});
 		await report("email.bounced", "one", {
 			bounce: {
@@ -400,15 +438,28 @@ describe("what became of the last email", () => {
 				type: "Permanent",
 			},
 		});
-		expect(await lastEmail()).toMatchObject({ problem: "bounced" });
+		expect(await lastEmail()).toMatchObject({
+			outcome: "bounced",
+			isProblem: true,
+		});
 		await send("two");
 		await report("email.delivered", "two");
 		expect(await lastEmail()).toMatchObject({
-			isDelivered: true,
-			problem: null,
+			outcome: "delivered",
+			isProblem: false,
 		});
 		await report("email.complained", "two");
-		expect(await lastEmail()).toMatchObject({ problem: "spam" });
+		expect(await lastEmail()).toMatchObject({ outcome: "spam" });
+
+		// The log keeps both, newest first, and the account's page shows them.
+		const outcomes = (emails: { outcome: string }[]) =>
+			emails.map((email) => email.outcome);
+		const log = await as(t, ADMIN).query(api.adminPanel.listEmails, page);
+		expect(outcomes(log.page)).toEqual(["spam", "bounced"]);
+		const detail = await as(t, ADMIN).query(api.adminPanel.accountDetail, {
+			id: externalId,
+		});
+		expect(outcomes(detail.emails)).toEqual(["spam", "bounced"]);
 	});
 
 	test("the report address is closed without a secret and refuses forged reports", async () => {
@@ -591,5 +642,127 @@ describe("free Supporter", () => {
 		await expect(give(t, "nobody@test.local", true)).rejects.toThrow(
 			/no longer exists/,
 		);
+	});
+});
+
+describe("activity and devices", () => {
+	const DAY = 24 * 60 * 60 * 1000;
+	const actions = async (t: T) =>
+		(await as(t, ADMIN).query(api.adminPanel.recentActions)).map(
+			(entry) => entry.action,
+		);
+
+	test("records what changed, once, and forgets the address of a deleted account", async () => {
+		const t = setup();
+		const owner = as(t, ADMIN);
+		const email = "sam@test.local";
+		await owner.action(api.adminPanel.inviteAccount, { email, name: "" });
+		await owner.action(api.adminPanel.sendPasswordLink, { email });
+		for (const free of [true, true, false, false]) {
+			await owner.mutation(api.adminPanel.setFreeSupporter, { email, free });
+		}
+		for (const suspended of [true, true, false, false]) {
+			await owner.mutation(api.adminPanel.setSuspended, { email, suspended });
+		}
+		await owner.action(api.adminPanel.deleteAccount, { email });
+		expect(await actions(t)).toEqual([
+			"deleted",
+			"unsuspended",
+			"suspended",
+			"supporterRemoved",
+			"supporterGiven",
+			"inviteResent",
+			"invited",
+		]);
+		const stored = await t.run((ctx) => ctx.db.query("adminLog").collect());
+		expect(JSON.stringify(stored)).not.toContain("sam");
+	});
+
+	test("lists devices by plain name without the address they came from, and signs them all out", async () => {
+		const t = setup();
+		const id = await addAuthUser(t, "bob@test.local");
+		const addSession = (
+			userAgent: string,
+			updatedAt: number,
+			expiresAt: number,
+		) =>
+			t.run((ctx) =>
+				ctx.runMutation(components.betterAuth.adapter.create, {
+					input: {
+						model: "session",
+						data: {
+							userId: id,
+							token: `${updatedAt}`,
+							userAgent,
+							ipAddress: "203.0.113.9",
+							expiresAt,
+							createdAt: 1,
+							updatedAt,
+						},
+					},
+				}),
+			);
+		const later = Date.now() + DAY;
+		await addSession(
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+			1,
+			later,
+		);
+		await addSession(
+			"Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1",
+			2,
+			later,
+		);
+		await addSession("Expired", 3, Date.now() - 1);
+		const detail = () =>
+			as(t, ADMIN).query(api.adminPanel.accountDetail, { id });
+		expect((await detail()).devices.map((device) => device.name)).toEqual([
+			"Safari on iPhone",
+			"Chrome on Windows",
+		]);
+		expect(JSON.stringify(await detail())).not.toMatch(/203\.0|Mozilla/);
+		await as(t, ADMIN).mutation(api.adminPanel.signOutEverywhere, {
+			email: "bob@test.local",
+		});
+		expect((await detail()).devices).toEqual([]);
+	});
+
+	test("counts each of yesterday's readers once, however much they read", async () => {
+		const t = setup();
+		const today = Math.floor(Date.now() / DAY) * DAY;
+		await t.run(async (ctx) => {
+			// Two books yesterday, one last week, one never.
+			for (const [name, reads] of [
+				["a", [today - 1, today - DAY]],
+				["b", [today - 7 * DAY]],
+				["c", []],
+			] as const) {
+				const userId = await ctx.db.insert("users", {
+					authProvider: "better-auth",
+					externalId: name,
+					createdAt: 1,
+				});
+				for (const lastActivityAt of reads) {
+					const bookId = await ctx.db.insert("books", {
+						ownerId: userId,
+						title: "x",
+						createdAt: 1,
+						updatedAt: 1,
+					});
+					await ctx.db.insert("userBooks", {
+						userId,
+						bookId,
+						lastSectionIndex: 0,
+						updatedAt: 1,
+						lastActivityAt,
+					});
+				}
+			}
+		});
+		await t.action(internal.adminStats.recordYesterday);
+		await t.action(internal.adminStats.recordYesterday); // twice is harmless
+		expect(await as(t, ADMIN).query(api.adminPanel.dailyReaders)).toEqual([
+			{ day: today - DAY, activeReaders: 1 },
+		]);
 	});
 });
