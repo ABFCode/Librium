@@ -205,7 +205,11 @@ const findAuthUser = async (
 		where: [{ field: "email", value: email }],
 	});
 
-const sendLink = async (ctx: ActionCtx, email: string, invite: boolean) => {
+const sendLink = async (
+	ctx: ActionCtx,
+	email: string,
+	invite?: { name: string },
+) => {
 	await createAuth(ctx, { invite }).api.requestPasswordReset({
 		body: { email, redirectTo: `${siteUrl}/reset-password` },
 	});
@@ -224,20 +228,22 @@ export const inviteAccount = action({
 		if (await findAuthUser(ctx, email)) {
 			throw new ConvexError("That email already has an account.");
 		}
+		// One line, sane length: it goes into an email.
+		const name = args.name.replace(/\s+/g, " ").trim().slice(0, 80);
 		const now = Date.now();
 		await ctx.runMutation(components.betterAuth.adapter.create, {
 			input: {
 				model: "user",
 				data: {
 					email,
-					name: args.name.trim() || email.split("@")[0],
+					name: name || email.split("@")[0],
 					emailVerified: true,
 					createdAt: now,
 					updatedAt: now,
 				},
 			},
 		});
-		await sendLink(ctx, email, true);
+		await sendLink(ctx, email, { name });
 		return { emailSent: isEmailConfigured() };
 	},
 });
@@ -278,7 +284,7 @@ export const sendPasswordLink = action({
 		if (!user) {
 			throw new ConvexError("That account no longer exists.");
 		}
-		await sendLink(ctx, email, false);
+		await sendLink(ctx, email);
 		return { emailSent: isEmailConfigured() };
 	},
 });

@@ -132,9 +132,11 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	expect(await trySignUp()).toBe("EMAIL_PASSWORD_SIGN_UP_DISABLED");
 
 	// Inviting still works while they are closed.
+	await owner.getByLabel("Their name").fill("Sam Lee");
 	await owner.getByLabel("Their email").fill(invited);
 	await owner.getByRole("button", { name: "Invite", exact: true }).click();
 	await expect(account(owner, invited)).toContainText("Hasn't signed in yet");
+	await expect(account(owner, invited)).toContainText("Sam Lee");
 
 	// Free Supporter reaches the person's own storage page.
 	await openMenu(reader);
