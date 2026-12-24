@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- **A deploy can no longer leave the site blank.** Just after a deploy, Cloudflare could answer a request for a new script with the app's HTML page, and our own cache rule kept that wrong answer for a year. That rule is gone, and the built files moved to a new folder so nobody is served one of the stuck copies.
+- **A deploy no longer leaves the site blank.** Just after a deploy, Cloudflare could answer a request for a new script with the app's HTML page, and our own cache rule kept that wrong answer for a year. That rule is gone, the built files moved to a new folder, and a missing file now answers "not found", which browsers and the installed app never mistake for a script. Unknown addresses show a proper 404 page.
 - **An admin page for the site's owner.** Open or close sign-ups, invite someone by email while sign-ups are closed, see every account with its book count and storage, send a password link, or delete an account. It shows sizes and counts, never what someone reads. Only the account set as `ADMIN_EMAIL` on the backend gets in, and only once that email is confirmed. Every function checks this on the server.
 - **Deploy note:** Convex deploys **before** the web client for this release. The sign-up switch now lives in the database. Until it is used, `ALLOW_SIGNUP` still decides, so nothing changes on deploy.
 - **Wi-Fi without internet no longer sends you to the sign-in page.** Opening Librium on a connection that was up but going nowhere treated the failed session check as a sign-out and hid the books already on the device. The library and reader now open as they do offline. Sync resumes by itself once the connection works, without reloading the page or losing your place in the open book.

@@ -9,7 +9,7 @@ import { VitePWA } from "vite-plugin-pwa";
 const config = defineConfig({
 	// Not the default "assets": for some seconds after a deploy Cloudflare can
 	// answer a new file with index.html, and those answers were once cached for
-	// a year under /assets (2026-12-24). See securityHeaders.test.ts.
+	// a year under /assets (2026-12-24). See pagesRouting.test.ts.
 	build: { assetsDir: "static" },
 	resolve: {
 		tsconfigPaths: true,
@@ -30,6 +30,9 @@ const config = defineConfig({
 			registerType: "autoUpdate",
 			workbox: {
 				globPatterns: ["**/*.{js,css,html,svg,ico,png,woff,woff2}"],
+				// Pages may answer this page with status 404, and one failed file makes
+				// the whole install fail.
+				globIgnores: ["404.html"],
 				navigateFallback: "/index.html",
 			},
 			manifest: {
