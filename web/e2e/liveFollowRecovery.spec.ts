@@ -53,10 +53,13 @@ test("a chapter change follows live across devices, including reconnect catch-up
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub(title)),
 	});
-	await computer.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(computer.locator(".queue-status")).toHaveText("Ready", {
-		timeout: 30_000,
-	});
+	await expect(computer.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"done",
+		{
+			timeout: 30_000,
+		},
+	);
 	await openBook(computer);
 
 	// A second, genuinely distinct device: its own storage, its own deviceId,

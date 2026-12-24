@@ -59,7 +59,11 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 				<div className="ml-auto flex items-center gap-2.5">
 					{user ? (
 						<>
-							<Link className="seal is-small" to="/import">
+							<Link
+								className="seal is-small"
+								to="/import"
+								activeProps={{ className: "hidden" }}
+							>
 								<Icon name="plus" size={16} />
 								<span className="max-sm:sr-only">Add books</span>
 							</Link>
@@ -67,11 +71,19 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 						</>
 					) : (
 						<>
-							<Link className="header-link" to="/sign-in">
+							<Link
+								className="header-link"
+								to="/sign-in"
+								activeProps={{ className: "hidden" }}
+							>
 								Sign in
 							</Link>
 							{signupEnabled === false ? null : (
-								<Link className="seal is-small ml-2" to="/sign-up">
+								<Link
+									className="seal is-small ml-2"
+									to="/sign-up"
+									activeProps={{ className: "hidden" }}
+								>
 									Sign up
 								</Link>
 							)}

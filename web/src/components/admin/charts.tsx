@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Waiting } from "../Waiting";
 import { Card, Quiet } from "./shared";
 
 // Fewer known columns than this say nothing as a chart.
@@ -80,7 +81,7 @@ export const ColumnChart = ({
 		return (
 			<Card title={title}>
 				<div className="h-64">
-					<Quiet>Loading…</Quiet>
+					<Waiting label="Loading" />
 				</div>
 			</Card>
 		);
@@ -240,7 +241,11 @@ export const BarList = ({
 	return (
 		<Card title={title}>
 			{isLoading || max === 0 ? (
-				<Quiet>{isLoading ? "Loading…" : empty}</Quiet>
+				isLoading ? (
+					<Waiting label="Loading" lines={5} />
+				) : (
+					<Quiet>{empty}</Quiet>
+				)
 			) : (
 				<ul className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3.5 text-sm">
 					{rows.map((row) => (

@@ -94,10 +94,13 @@ test("reading history restores, survives offline interruption, converges, and ca
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub(title)),
 	});
-	await computer.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(computer.locator(".queue-status")).toHaveText("Ready", {
-		timeout: 30_000,
-	});
+	await expect(computer.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"done",
+		{
+			timeout: 30_000,
+		},
+	);
 
 	await openBook(computer, /Chapter I/);
 	await waitForSyncedSection(computer, 0);

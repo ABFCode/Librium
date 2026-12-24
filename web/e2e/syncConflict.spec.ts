@@ -69,10 +69,13 @@ test("stale offline status loses to newer server state", async ({
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub("Conflict Fixture")),
 	});
-	await deviceA.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(deviceA.locator(".queue-status")).toHaveText(/Ready|Failed/, {
-		timeout: 30_000,
-	});
+	await expect(deviceA.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{
+			timeout: 30_000,
+		},
+	);
 	await deviceA.goto("/library");
 	await expect(cardFor(deviceA)).toBeVisible({ timeout: 15_000 });
 

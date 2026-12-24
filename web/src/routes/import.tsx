@@ -1,252 +1,309 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
+import { Cover } from "../components/BookCard";
 import { Icon } from "../components/Icon";
+import { Landscape } from "../components/Landscape";
 import { RequireAuth } from "../components/RequireAuth";
-import { type QueueItem, useImportFlow } from "../hooks/useImportFlow";
+import { useImportFlow } from "../hooks/useImportFlow";
 import { filesFromDataTransfer } from "../lib/fileTree";
+import type { ImportItem } from "../lib/importQueue";
 import { formatStorage } from "../lib/quotaErrors";
 
-// Quota context where it matters: only rendered (and only meaningful) while
-// enforcement is on — otherwise the line stays silent.
+export const Route = createFileRoute("/import")({
+	component: ImportPage,
+	staticData: { scene: true },
+});
+
+function ImportPage() {
+	return (
+		<RequireAuth
+			fallback={
+				<div className="scene is-full">
+					<Landscape view="welcome" />
+				</div>
+			}
+		>
+			<AddBooks />
+		</RequireAuth>
+	);
+}
+
+// Only meaningful while limits are on. Otherwise the line stays silent.
 function StorageLine() {
 	const storage = useQuery(api.quota.getStorage);
 	if (!storage?.enforced || storage.limitBytes === null) {
 		return null;
 	}
-	const nearFull = storage.usedBytes / storage.limitBytes >= 0.9;
+	const isNearlyFull = storage.usedBytes / storage.limitBytes >= 0.9;
 	return (
-		<p
-			className={`mt-1 text-xs ${nearFull ? "text-[var(--danger)]" : "text-[var(--muted-2)]"}`}
-		>
-			Cloud storage: {formatStorage(storage.usedBytes)} of{" "}
-			{formatStorage(storage.limitBytes)} used
-			{storage.plan === "free" && nearFull
-				? " — free up space or become a supporter (your initial, then Account & storage)"
+		<p className="scene-small">
+			{formatStorage(storage.usedBytes)} of {formatStorage(storage.limitBytes)}{" "}
+			used
+			{isNearlyFull
+				? ". To make room, delete books you don't need, or see Account & storage behind your initial."
 				: ""}
 		</p>
 	);
 }
 
-export const Route = createFileRoute("/import")({
-	component: ImportPage,
-});
+const plural = (count: number) =>
+	`${count.toLocaleString()} book${count === 1 ? "" : "s"}`;
 
-const statusChip = (item: QueueItem) => {
-	switch (item.status) {
-		case "done":
-			return "is-done";
-		case "failed":
-			return "is-failed";
-		case "importing":
-			return "is-importing";
-		default:
-			return "is-queued";
-	}
-};
+function AddBooks() {
+	const { items, error, setError, addFiles, retry, remove } = useImportFlow();
+	const [isDragging, setIsDragging] = useState(false);
+	const filesRef = useRef<HTMLInputElement>(null);
+	const folderRef = useRef<HTMLInputElement>(null);
+	const addRef = useRef(addFiles);
+	addRef.current = addFiles;
 
-const statusLabel = (item: QueueItem) => {
-	switch (item.status) {
-		case "done":
-			return "Ready";
-		case "failed":
-			return "Failed";
-		case "importing":
-			return "Importing";
-		default:
-			return "Queued";
-	}
-};
-
-function ImportPage() {
-	const {
-		queue,
-		files,
-		isDragging,
-		setIsDragging,
-		error,
-		setError,
-		isUploading,
-		isAuthenticated,
-		submit,
-		addFiles,
-		removeQueued,
-		clearQueued,
-	} = useImportFlow();
-
-	// A long batch runs entirely in this tab: the queue holds File handles that
-	// cannot survive navigation, so leaving mid-run silently drops the rest.
-	// Ask first. (The in-flight book itself is safe either way — its staged
-	// upload is retried by the library's pending-upload sync.)
+	// The whole page takes files, not just a box in the middle of it.
 	useEffect(() => {
-		if (!isUploading) {
-			return;
-		}
-		const warn = (event: BeforeUnloadEvent) => {
-			event.preventDefault();
-		};
-		window.addEventListener("beforeunload", warn);
-		return () => window.removeEventListener("beforeunload", warn);
-	}, [isUploading]);
-
-	const handleDrop = async (event: React.DragEvent) => {
-		event.preventDefault();
-		setIsDragging(false);
-		try {
-			const dropped = await filesFromDataTransfer(event.dataTransfer);
-			if (dropped.length > 0) {
-				addFiles(dropped);
+		const isFiles = (event: DragEvent) =>
+			event.dataTransfer?.types.includes("Files");
+		const over = (event: DragEvent) => {
+			if (isFiles(event)) {
+				event.preventDefault();
+				setIsDragging(true);
 			}
-		} catch {
-			setError("Could not read the dropped files.");
-		}
-	};
+		};
+		const leave = (event: DragEvent) => {
+			// null: out of the window, not merely onto another element.
+			if (event.relatedTarget === null) {
+				setIsDragging(false);
+			}
+		};
+		const drop = (event: DragEvent) => {
+			if (!isFiles(event) || !event.dataTransfer) {
+				return;
+			}
+			event.preventDefault();
+			setIsDragging(false);
+			filesFromDataTransfer(event.dataTransfer)
+				.then((files) => files.length > 0 && addRef.current(files))
+				.catch(() => setError("Could not read the dropped files."));
+		};
+		window.addEventListener("dragover", over);
+		window.addEventListener("dragleave", leave);
+		window.addEventListener("drop", drop);
+		return () => {
+			window.removeEventListener("dragover", over);
+			window.removeEventListener("dragleave", leave);
+			window.removeEventListener("drop", drop);
+		};
+	}, [setError]);
 
-	const finished = queue.filter(
-		(item) => item.status === "done" || item.status === "failed",
+	const pick = (event: React.ChangeEvent<HTMLInputElement>) => {
+		if (event.target.files?.length) {
+			addFiles(event.target.files);
+		}
+		event.target.value = "";
+	};
+	const inputs = (
+		<>
+			<input
+				ref={filesRef}
+				hidden
+				type="file"
+				multiple
+				aria-label="Files to add"
+				accept=".epub,.txt,.md,.markdown,application/epub+zip,text/plain,text/markdown"
+				onChange={pick}
+			/>
+			<input
+				ref={folderRef}
+				hidden
+				type="file"
+				multiple
+				aria-label="Folder to add"
+				{...{ webkitdirectory: "" }}
+				onChange={pick}
+			/>
+		</>
+	);
+	const problem = error ? (
+		<p className="scene-problem" role="alert">
+			{error}
+		</p>
+	) : null;
+
+	if (items.length === 0) {
+		return (
+			<section className={`scene is-full ${isDragging ? "is-dragging" : ""}`}>
+				<Landscape view="welcome" />
+				<div className="scene-welcome">
+					<h1>{isDragging ? "Let go to add them" : "Drop your books here"}</h1>
+					<p>EPUB, .txt and .md files, or a whole folder.</p>
+					<div className="scene-actions">
+						<button
+							type="button"
+							className="seal"
+							onClick={() => filesRef.current?.click()}
+						>
+							Choose files
+						</button>
+						<button
+							type="button"
+							className="scene-link"
+							onClick={() => folderRef.current?.click()}
+						>
+							Choose a folder
+						</button>
+					</div>
+					{problem}
+					<StorageLine />
+					{inputs}
+				</div>
+			</section>
+		);
+	}
+
+	const waiting = items.filter((item) => item.status === "waiting");
+	const isBusy =
+		waiting.length > 0 || items.some((item) => item.status === "importing");
+	// What is on this device counts, even if its backup is still to come.
+	const added = items.filter(
+		(item) =>
+			item.status === "done" || (item.status === "failed" && item.saved),
 	).length;
+	const lost = items.filter(
+		(item) => item.status === "failed" && !item.saved,
+	).length;
+	const share = (item: ImportItem) =>
+		item.status === "waiting" ? 0 : item.status === "importing" ? 0.5 : 1;
+	const progress =
+		items.reduce((total, item) => total + share(item), 0) / items.length;
 
 	return (
-		<RequireAuth>
-			<div className="min-h-screen px-6 pb-16 pt-8">
-				<div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-					<div>
-						<h1 className="text-3xl">Add books</h1>
-						<p className="mt-1 text-sm text-[var(--muted-2)]">
-							Drop EPUBs — or an entire folder of them.
-						</p>
-						<StorageLine />
-					</div>
-
-					{/* biome-ignore lint/a11y/noStaticElementInteractions: drag-and-drop is inherently pointer-only; the file/folder pickers below are the accessible path */}
-					<div
-						className={`dropzone min-h-[200px] px-6 py-10 text-sm text-[var(--muted)] ${
-							isDragging ? "is-dragging" : ""
-						}`}
-						onDragEnter={(event) => {
-							event.preventDefault();
-							setIsDragging(true);
-						}}
-						onDragOver={(event) => {
-							event.preventDefault();
-							setIsDragging(true);
-						}}
-						onDragLeave={() => setIsDragging(false)}
-						onDrop={handleDrop}
-					>
-						<p className="text-base font-semibold text-[var(--ink)]">
-							Drop EPUBs, .txt rips, or folders here
-						</p>
-						<p className="mt-1.5 text-sm text-[var(--muted-2)]">
-							{files.length > 0
-								? `${files.length} file${files.length === 1 ? "" : "s"} ready to import`
-								: "or pick them below"}
-						</p>
-						<div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-							<label className="upload-control">
-								Choose files
-								<input
-									className="upload-input"
-									type="file"
-									multiple
-									accept=".epub,.txt,.md,.markdown,application/epub+zip,text/plain,text/markdown"
-									onChange={(event) => {
-										if (event.target.files) {
-											addFiles(event.target.files);
-										}
-										event.target.value = "";
-									}}
-								/>
-							</label>
-							<label className="upload-control">
-								Choose folder
-								<input
-									className="upload-input"
-									type="file"
-									multiple
-									{...({ webkitdirectory: "" } as Record<string, string>)}
-									onChange={(event) => {
-										if (event.target.files) {
-											addFiles(event.target.files);
-										}
-										event.target.value = "";
-									}}
-								/>
-							</label>
+		<>
+			<section className={`scene is-adding ${isDragging ? "is-dragging" : ""}`}>
+				<Landscape view="adding" progress={progress} />
+				<div className="page-width">
+					<h1 role="status">
+						{isBusy
+							? `Adding ${plural(items.length)}`
+							: added === 0
+								? "That didn't work"
+								: `${plural(added)} added`}
+					</h1>
+					<p>
+						{isBusy
+							? "Open any that are ready. The rest keep coming while Librium stays open."
+							: lost === 0
+								? "They're in your library."
+								: `${plural(lost)} couldn't be added. The reason is under ${lost === 1 ? "it" : "each one"}.`}
+					</p>
+					<div className="scene-actions">
+						<button
+							type="button"
+							className="scene-link"
+							onClick={() => filesRef.current?.click()}
+						>
+							Add more
+						</button>
+						{waiting.length > 1 ? (
 							<button
 								type="button"
-								className="btn btn-primary"
-								onClick={submit}
-								disabled={isUploading || files.length === 0 || !isAuthenticated}
+								className="scene-link"
+								onClick={() => remove(waiting.map((item) => item.id))}
 							>
-								{isUploading
-									? `Importing… (${finished}/${queue.length})`
-									: `Import${files.length > 0 ? ` ${files.length}` : ""} book${files.length === 1 ? "" : "s"}`}
+								Stop the {waiting.length.toLocaleString()} waiting
 							</button>
-						</div>
+						) : null}
+						{isBusy || added === 0 ? null : (
+							<Link className="scene-link" to="/library">
+								Go to your library
+							</Link>
+						)}
 					</div>
-
-					{error ? (
-						<p className="text-sm text-[var(--danger)]">{error}</p>
-					) : null}
-					{!isAuthenticated ? (
-						<p className="text-sm text-[var(--muted)]">
-							Sign in to upload and sync your library.
-						</p>
-					) : null}
-
-					{queue.length > 0 ? (
-						<div className="flex flex-col gap-1.5">
-							{files.length > 1 ? (
-								<div className="flex justify-end">
-									<button
-										type="button"
-										className="text-xs text-[var(--muted)] underline"
-										onClick={clearQueued}
-									>
-										Remove all {files.length} queued
-									</button>
-								</div>
-							) : null}
-							{queue.map((item) => (
-								<div
-									key={item.id}
-									className="surface-soft flex items-center justify-between gap-4 px-3 py-2 text-sm"
-								>
-									<div className="min-w-0 flex-1">
-										<div className="truncate font-medium">
-											{item.title ?? item.file.name}
-										</div>
-										{item.error ? (
-											<div className="mt-0.5 truncate text-xs text-[var(--danger)]">
-												{item.error}
-											</div>
-										) : item.warning ? (
-											<div className="mt-0.5 truncate text-xs text-[var(--muted-2)]">
-												{item.warning}
-											</div>
-										) : null}
-									</div>
-									<span className={`queue-status shrink-0 ${statusChip(item)}`}>
-										{statusLabel(item)}
-									</span>
-									{item.status === "queued" ? (
-										<button
-											type="button"
-											className="queue-remove"
-											aria-label={`Remove ${item.file.name}`}
-											onClick={() => removeQueued(item.id)}
-										>
-											<Icon name="close" size={14} />
-										</button>
-									) : null}
-								</div>
-							))}
-						</div>
-					) : null}
+					{problem}
+					{inputs}
 				</div>
+			</section>
+			<div className="book-grid import-grid page-width">
+				{items.map((item) => (
+					<ImportCard
+						key={item.id}
+						item={item}
+						onRetry={() => retry(item.id)}
+						onRemove={() => remove([item.id])}
+					/>
+				))}
 			</div>
-		</RequireAuth>
+		</>
+	);
+}
+
+const describe = (item: ImportItem): string => {
+	const chapters = item.saved
+		? `${item.saved.chapters.toLocaleString()} chapter${item.saved.chapters === 1 ? "" : "s"}`
+		: "";
+	switch (item.status) {
+		case "waiting":
+			return "Waiting";
+		case "importing":
+			return item.saved ? "Backing up. You can read it now." : "Opening";
+		case "done":
+			return item.warning ?? chapters;
+		case "failed":
+			return item.saved
+				? "On this device. Not backed up yet, and Librium will try again."
+				: (item.error ?? "Couldn't add this file");
+	}
+};
+
+function ImportCard({
+	item,
+	onRetry,
+	onRemove,
+}: {
+	item: ImportItem;
+	onRetry: () => void;
+	onRemove: () => void;
+}) {
+	const { saved, status, file } = item;
+	const isLost = status === "failed" && !saved;
+	const cover = saved ? (
+		<Cover title={saved.title} url={saved.coverUrl} />
+	) : (
+		<Cover title={file.name}>
+			{status === "importing" ? <span className="cover-busy" /> : null}
+		</Cover>
+	);
+	return (
+		<div
+			className={`book-card import-item ${isLost ? "is-lost" : ""}`}
+			data-status={status}
+		>
+			{saved ? (
+				<Link
+					to="/reader/$bookId"
+					params={{ bookId: saved.bookId }}
+					className="block"
+					title={saved.title}
+				>
+					{cover}
+				</Link>
+			) : (
+				cover
+			)}
+			<div className="book-meta">
+				{saved ? <div className="book-title">{saved.title}</div> : null}
+				<div className="import-state">{describe(item)}</div>
+				{isLost ? (
+					<button type="button" className="import-retry" onClick={onRetry}>
+						Try again
+					</button>
+				) : null}
+				{status === "waiting" ? (
+					<button type="button" className="icon-btn" onClick={onRemove}>
+						<span className="sr-only">Don't add {file.name}</span>
+						<Icon name="close" size={14} />
+					</button>
+				) : null}
+			</div>
+		</div>
 	);
 }

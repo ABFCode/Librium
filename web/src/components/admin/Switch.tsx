@@ -15,11 +15,11 @@ export const Switch = ({
 		aria-checked={isOn}
 		aria-label={label}
 		disabled={isDisabled}
-		className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${isOn ? "bg-[var(--accent)]" : "bg-[var(--surface-3)]"}`}
+		className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${isOn ? "bg-[var(--primary,var(--accent))]" : "bg-[var(--surface-3)]"}`}
 		onClick={() => onChange(!isOn)}
 	>
 		<span
-			className={`absolute top-1 left-1 h-4 w-4 rounded-full transition-transform ${isOn ? "translate-x-5 bg-[#1a1208]" : "bg-[var(--muted-2)]"}`}
+			className={`absolute top-1 left-1 h-4 w-4 rounded-full transition-transform ${isOn ? "translate-x-5 bg-[var(--on-primary,#1a1208)]" : "bg-[var(--muted-2)]"}`}
 		/>
 	</button>
 );

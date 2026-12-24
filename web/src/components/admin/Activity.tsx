@@ -1,5 +1,6 @@
 import { usePaginatedQuery } from "convex-helpers/react";
 import { api } from "../../../convex/_generated/api";
+import { Waiting } from "../Waiting";
 import { ActionText, ByDay, Card, Quiet, TimeOfDay } from "./shared";
 
 const PAGE_SIZE = 50;
@@ -13,7 +14,7 @@ export const Activity = () => {
 	return (
 		<Card title="Activity">
 			{status === "LoadingFirstPage" ? (
-				<Quiet>Loading…</Quiet>
+				<Waiting label="Loading" />
 			) : results.length === 0 ? (
 				<Quiet>Nothing yet.</Quiet>
 			) : (

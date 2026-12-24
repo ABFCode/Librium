@@ -34,13 +34,15 @@ test("edit details updates the shelf and survives a re-download", async ({
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub()),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText(/Ready|Failed/, {
-		timeout: 30_000,
-	});
-	const uploaded = (
-		await page.locator(".queue-status").textContent()
-	)?.includes("Ready");
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{
+			timeout: 30_000,
+		},
+	);
+	const uploaded =
+		(await page.locator(".import-item").getAttribute("data-status")) === "done";
 
 	await page.goto("/library");
 	await expect(cardFor(page, "E2E Fixture")).toBeVisible({ timeout: 15_000 });

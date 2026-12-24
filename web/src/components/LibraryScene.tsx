@@ -44,8 +44,8 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 
 	if (books?.length === 0) {
 		return (
-			<section className="scene is-empty">
-				<Landscape progress={null} />
+			<section className="scene is-full">
+				<Landscape view="welcome" />
 				<div className="scene-welcome">
 					<h1>Your library starts here</h1>
 					<p>
@@ -61,7 +61,7 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 
 	return (
 		<section className="scene is-library">
-			<Landscape progress={current?.progress ?? 0} />
+			<Landscape view="library" progress={current?.progress} />
 			{current ? (
 				<div className="scene-now page-width">
 					<h1 title={current.book.title}>{current.book.title}</h1>

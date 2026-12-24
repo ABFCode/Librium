@@ -106,18 +106,7 @@ export const RequireAuth = ({ children, fallback }: RequireAuthProps) => {
 	}
 
 	if (isLoading) {
-		return fallback !== undefined ? (
-			<>{fallback}</>
-		) : (
-			<div className="min-h-screen px-6 py-10">
-				<div className="mx-auto w-full max-w-5xl">
-					<div className="surface-soft animate-pulse rounded-2xl p-6">
-						<div className="h-3 w-32 rounded-full bg-white/10" />
-						<div className="mt-3 h-3 w-48 rounded-full bg-white/5" />
-					</div>
-				</div>
-			</div>
-		);
+		return fallback ?? <div className="min-h-screen" aria-busy="true" />;
 	}
 
 	if (!isAuthenticated) {

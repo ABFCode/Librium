@@ -42,9 +42,9 @@ export const TwoStepSignIn = ({
 
 	return (
 		<>
-			<h1 className="text-2xl">
+			<h2 className="text-2xl">
 				{isBackup ? "Use a backup code" : "Enter your code"}
-			</h1>
+			</h2>
 			<p className="mt-1 text-sm text-[var(--muted-2)]">
 				{isBackup
 					? "One of the ten you saved when you set this up. Each works once."

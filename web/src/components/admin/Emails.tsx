@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { usePaginatedQuery } from "convex-helpers/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
+import { Waiting } from "../Waiting";
 import {
 	AccountLink,
 	ByDay,
@@ -50,7 +51,7 @@ export const Emails = ({ status }: { status: SiteStatus | undefined }) => {
 				</p>
 			) : null}
 			{loading === "LoadingFirstPage" ? (
-				<Quiet>Loading…</Quiet>
+				<Waiting label="Loading" />
 			) : shown.length === 0 ? (
 				<Quiet>
 					{show === "problems"

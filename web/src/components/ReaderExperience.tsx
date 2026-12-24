@@ -1400,9 +1400,7 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 
 			{activeSideTab === "bookmarks" ? (
 				<div className="flex min-h-0 flex-1 flex-col">
-					{!bookmarks ? (
-						<p className="text-sm text-[var(--muted)]">Loading bookmarks...</p>
-					) : bookmarks.length === 0 ? (
+					{!bookmarks ? null : bookmarks.length === 0 ? (
 						<p className="text-sm text-[var(--muted)]">No bookmarks yet.</p>
 					) : (
 						<div className="reader-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
@@ -1775,16 +1773,23 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 						</span>
 					</button>
 					{showLoadingOverlay ? (
-						<div className="pointer-events-none absolute right-6 top-4 z-10 rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--surface-3)_90%,transparent)] px-3 py-1 text-xs text-[var(--reader-muted)]">
-							Loading chapter…
-						</div>
+						<div
+							role="status"
+							aria-label="Loading chapter"
+							className="reader-busy"
+						/>
 					) : null}
 					{/* Wait for the merged progress view: local resolves instantly
               (offline included); online adds a brief wait for the remote
               copy so we restore to the right chapter. */}
 					{effectiveProgress === undefined && sectionId ? (
-						<div className="p-6 text-sm text-[var(--reader-muted)]">
-							Restoring your place…
+						<div
+							role="status"
+							aria-label="Finding your place"
+							className="mx-auto p-6"
+							style={{ maxWidth: `${contentWidth}px` }}
+						>
+							<ParagraphSkeleton />
 						</div>
 					) : (
 						// biome-ignore lint/a11y/noStaticElementInteractions: center-tap is a touch-only convenience for summoning navigation; keyboard/AT users have the fully-operable topbar controls

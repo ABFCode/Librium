@@ -11,7 +11,12 @@ describe("landscape", () => {
 		[1440, 614],
 		[3440, 614],
 	])("keeps the walk on the page at %i wide", (width, height) => {
-		const { trail, temple } = drawLandscape(width, height, PALETTES.day, true);
+		const { trail, temple } = drawLandscape(
+			width,
+			height,
+			PALETTES.day,
+			"library",
+		);
 		if (!trail) {
 			throw new Error("no trail");
 		}
@@ -32,9 +37,9 @@ describe("landscape", () => {
 	});
 
 	it("draws the same hills every time, and none for a bare view", () => {
-		const draw = () => drawLandscape(1200, 614, PALETTES.night, true);
+		const draw = () => drawLandscape(1200, 614, PALETTES.night, "library");
 		expect(draw().hills).toEqual(draw().hills);
-		expect(drawLandscape(1200, 900, PALETTES.day, false).trail).toBeNull();
+		expect(drawLandscape(1200, 900, PALETTES.day, "welcome").trail).toBeNull();
 	});
 });
 

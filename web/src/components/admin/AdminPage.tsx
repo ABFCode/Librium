@@ -10,6 +10,7 @@ import { Icon } from "../Icon";
 import { Modal } from "../Modal";
 import { RequireAuth } from "../RequireAuth";
 import { SendConfirmation } from "../SendConfirmation";
+import { Waiting } from "../Waiting";
 import { AccountDetail } from "./AccountDetail";
 import { Accounts } from "./Accounts";
 import { Activity } from "./Activity";
@@ -36,7 +37,7 @@ const Message = ({ children }: { children: React.ReactNode }) => (
 
 export const AdminPage = ({ search }: { search: AdminSearch }) => (
 	<RequireAuth>
-		<div className="min-h-screen px-4 py-8 sm:px-6">
+		<div className="page-width min-h-screen py-8">
 			<AdminGate search={search} />
 		</div>
 	</RequireAuth>
@@ -48,7 +49,11 @@ const AdminGate = ({ search }: { search: AdminSearch }) => {
 
 	// RequireAuth also lets a known device in while the server is unreachable.
 	if (!isAuthenticated || access === undefined) {
-		return <Message>Connecting…</Message>;
+		return (
+			<Message>
+				<Waiting label="Connecting" />
+			</Message>
+		);
 	}
 	if (access === "none") {
 		return <Message>This page is only for the site owner.</Message>;
@@ -112,7 +117,7 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 
 	return (
 		<NoticeContext.Provider value={setNotice}>
-			<div className="mx-auto w-full max-w-6xl">
+			<div>
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<h1 className="text-3xl">Admin</h1>
 					<button
@@ -125,7 +130,7 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 				</div>
 				<nav
 					aria-label="Admin"
-					className="-mx-4 mt-4 mb-5 flex overflow-x-auto px-4 shadow-[inset_0_-1px_0_var(--outline)] sm:gap-1 sm:mx-0 sm:px-0"
+					className="-mx-5 mt-4 mb-5 flex overflow-x-auto px-5 shadow-[inset_0_-1px_0_var(--outline)] sm:mx-0 sm:gap-1 sm:px-0"
 				>
 					{ADMIN_TABS.map(({ key, label }) => (
 						<Link

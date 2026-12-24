@@ -221,7 +221,7 @@ export const Accounts = ({
 					className="sr-only text-sm text-[var(--muted-2)] md:not-sr-only"
 					aria-live="polite"
 				>
-					{isLoaded ? plural(matching.length, "account") : "Loading…"}
+					{isLoaded ? plural(matching.length, "account") : ""}
 				</span>
 				<button
 					type="button"

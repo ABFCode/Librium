@@ -1,13 +1,32 @@
 import { useConvex } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { db } from "../lib/db";
+import { importQueue } from "../lib/importQueue";
 import { uploadBookAsset } from "../lib/uploadBookAsset";
 
 export function usePendingUploadSync(canSync: boolean) {
 	const syncDb = db;
 	const convex = useConvex();
-	const pending = useLiveQuery(() => syncDb.pendingUploads.toArray(), []);
+	const staged = useLiveQuery(() => syncDb.pendingUploads.toArray(), []);
+	const importing = useSyncExternalStore(
+		importQueue.subscribe,
+		importQueue.getItems,
+	);
+	// A book still being added is backed up by the import itself.
+	const pending = useMemo(
+		() =>
+			importing &&
+			staged?.filter((row) => !importQueue.isImporting(row.bookId)),
+		[staged, importing],
+	);
 	const attemptedRef = useRef(new Set<string>());
 	const runningRef = useRef(false);
 	const [isRetrying, setIsRetrying] = useState(false);
