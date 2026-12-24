@@ -63,10 +63,10 @@ export const AccountStorageDialog = ({
 		const current = (plan === "supporter") === isSupporter;
 		return (
 			<div
-				className={`flex-1 rounded border px-4 py-3 ${
+				className={`flex-1 rounded-[var(--radius-md)] border px-4 py-3 ${
 					current
 						? "border-[var(--accent)]"
-						: "border-[var(--border)] opacity-80"
+						: "border-[var(--outline)] opacity-80"
 				}`}
 			>
 				<div className="flex items-baseline justify-between">
@@ -93,6 +93,16 @@ export const AccountStorageDialog = ({
 			</div>
 		);
 	};
+
+	// In place of this dialog, not on top of it.
+	if (isTwoStepOpen) {
+		return (
+			<TwoStepDialog
+				isOn={Boolean(user?.twoFactorEnabled)}
+				onClose={() => setIsTwoStepOpen(false)}
+			/>
+		);
+	}
 
 	return (
 		<Modal
@@ -204,7 +214,9 @@ export const AccountStorageDialog = ({
 						Two-step sign-in is {user?.twoFactorEnabled ? "on" : "off"}
 					</div>
 					<p className="mt-0.5 text-xs text-[var(--muted-2)]">
-						Ask for a code from your phone as well as your password.
+						{user?.twoFactorEnabled
+							? "Signing in takes your password and a code from your phone."
+							: "Protect your account with a code from your phone."}
 					</p>
 				</div>
 				<button
@@ -213,17 +225,11 @@ export const AccountStorageDialog = ({
 					disabled={!user}
 					onClick={() => setIsTwoStepOpen(true)}
 				>
-					{user?.twoFactorEnabled ? "Change" : "Turn on"}
+					{user?.twoFactorEnabled ? "Manage" : "Set up"}
 				</button>
 			</div>
-			{isTwoStepOpen ? (
-				<TwoStepDialog
-					isOn={Boolean(user?.twoFactorEnabled)}
-					onClose={() => setIsTwoStepOpen(false)}
-				/>
-			) : null}
 
-			<div className="mt-5 flex gap-3 border-t border-[var(--border)] pt-3 text-xs text-[var(--muted-2)]">
+			<div className="mt-5 flex gap-3 border-t border-[var(--outline)] pt-3 text-xs text-[var(--muted-2)]">
 				<a className="hover:underline" href="/terms">
 					Terms
 				</a>

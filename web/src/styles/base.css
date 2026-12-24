@@ -16,6 +16,8 @@
 		--accent: #d1a15c;
 		/* Chart marks: the accent, stepped to stay readable as a fill. */
 		--chart: #b98438;
+		--chart-2: #4f86c6;
+		--chart-3: #c0588a;
 		--danger: #d46a6a;
 		--ok: #85b79f;
 		--outline: #2a2f36;
@@ -56,6 +58,8 @@
 		--muted-2: #75685b;
 		--accent: #a97e46;
 		--chart: #a87631;
+		--chart-2: #3b72b0;
+		--chart-3: #a83e74;
 		--danger: #b04a4a;
 		--ok: #5d8a75;
 		--outline: rgba(32, 26, 20, 0.14);

@@ -60,7 +60,10 @@ export function Modal({
 		window.addEventListener("keydown", handleEscape);
 		const frame = requestAnimationFrame(() => {
 			const items = visibleFocusables(panelRef.current);
-			const preferred = items.find((el) => el.hasAttribute("autofocus"));
+			// React swallows autoFocus without leaving the attribute.
+			const preferred = items.find(
+				(el) => el.hasAttribute("autofocus") || "autofocus" in el.dataset,
+			);
 			(preferred ?? items[0] ?? panelRef.current)?.focus();
 		});
 		return () => {

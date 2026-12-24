@@ -292,11 +292,15 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	// Storage limits, for everyone and for one person. Off again afterwards.
 	const saveLimits = async (isOn: boolean) => {
 		await tab("Storage");
-		await owner
-			.getByLabel("Stop uploads that go over the limit")
-			.setChecked(isOn);
+		const limits = owner.getByRole("switch", { name: "Storage limits" });
+		if ((await limits.getAttribute("aria-checked")) !== String(isOn)) {
+			await limits.click();
+		}
 		if (isOn) {
-			await owner.getByLabel("Free accounts, amount").fill("300");
+			// Never what is saved already, or there is nothing to save.
+			const amount = owner.getByLabel("Free accounts, amount");
+			const current = await amount.inputValue();
+			await amount.fill(current === "300" ? "301" : "300");
 		}
 		await owner.getByRole("button", { name: "Save limits" }).click();
 		if (!isOn) {
@@ -310,7 +314,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		);
 	};
 	await saveLimits(true);
-	await owner.getByRole("button", { name: "Clean up now" }).click();
+	await owner.getByRole("button", { name: "Run now" }).click();
 	await expect(owner.getByRole("status")).toHaveText(
 		/Nothing to clean up|Removed/,
 	);

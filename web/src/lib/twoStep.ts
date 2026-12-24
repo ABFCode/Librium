@@ -32,3 +32,15 @@ export const keyFromUri = (uri: string): string =>
 		/(.{4})(?=.)/g,
 		"$1 ",
 	);
+
+/** Without the settings every app assumes, so the picture has fewer squares. */
+export const shortUri = (uri: string): string => {
+	const short = new URL(uri);
+	if (short.searchParams.get("digits") === "6") {
+		short.searchParams.delete("digits");
+	}
+	if (short.searchParams.get("period") === "30") {
+		short.searchParams.delete("period");
+	}
+	return short.toString();
+};

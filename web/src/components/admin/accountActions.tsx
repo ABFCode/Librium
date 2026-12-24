@@ -193,9 +193,7 @@ const useAccountActions = (account: AdminAccount) => {
 					onSave={(mb) =>
 						confirm(async () => {
 							await setAccountLimit({ id, mb });
-							return mb === null
-								? `${email} is back on the limit of their plan.`
-								: `Changed the storage limit of ${email}.`;
+							return limitChanged(email, mb);
 						})()
 					}
 				/>
@@ -256,6 +254,44 @@ const useAccountActions = (account: AdminAccount) => {
 	return { items, dialogs, isBusy };
 };
 
+/** Straight from a list of who stores what. */
+export const ChangeLimit = ({ account }: { account: AdminAccount }) => {
+	const setAccountLimit = useMutation(api.adminPanel.setAccountLimit);
+	const { run, isBusy } = useRun();
+	const [isOpen, setIsOpen] = useState(false);
+	return (
+		<>
+			<button
+				type="button"
+				className="whitespace-nowrap text-sm text-[var(--muted-2)] underline-offset-4 hover:text-[var(--ink)] hover:underline"
+				disabled={isBusy}
+				onClick={() => setIsOpen(true)}
+			>
+				Change limit
+				<span className="sr-only"> of {account.email}</span>
+			</button>
+			{isOpen ? (
+				<LimitDialog
+					account={account}
+					onCancel={() => setIsOpen(false)}
+					onSave={(mb) => {
+						setIsOpen(false);
+						void run(async () => {
+							await setAccountLimit({ id: account.id, mb });
+							return limitChanged(account.email, mb);
+						});
+					}}
+				/>
+			) : null}
+		</>
+	);
+};
+
+const limitChanged = (email: string, mb: number | null): string =>
+	mb === null
+		? `${email} is back on the limit of their plan.`
+		: `Changed the storage limit of ${email}.`;
+
 const LimitDialog = ({
 	account,
 	onCancel,
@@ -275,9 +311,9 @@ const LimitDialog = ({
 		>
 			<h2 className="text-xl">Change storage limit</h2>
 			<p className="mt-2 text-sm text-[var(--muted)]">
-				{account.email} stores {formatStorage(account.usedBytes)}. A limit of
-				their own replaces their plan's, also if the plan changes. Below what
-				they store, they keep every book but can't add more.
+				<span className="[overflow-wrap:anywhere]">{account.email}</span> stores{" "}
+				{formatStorage(account.usedBytes)}. A limit of their own replaces their
+				plan's, even if the plan changes.
 			</p>
 			<form
 				className="mt-4"
@@ -288,12 +324,17 @@ const LimitDialog = ({
 					}
 				}}
 			>
-				<SizeField label="Limit" value={size} onChange={setSize} />
-				{mb === null ? (
-					<p className="mt-2 text-xs text-[var(--danger)]">
-						Use a whole number.
-					</p>
-				) : null}
+				<SizeField
+					label="Limit"
+					hint={
+						mb !== null && mb * 1024 * 1024 < account.usedBytes
+							? "Less than they store. They keep every book, but can't add more."
+							: undefined
+					}
+					value={size}
+					onChange={setSize}
+				/>
+
 				<div className="mt-5 flex flex-wrap justify-end gap-2">
 					{account.hasOwnLimit ? (
 						<button
@@ -301,7 +342,7 @@ const LimitDialog = ({
 							className="btn btn-ghost mr-auto"
 							onClick={() => onSave(null)}
 						>
-							Use their plan's
+							Use plan limit
 						</button>
 					) : null}
 					<button type="button" className="btn btn-ghost" onClick={onCancel}>

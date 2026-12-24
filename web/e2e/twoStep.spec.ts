@@ -20,18 +20,25 @@ test("two-step sign-in, from turning it on to losing the phone", async ({
 		await page.getByRole("button", { name: "Account & storage" }).click();
 		await page.getByRole("button", { name: button, exact: true }).click();
 	};
-	await openDialog("Turn on");
-	await dialog.getByLabel("Password").fill("not-the-password");
+	await openDialog("Set up");
+	const passwordField = dialog.getByLabel("Your password");
+	await expect(passwordField).toBeFocused();
+	await passwordField.fill("not-the-password");
 	await dialog.getByRole("button", { name: "Continue" }).click();
 	await expect(dialog.getByRole("alert")).toHaveText(/password isn't right/);
-	await dialog.getByLabel("Password").fill(password);
+	await passwordField.fill(password);
 	await dialog.getByRole("button", { name: "Continue" }).click();
 	await expect(dialog.getByRole("img", { name: "Code to scan" })).toBeVisible();
-	await dialog.getByText("Can't scan it?").click();
-	const key = await dialog.locator(".font-mono").innerText();
-	await dialog.getByLabel("Code", { exact: true }).fill(totp(key));
-	await dialog.getByRole("button", { name: "Turn on" }).click();
-	await expect(dialog.getByText(/Save these backup codes/)).toBeVisible();
+	await dialog.getByRole("button", { name: /Show the key/ }).click();
+	const key = await dialog.getByTestId("two-step-key").innerText();
+	// The sixth digit submits.
+	const setupCode = dialog.getByLabel("6-digit code");
+	await setupCode.fill("000000");
+	await expect(dialog.getByRole("alert")).toHaveText(/code isn't right/);
+	await setupCode.fill(totp(key));
+	await expect(
+		dialog.getByRole("heading", { name: "Save your backup codes" }),
+	).toBeVisible();
 	const backupCodes = await dialog.getByRole("listitem").allInnerTexts();
 	expect(backupCodes).toHaveLength(10);
 	await dialog.getByRole("button", { name: "I saved them" }).click();
@@ -57,13 +64,11 @@ test("two-step sign-in, from turning it on to losing the phone", async ({
 		await page.getByPlaceholder("Password").fill(password);
 		await page.getByRole("button", { name: "Sign in" }).click();
 		await expect(
-			page.getByRole("heading", { name: "One more step" }),
+			page.getByRole("heading", { name: "Enter your code" }),
 		).toBeVisible();
 	};
-	const answer = async (label: string, code: string) => {
-		await page.getByLabel(label, { exact: true }).fill(code);
-		await page.getByRole("button", { name: "Continue" }).click();
-	};
+	const enterCode = (code: string) =>
+		page.getByLabel("6-digit code").fill(code);
 	await passwordStep();
 	// Leaving halfway leads nowhere: the password alone is not a sign-in.
 	await page.goto("/library");
@@ -71,21 +76,23 @@ test("two-step sign-in, from turning it on to losing the phone", async ({
 	await page.getByPlaceholder("Email").fill(email);
 	await page.getByPlaceholder("Password").fill(password);
 	await page.getByRole("button", { name: "Sign in" }).click();
-	await answer("Code", "000000");
+	await enterCode("000000");
 	await expect(page.getByRole("alert")).toHaveText(/code isn't right/);
-	await answer("Code", totp(key));
+	await enterCode(totp(key));
 	await page.waitForURL("**/library");
 	await expect(page.getByText("Two Step Fixture").first()).toBeVisible();
 
 	await passwordStep();
-	await page.getByRole("button", { name: "Lost your phone?" }).click();
-	await answer("Backup code", backupCodes[0]);
+	await page.getByRole("button", { name: /Use a backup code/ }).click();
+	await page.getByLabel("Backup code").fill(backupCodes[0]);
+	await page.getByRole("button", { name: "Sign in", exact: true }).click();
 	await page.waitForURL("**/library");
 
-	await openDialog("Change");
-	await dialog.getByLabel("Password").fill(password);
+	await openDialog("Manage");
 	await dialog.getByRole("button", { name: "Turn off" }).click();
-	await expect(dialog.getByText(/It's off/)).toBeVisible();
+	await passwordField.fill(password);
+	await dialog.getByRole("button", { name: "Turn off" }).click();
+	await expect(dialog.getByRole("heading", { name: "It's off" })).toBeVisible();
 	await dialog.getByRole("button", { name: "Done" }).click();
 	await expect(page.getByText("Two-step sign-in is off")).toBeVisible();
 });

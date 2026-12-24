@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { authClient } from "../lib/auth-client";
-import { keyFromUri, twoStepError } from "../lib/twoStep";
+import { keyFromUri, shortUri, twoStepError } from "../lib/twoStep";
+import { CodeInput } from "./CodeInput";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import { QrCode } from "./QrCode";
 
@@ -8,9 +10,17 @@ type Step =
 	| { name: "password" }
 	| { name: "scan"; uri: string; backupCodes: string[] }
 	| { name: "codes"; backupCodes: string[]; isNew: boolean }
+	| { name: "manage" }
+	| { name: "confirm"; action: "renew" | "turnOff" }
 	| { name: "off" };
 
-/** Turn two-step sign-in on, or get new backup codes and turn it off. */
+const SETUP: Partial<Record<Step["name"], number>> = {
+	password: 1,
+	scan: 2,
+	codes: 3,
+};
+
+/** Set two-step sign-in up, or get new backup codes and turn it off. */
 export const TwoStepDialog = ({
 	isOn,
 	onClose,
@@ -19,13 +29,20 @@ export const TwoStepDialog = ({
 	onClose: () => void;
 }) => {
 	// Fixed at opening: turning it on halfway must not switch the dialog over.
-	const [wasOn] = useState(isOn);
-	const [step, setStep] = useState<Step>({ name: "password" });
+	const [step, setStep] = useState<Step>(
+		isOn ? { name: "manage" } : { name: "password" },
+	);
 	const [password, setPassword] = useState("");
 	const [code, setCode] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [isBusy, setIsBusy] = useState(false);
 
+	const goTo = (next: Step) => {
+		setError(null);
+		setPassword("");
+		setCode("");
+		setStep(next);
+	};
 	const attempt = async <Data,>(
 		work: () => Promise<{
 			data: Data | null;
@@ -39,6 +56,7 @@ export const TwoStepDialog = ({
 			const result = await work();
 			if (result.error || !result.data) {
 				setError(twoStepError(result.error ?? {}));
+				setCode("");
 			} else {
 				onSuccess(result.data);
 			}
@@ -54,7 +72,7 @@ export const TwoStepDialog = ({
 			() => authClient.twoFactor.enable({ password }),
 			(data) => {
 				if (data.method === "totp") {
-					setStep({
+					goTo({
 						name: "scan",
 						uri: data.totpURI,
 						backupCodes: data.backupCodes,
@@ -62,21 +80,21 @@ export const TwoStepDialog = ({
 				}
 			},
 		);
-	const confirmCode = (backupCodes: string[]) =>
+	const confirmCode = (backupCodes: string[], entered: string) =>
 		attempt(
-			() => authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") }),
-			() => setStep({ name: "codes", backupCodes, isNew: false }),
+			() => authClient.twoFactor.verifyTotp({ code: entered }),
+			() => goTo({ name: "codes", backupCodes, isNew: false }),
 		);
 	const renewCodes = () =>
 		attempt(
 			() => authClient.twoFactor.generateBackupCodes({ password }),
 			(data) =>
-				setStep({ name: "codes", backupCodes: data.backupCodes, isNew: true }),
+				goTo({ name: "codes", backupCodes: data.backupCodes, isNew: true }),
 		);
 	const turnOff = () =>
 		attempt(
 			() => authClient.twoFactor.disable({ password }),
-			() => setStep({ name: "off" }),
+			() => goTo({ name: "off" }),
 		);
 
 	const errorLine = error ? (
@@ -84,155 +102,316 @@ export const TwoStepDialog = ({
 			{error}
 		</p>
 	) : null;
+	const isSetup = !(step.name === "codes" && step.isNew);
+	const setupStep = isSetup ? SETUP[step.name] : undefined;
 
 	return (
 		<Modal
 			label="Two-step sign-in"
 			onClose={onClose}
-			panelClassName="surface max-h-[90vh] w-full max-w-sm overflow-y-auto p-6"
+			panelClassName="surface max-h-[92vh] w-full max-w-md overflow-y-auto p-6 sm:p-7"
 		>
-			<h2 className="text-xl">Two-step sign-in</h2>
+			<div className="flex items-start justify-between gap-4">
+				<div>
+					{setupStep ? (
+						<p className="mb-1 text-xs text-[var(--muted-2)]">
+							Two-step sign-in · Step {setupStep} of 3
+						</p>
+					) : null}
+					<h2 className="text-2xl">{titleOf(step)}</h2>
+				</div>
+				{/* The codes can't be shown again, so there is no quick way out. */}
+				{step.name === "codes" ? null : (
+					<button type="button" className="icon-btn" onClick={onClose}>
+						<span className="sr-only">Close</span>
+						<Icon name="close" />
+					</button>
+				)}
+			</div>
+
 			{step.name === "password" ? (
-				<form
-					className="mt-3 space-y-3"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (!wasOn) {
-							void start();
-						}
-					}}
-				>
-					<p className="text-sm text-[var(--muted)]">
-						{wasOn
-							? "It's on. Enter your password to get new backup codes or to turn it off."
-							: "Signing in will take your password and a code from an app on your phone, such as Google Authenticator, 1Password, or Authy. Enter your password to start."}
-					</p>
-					<input
-						className="input"
-						type="password"
-						autoComplete="current-password"
-						aria-label="Password"
-						placeholder="Password"
-						value={password}
-						onChange={(event) => setPassword(event.target.value)}
-					/>
-					{errorLine}
-					<div className="flex flex-wrap justify-end gap-2">
-						<button type="button" className="btn btn-ghost" onClick={onClose}>
-							Cancel
-						</button>
-						{wasOn ? (
-							<>
-								<button
-									type="button"
-									className="btn btn-danger"
-									disabled={isBusy || !password}
-									onClick={() => void turnOff()}
-								>
-									Turn off
-								</button>
-								<button
-									type="button"
-									className="btn btn-primary"
-									disabled={isBusy || !password}
-									onClick={() => void renewCodes()}
-								>
-									New backup codes
-								</button>
-							</>
-						) : (
-							<button
-								type="submit"
-								className="btn btn-primary"
-								disabled={isBusy || !password}
-							>
-								{isBusy ? "Checking…" : "Continue"}
-							</button>
-						)}
-					</div>
-				</form>
+				<PasswordStep
+					intro="Signing in will take your password and a code from an app on your phone. If someone learns your password, they still can't get in."
+					button="Continue"
+					password={password}
+					onPasswordChange={setPassword}
+					isBusy={isBusy}
+					errorLine={errorLine}
+					onSubmit={() => void start()}
+				/>
 			) : null}
+
 			{step.name === "scan" ? (
 				<form
-					className="mt-3 space-y-3"
+					className="mt-3"
 					onSubmit={(event) => {
 						event.preventDefault();
-						void confirmCode(step.backupCodes);
+						void confirmCode(step.backupCodes, code);
 					}}
 				>
 					<p className="text-sm text-[var(--muted)]">
-						Scan this with your authenticator app, then enter the 6-digit code
-						it shows.
+						Scan this with an authenticator app on your phone, such as Google
+						Authenticator, 1Password, or Authy.
 					</p>
-					<div className="flex justify-center">
-						<QrCode text={step.uri} label="Code to scan" />
+					{/* On a phone there is no second screen to scan from. */}
+					<a className="btn btn-ghost mt-5 w-full sm:hidden" href={step.uri}>
+						Open my authenticator app
+					</a>
+					<div className="my-5 flex justify-center">
+						<QrCode text={shortUri(step.uri)} label="Code to scan" />
 					</div>
-					<details className="text-xs text-[var(--muted-2)]">
-						<summary className="cursor-pointer">Can't scan it?</summary>
-						<p className="mt-2">Type this key into the app:</p>
-						<p className="mt-1 select-all break-words font-mono text-sm text-[var(--ink)]">
-							{keyFromUri(step.uri)}
+					<KeyByHand secret={keyFromUri(step.uri)} />
+					<div className="mt-5 space-y-3 border-t border-[var(--outline)] pt-5">
+						<p className="text-sm text-[var(--muted)]">
+							Then enter the 6 digits it shows.
 						</p>
-					</details>
-					<input
-						className="input"
-						type="text"
-						inputMode="numeric"
-						autoComplete="one-time-code"
-						aria-label="Code"
-						placeholder="123456"
-						value={code}
-						onChange={(event) => setCode(event.target.value)}
-					/>
-					{errorLine}
-					<div className="flex justify-end gap-2">
-						<button type="button" className="btn btn-ghost" onClick={onClose}>
-							Cancel
-						</button>
+						<CodeInput
+							value={code}
+							onChange={setCode}
+							onComplete={(digits) =>
+								void confirmCode(step.backupCodes, digits)
+							}
+							isDisabled={isBusy}
+						/>
+						{errorLine}
 						<button
 							type="submit"
-							className="btn btn-primary"
-							disabled={isBusy || !code.trim()}
+							className="btn btn-primary w-full"
+							disabled={isBusy || code.length < 6}
 						>
 							{isBusy ? "Checking…" : "Turn on"}
 						</button>
 					</div>
 				</form>
 			) : null}
+
 			{step.name === "codes" ? (
 				<BackupCodes
 					codes={step.backupCodes}
 					isNew={step.isNew}
-					onClose={onClose}
+					onDone={onClose}
 				/>
 			) : null}
+
+			{step.name === "manage" ? (
+				<>
+					<p className="mt-2 flex items-center gap-2 text-sm text-[var(--ok)]">
+						<Icon name="check" />
+						On. Signing in takes your password and a code.
+					</p>
+					<ul className="mt-5 divide-y divide-[var(--outline)] border-t border-[var(--outline)] text-sm">
+						<ManageRow
+							title="Backup codes"
+							text="Get ten new ones if you lost or used yours."
+							button="Get new codes"
+							onClick={() => goTo({ name: "confirm", action: "renew" })}
+						/>
+						<ManageRow
+							title="Turn it off"
+							text="Your password alone will be enough again."
+							button="Turn off"
+							isDanger
+							onClick={() => goTo({ name: "confirm", action: "turnOff" })}
+						/>
+					</ul>
+				</>
+			) : null}
+
+			{step.name === "confirm" ? (
+				<PasswordStep
+					intro={
+						step.action === "renew"
+							? "Your old backup codes stop working once you get new ones."
+							: "Anyone who learns your password could then get into your account."
+					}
+					button={step.action === "renew" ? "Get new codes" : "Turn off"}
+					isDanger={step.action === "turnOff"}
+					password={password}
+					onPasswordChange={setPassword}
+					isBusy={isBusy}
+					errorLine={errorLine}
+					onBack={() => goTo({ name: "manage" })}
+					onSubmit={() =>
+						void (step.action === "renew" ? renewCodes() : turnOff())
+					}
+				/>
+			) : null}
+
 			{step.name === "off" ? (
 				<>
-					<p className="mt-3 text-sm text-[var(--muted)]" role="status">
-						It's off. Signing in takes only your password now. You can delete
-						Librium from your authenticator app.
+					<p className="mt-2 text-sm text-[var(--muted)]" role="status">
+						Signing in takes only your password now. You can delete Librium from
+						your authenticator app.
 					</p>
-					<div className="mt-4 flex justify-end">
-						<button type="button" className="btn btn-primary" onClick={onClose}>
-							Done
-						</button>
-					</div>
+					<button
+						type="button"
+						className="btn btn-primary mt-6 w-full"
+						onClick={onClose}
+					>
+						Done
+					</button>
 				</>
 			) : null}
 		</Modal>
 	);
 };
 
+const titleOf = (step: Step): string => {
+	switch (step.name) {
+		case "password":
+			return "Add a second step";
+		case "scan":
+			return "Connect your app";
+		case "codes":
+			return step.isNew ? "Your new backup codes" : "Save your backup codes";
+		case "manage":
+			return "Two-step sign-in";
+		case "confirm":
+			return step.action === "renew" ? "Get new backup codes" : "Turn it off?";
+		case "off":
+			return "It's off";
+	}
+};
+
+const PasswordStep = ({
+	intro,
+	button,
+	isDanger = false,
+	password,
+	onPasswordChange,
+	isBusy,
+	errorLine,
+	onBack,
+	onSubmit,
+}: {
+	intro: string;
+	button: string;
+	isDanger?: boolean;
+	password: string;
+	onPasswordChange: (password: string) => void;
+	isBusy: boolean;
+	errorLine: React.ReactNode;
+	onBack?: () => void;
+	onSubmit: () => void;
+}) => (
+	<form
+		className="mt-2"
+		onSubmit={(event) => {
+			event.preventDefault();
+			onSubmit();
+		}}
+	>
+		<p className="text-sm text-[var(--muted)]">{intro}</p>
+		<label className="mt-5 block text-sm">
+			Your password
+			<input
+				className="input mt-1.5"
+				// biome-ignore lint/a11y/noAutofocus: the one field of a step the person just asked for
+				autoFocus
+				data-autofocus=""
+				type="password"
+				autoComplete="current-password"
+				value={password}
+				onChange={(event) => onPasswordChange(event.target.value)}
+			/>
+		</label>
+		<div className="mt-3">{errorLine}</div>
+		<div className="mt-5 flex gap-2">
+			{onBack ? (
+				<button type="button" className="btn btn-ghost" onClick={onBack}>
+					Back
+				</button>
+			) : null}
+			<button
+				type="submit"
+				className={`btn flex-1 ${isDanger ? "btn-danger" : "btn-primary"}`}
+				disabled={isBusy || !password}
+			>
+				{isBusy ? "Checking…" : button}
+			</button>
+		</div>
+	</form>
+);
+
+const ManageRow = ({
+	title,
+	text,
+	button,
+	isDanger = false,
+	onClick,
+}: {
+	title: string;
+	text: string;
+	button: string;
+	isDanger?: boolean;
+	onClick: () => void;
+}) => (
+	<li className="flex items-center justify-between gap-4 py-4">
+		<div>
+			<div>{title}</div>
+			<p className="mt-0.5 text-xs text-[var(--muted-2)]">{text}</p>
+		</div>
+		<button
+			type="button"
+			className={`btn shrink-0 text-xs ${isDanger ? "btn-danger" : "btn-ghost"}`}
+			onClick={onClick}
+		>
+			{button}
+		</button>
+	</li>
+);
+
+const useCopy = () => {
+	const [isCopied, setIsCopied] = useState(false);
+	const copy = (text: string) =>
+		void navigator.clipboard.writeText(text).then(() => setIsCopied(true));
+	return { isCopied, copy };
+};
+
+/** For a phone that can't scan, or setting up on the phone itself. */
+const KeyByHand = ({ secret }: { secret: string }) => {
+	const [isShown, setIsShown] = useState(false);
+	const { isCopied, copy } = useCopy();
+	if (!isShown) {
+		return (
+			<button
+				type="button"
+				className="mx-auto block text-sm text-[var(--muted-2)] hover:text-[var(--ink)] hover:underline"
+				onClick={() => setIsShown(true)}
+			>
+				Can't scan it? Show the key
+			</button>
+		);
+	}
+	return (
+		<div className="flex items-start justify-between gap-4 rounded-[var(--radius-md)] bg-[var(--surface-2)] px-4 py-3">
+			<p
+				className="select-all break-words font-mono text-sm leading-relaxed"
+				data-testid="two-step-key"
+			>
+				{secret}
+			</p>
+			<button
+				type="button"
+				className="shrink-0 text-sm text-[var(--accent)] hover:underline"
+				onClick={() => copy(secret.replaceAll(" ", ""))}
+			>
+				{isCopied ? "Copied" : "Copy"}
+			</button>
+		</div>
+	);
+};
+
 const BackupCodes = ({
 	codes,
 	isNew,
-	onClose,
+	onDone,
 }: {
 	codes: string[];
 	isNew: boolean;
-	onClose: () => void;
+	onDone: () => void;
 }) => {
-	const [isCopied, setIsCopied] = useState(false);
+	const { isCopied, copy } = useCopy();
 	const text = codes.join("\n");
 	const download = () => {
 		const url = URL.createObjectURL(
@@ -247,38 +426,36 @@ const BackupCodes = ({
 		URL.revokeObjectURL(url);
 	};
 	return (
-		<div className="mt-3 space-y-3">
+		<div className="mt-2">
 			<p className="text-sm text-[var(--muted)]" role="status">
-				{isNew
-					? "These replace your old backup codes, which no longer work."
-					: "It's on. Save these backup codes too."}{" "}
-				If you lose your phone, each one gets you in once. They won't be shown
-				again.
+				{isNew ? "The old ones no longer work. " : "Two-step sign-in is on. "}
+				If you lose your phone, each of these gets you in once. Keep them
+				somewhere other than your phone. You won't see them again.
 			</p>
-			<ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-[var(--radius-md)] bg-[var(--surface-2)] p-4 font-mono text-sm">
+			<ul className="mt-5 grid grid-cols-2 gap-y-2.5 rounded-[var(--radius-md)] bg-[var(--surface-2)] px-5 py-4 text-center font-mono text-[15px]">
 				{codes.map((backupCode) => (
 					<li key={backupCode}>{backupCode}</li>
 				))}
 			</ul>
-			<div className="flex flex-wrap justify-end gap-2">
+			<div className="mt-3 grid grid-cols-2 gap-2">
 				<button
 					type="button"
 					className="btn btn-ghost"
-					onClick={() => {
-						void navigator.clipboard
-							.writeText(text)
-							.then(() => setIsCopied(true));
-					}}
+					onClick={() => copy(text)}
 				>
 					{isCopied ? "Copied" : "Copy"}
 				</button>
 				<button type="button" className="btn btn-ghost" onClick={download}>
 					Download
 				</button>
-				<button type="button" className="btn btn-primary" onClick={onClose}>
-					I saved them
-				</button>
 			</div>
+			<button
+				type="button"
+				className="btn btn-primary mt-5 w-full"
+				onClick={onDone}
+			>
+				I saved them
+			</button>
 		</div>
 	);
 };
