@@ -1,19 +1,25 @@
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
 import { requireActionCtx } from "@convex-dev/better-auth/utils";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
-import { components } from "./_generated/api";
+import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import authConfig from "./auth.config";
-import { allowSignUp, isDeployedInstance } from "./authPolicy";
-import { resetPasswordEmail, sendAuthEmail, verifyEmailEmail } from "./email";
+import { isDeployedInstance } from "./authPolicy";
+import {
+	inviteEmail,
+	resetPasswordEmail,
+	sendAuthEmail,
+	verifyEmailEmail,
+} from "./email";
 
 // Public frontend origin (cross-domain trust) and auth HTTP origin (callback /
 // token URL) are different. Convex supplies CONVEX_SITE_URL in deployments;
 // VITE_* fallbacks keep the local backend aligned with .env.local. Passing an
 // explicit auth base also prevents Better Auth from deriving it independently
 // on every request (and warning for every token/JWKS call).
-const siteUrl =
+export const siteUrl =
 	process.env.SITE_URL ?? process.env.VITE_SITE_URL ?? "http://localhost:3000";
 const authBaseUrl =
 	process.env.BETTER_AUTH_URL ??
@@ -22,7 +28,14 @@ const authBaseUrl =
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
-export const createAuth = (ctx: GenericCtx<DataModel>) => {
+const INVITE_LINK_SECONDS = 7 * 24 * 60 * 60;
+
+// `invite` is only for adminPanel.ts: the same password link, worded as an
+// invitation and valid for a week instead of an hour.
+export const createAuth = (
+	ctx: GenericCtx<DataModel>,
+	{ invite = false }: { invite?: boolean } = {},
+) => {
 	return betterAuth({
 		...(authBaseUrl ? { baseURL: authBaseUrl } : {}),
 		trustedOrigins: [
@@ -34,16 +47,16 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
 		database: authComponent.adapter(ctx),
 		emailAndPassword: {
 			enabled: true,
-			disableSignUp: !allowSignUp,
 			// Flip with REQUIRE_EMAIL_VERIFICATION=true before opening public
 			// signups. Off by default so existing (pre-verification) accounts
 			// never lock out and local/e2e flows need no mailbox.
 			requireEmailVerification:
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
+			...(invite ? { resetPasswordTokenExpiresIn: INVITE_LINK_SECONDS } : {}),
 			sendResetPassword: async ({ user, url }) => {
 				await sendAuthEmail(requireActionCtx(ctx), {
 					to: user.email,
-					...resetPasswordEmail(url),
+					...(invite ? inviteEmail(url) : resetPasswordEmail(url)),
 				});
 			},
 		},
@@ -72,6 +85,24 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
 				// used to flood a victim's inbox (or burn the Resend quota).
 				"/request-password-reset": { window: 60, max: 5 },
 			},
+		},
+		hooks: {
+			// `disableSignUp` can only be fixed at startup; the switch lives in the
+			// database, so it is read on each sign-up. Same error the option gives.
+			before: createAuthMiddleware(async (request) => {
+				if (request.path !== "/sign-up/email") {
+					return;
+				}
+				const open: boolean = await requireActionCtx(ctx).runQuery(
+					internal.config.signupsOpenInternal,
+				);
+				if (!open) {
+					throw new APIError("BAD_REQUEST", {
+						code: "EMAIL_PASSWORD_SIGN_UP_DISABLED",
+						message: "Email and password sign up is not enabled",
+					});
+				}
+			}),
 		},
 		plugins: [crossDomain({ siteUrl }), convex({ authConfig })],
 	});

@@ -182,7 +182,12 @@ hostage. All of it env-gated and currently in the sandbox era.
   admin:deleteUserAccount. Daily cron: orphaned R2 object sweep. Sync
   tombstones remain until device acknowledgements can prove compaction safe.
 
-### Remaining before ALLOW_SIGNUP=true (public launch)
+- **Admin page** (/admin, `convex/adminPanel.ts`): sign-up switch, invites,
+  accounts with storage use, password links, account deletion. Opens only for
+  the confirmed `ADMIN_EMAIL` account. Shows sizes and counts, never what
+  someone reads.
+
+### Remaining before opening sign-ups (public launch)
 
 1. Production Polar org (KYC + payout account) and the env swap:
    POLAR_ORGANIZATION_TOKEN / POLAR_WEBHOOK_SECRET / POLAR_PRODUCT_SUPPORTER
@@ -190,18 +195,14 @@ hostage. All of it env-gated and currently in the sandbox era.
    (MANDATORY: without it a paying supporter resolves to free), then one
    real-card self-purchase as the smoke test.
 2. `REQUIRE_EMAIL_VERIFICATION=true`.
-3. The one bad combination to never ship: sandbox Polar + enforced quota +
+3. Tell new people to check their email after signing up, and that it worked
+   after they confirm. Today both just land on the sign-in page.
+4. The one bad combination to never ship: sandbox Polar + enforced quota +
    open signups (a stranger's real card bounces off a fake store). Any two
    of the three are safe.
 
 ## Deferred / future
 
-- **Admin page** (wanted, not urgent): one page only the owner's account can
-  open, enforced on the server, so routine admin needs no command line. First
-  version: accounts with their storage use, open or close sign-ups, delete an
-  account (`admin:deleteUserAccount` exists). Sign-ups are an environment
-  variable today, which a page cannot change, so that switch has to move into
-  the database first.
 - Per-series cleanup rules for translated novels: replace a name or hide a
   repeated line everywhere in a series. Display only, the book file stays as
   it is.

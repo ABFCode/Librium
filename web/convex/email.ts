@@ -59,3 +59,9 @@ export const verifyEmailEmail = (url: string) => ({
 	text: `Confirm this email address for your Librium account by opening this link:\n\n${url}\n\nIf you didn't create a Librium account, ignore this email.`,
 	html: `<p>Confirm this email address for your Librium account:</p><p><a href="${url}">Confirm email</a></p><p>If you didn't create a Librium account, ignore this email.</p>`,
 });
+
+export const inviteEmail = (url: string) => ({
+	subject: "Your Librium account is ready",
+	text: `An account was made for you on Librium, an ebook reader. Open this link to choose a password and start reading:\n\n${url}\n\nThe link works for 7 days. If you weren't expecting this, ignore this email.`,
+	html: `<p>An account was made for you on Librium, an ebook reader. Choose a password to start reading:</p><p><a href="${url}">Choose a password</a></p><p>The link works for 7 days. If you weren't expecting this, ignore this email.</p>`,
+});

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **An admin page for the site's owner.** Open or close sign-ups, invite someone by email while sign-ups are closed, see every account with its book count and storage, send a password link, or delete an account. It shows sizes and counts, never what someone reads. Only the account set as `ADMIN_EMAIL` on the backend gets in, and only once that email is confirmed. Every function checks this on the server.
+- **Deploy note:** Convex deploys **before** the web client for this release. The sign-up switch now lives in the database. Until it is used, `ALLOW_SIGNUP` still decides, so nothing changes on deploy.
 - **Wi-Fi without internet no longer sends you to the sign-in page.** Opening Librium on a connection that was up but going nowhere treated the failed session check as a sign-out and hid the books already on the device. The library and reader now open as they do offline. Sync resumes by itself once the connection works, without reloading the page or losing your place in the open book.
 
 ## 0.19.0 - 2026-12-23

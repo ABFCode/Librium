@@ -14,7 +14,13 @@ export default defineConfig({
 	projects: [
 		// Creates the signing key alone, first; see e2e/authWarmup.setup.ts.
 		{ name: "auth-warmup", testMatch: /authWarmup\.setup\.ts/ },
-		{ name: "e2e", dependencies: ["auth-warmup"] },
+		{
+			name: "e2e",
+			testIgnore: ["offlinePwa.spec.ts", "admin.spec.ts"],
+			dependencies: ["auth-warmup"],
+		},
+		// Alone, last: it closes sign-ups for the whole backend.
+		{ name: "admin", testMatch: "admin.spec.ts", dependencies: ["e2e"] },
 	],
 	webServer: {
 		command: "pnpm dev",

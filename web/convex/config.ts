@@ -1,10 +1,15 @@
-import { query } from "./_generated/server";
-import { allowSignUp } from "./authPolicy";
+import { internalQuery, query } from "./_generated/server";
+import { readSignupsOpen } from "./authPolicy";
 
 // Public, unauthenticated: lets the sign-in / landing UI reflect whether
-// registration is currently open. Mirrors the server-side enforcement in
-// auth.ts (emailAndPassword.disableSignUp) so both track the same env flag.
+// registration is currently open.
 export const signupEnabled = query({
 	args: {},
-	handler: async () => allowSignUp,
+	handler: async (ctx) => readSignupsOpen(ctx),
+});
+
+// The server-side enforcement's read of the same switch (auth.ts).
+export const signupsOpenInternal = internalQuery({
+	args: {},
+	handler: async (ctx): Promise<boolean> => readSignupsOpen(ctx),
 });

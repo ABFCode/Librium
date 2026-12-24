@@ -1,0 +1,140 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { expect, type Page, test } from "@playwright/test";
+import { buildFixtureEpub } from "./fixtureEpub";
+
+// Runs after every other spec (see playwright.config.ts): it closes sign-ups
+// for the whole backend, which the others need open.
+
+const password = "e2e-password-123";
+const stamp = Date.now();
+const admin = `e2e-owner-${stamp}@test.local`;
+const reader = `e2e-reader-${stamp}@test.local`;
+const invited = `e2e-invited-${stamp}@test.local`;
+
+const convex = (...args: string[]) =>
+	execFileSync("pnpm", ["exec", "convex", ...args], {
+		env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" },
+		stdio: "pipe",
+	});
+
+const signUp = async (page: Page, email: string) => {
+	await page.goto("/sign-up");
+	await page.getByPlaceholder("Name").fill("Someone");
+	await page.getByPlaceholder("Email").fill(email);
+	await page.getByPlaceholder("Password").fill(password);
+	await page.getByRole("button", { name: "Create account" }).click();
+	await page.waitForURL("**/library", { timeout: 20_000 });
+};
+
+const account = (page: Page, email: string) =>
+	page.getByRole("region", { name: "Accounts" }).locator("li", {
+		hasText: email,
+	});
+
+test.beforeAll(() => {
+	// This changes backend settings, so never let it reach a real deployment.
+	expect(readFileSync(".env.local", "utf8")).toMatch(
+		/VITE_CONVEX_URL=http:\/\/127\.0\.0\.1/,
+	);
+	convex("env", "set", "ADMIN_EMAIL", admin);
+});
+
+test("the owner runs the site from the admin page and nobody else can", async ({
+	page: owner,
+	browser,
+}) => {
+	test.setTimeout(120_000);
+	const readerPage = await (await browser.newContext()).newPage();
+	await signUp(readerPage, reader);
+	await readerPage.goto("/import");
+	await readerPage.locator('input[type="file"][accept*="epub"]').setInputFiles({
+		name: "admin-fixture.epub",
+		mimeType: "application/epub+zip",
+		buffer: Buffer.from(buildFixtureEpub("Admin Fixture")),
+	});
+	await readerPage.getByRole("button", { name: /Import 1 book/ }).click();
+	await expect(readerPage.locator(".queue-status")).toHaveText("Ready", {
+		timeout: 30_000,
+	});
+	await expect(readerPage.getByRole("link", { name: "Admin" })).toHaveCount(0);
+	await readerPage.goto("/admin");
+	await expect(
+		readerPage.getByText("This page is only for the site owner."),
+	).toBeVisible();
+
+	// The owner's address alone isn't enough until it is confirmed.
+	await signUp(owner, admin);
+	await owner.getByRole("link", { name: "Admin" }).click();
+	await expect(owner.getByText("Confirm your email first")).toBeVisible();
+	convex(
+		"run",
+		"--component",
+		"betterAuth",
+		"adapter:updateOne",
+		JSON.stringify({
+			input: {
+				model: "user",
+				where: [{ field: "email", value: admin }],
+				update: { emailVerified: true },
+			},
+		}),
+	);
+	await owner.reload();
+	await expect(account(owner, admin)).toContainText("You");
+	await expect(account(owner, reader)).toContainText("1 book");
+	await expect(
+		account(owner, admin).getByRole("button", { name: "Delete account" }),
+	).toHaveCount(0);
+
+	// Closing sign-ups is enforced by the server, not just hidden.
+	const siteUrl = /VITE_CONVEX_SITE_URL=(\S+)/.exec(
+		readFileSync(".env.local", "utf8"),
+	)?.[1];
+	const trySignUp = async () => {
+		const response = await owner.request.post(
+			`${siteUrl}/api/auth/sign-up/email`,
+			{
+				headers: { origin: "http://localhost:3000" },
+				data: { name: "x", email: `late-${stamp}@test.local`, password: "x" },
+			},
+		);
+		return (await response.json()).code;
+	};
+	await owner.getByRole("button", { name: "Close sign-ups" }).click();
+	await expect(owner.getByText("Sign-ups are closed.")).toBeVisible();
+	expect(await trySignUp()).toBe("EMAIL_PASSWORD_SIGN_UP_DISABLED");
+
+	// Inviting still works while they are closed.
+	await owner.getByLabel("Their email").fill(invited);
+	await owner.getByRole("button", { name: "Invite", exact: true }).click();
+	await expect(account(owner, invited)).toContainText("Hasn't signed in yet");
+
+	await owner.getByRole("button", { name: "Open sign-ups" }).click();
+	await owner
+		.getByRole("dialog")
+		.getByRole("button", { name: "Open sign-ups" })
+		.click();
+	await expect(owner.getByText("Sign-ups are open.")).toBeVisible();
+	expect(await trySignUp()).toBe("PASSWORD_TOO_SHORT");
+
+	// Deleting takes the exact address, then the account is really gone.
+	await account(owner, reader)
+		.getByRole("button", { name: "Delete account" })
+		.click();
+	const dialog = owner.getByRole("dialog");
+	const confirm = dialog.getByRole("button", { name: "Delete account" });
+	await dialog.getByRole("textbox").fill("DELETE");
+	await expect(confirm).toBeDisabled();
+	await dialog.getByRole("textbox").fill(reader);
+	await confirm.click();
+	await expect(owner.getByText(`Deleted ${reader}.`)).toBeVisible();
+	await expect(account(owner, reader)).toHaveCount(0);
+	await readerPage.context().clearCookies();
+	await readerPage.evaluate(() => localStorage.clear());
+	await readerPage.goto("/sign-in");
+	await readerPage.getByPlaceholder("Email").fill(reader);
+	await readerPage.getByPlaceholder("Password").fill(password);
+	await readerPage.getByRole("button", { name: "Sign in" }).click();
+	await expect(readerPage.getByText(/Invalid email or password/)).toBeVisible();
+});
