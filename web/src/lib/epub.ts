@@ -3,7 +3,7 @@
 // Produces the same JSON contract the Go service produced.
 
 import type { Block, Book, Inline, TOCItem } from "@abfcode/spine";
-import { parse, posixClean } from "@abfcode/spine";
+import { parse, posixClean, SpineError } from "@abfcode/spine";
 
 const CHUNKING = { mode: "size" as const, maxChars: 2000 };
 
@@ -33,7 +33,7 @@ export interface SectionBlocksPayload {
 export interface ImagePayload {
 	href: string;
 	contentType?: string;
-	bytes: Uint8Array;
+	bytes: Uint8Array<ArrayBuffer>;
 	width?: number;
 	height?: number;
 }
@@ -54,7 +54,7 @@ export interface EpubPayload {
 	chunks: ChunkPayload[];
 	sectionBlocks: SectionBlocksPayload[];
 	images: ImagePayload[];
-	cover?: { contentType: string; bytes: Uint8Array };
+	cover?: { contentType: string; bytes: Uint8Array<ArrayBuffer> };
 }
 
 interface SectionInfo {
@@ -368,9 +368,29 @@ function buildChunkPayloads(
 	});
 }
 
+// Shown wherever a parse error surfaces: the import queue, a re-download and
+// the reader. spine's own wording ("no spine content found") means nothing
+// to a reader.
+export const NO_READABLE_TEXT_MESSAGE =
+	"No readable text was found in this file.";
+
+// spine 0.16 throws for a file with nothing readable in it, where it used to
+// return an empty book. Translate that one case; every other error keeps
+// spine's message.
+function parseBook(bytes: Uint8Array): Book {
+	try {
+		return parse(bytes);
+	} catch (err) {
+		if (err instanceof SpineError && err.code === "no_spine") {
+			throw new Error(NO_READABLE_TEXT_MESSAGE);
+		}
+		throw err;
+	}
+}
+
 /** Parse EPUB bytes into the Librium ingest payload. */
 export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
-	const book = parse(bytes);
+	const book = parseBook(bytes);
 	const sectionInfos = buildSections(book);
 	const chunks = buildChunkPayloads(book, sectionInfos); // builds chunks + anchors first
 	const { sectionBlocks, images } = buildSectionBlocks(book, sectionInfos);

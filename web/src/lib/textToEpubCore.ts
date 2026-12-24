@@ -12,7 +12,7 @@ const stripExtension = (name: string) =>
 export function convertTextToEpub(
 	bytes: Uint8Array,
 	fileName: string,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
 	return textToEpub([{ name: stripExtension(fileName), bytes }], {
 		// Gutenberg START/END banners are common in rips; stripping is guarded
 		// (data-loss check + warnings) so enabling it is safe.

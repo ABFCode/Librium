@@ -35,7 +35,7 @@ async function localIdentity(bookId: string): Promise<{
 }
 
 type WorkerResult =
-	{ ok: true; bytes: Uint8Array } | { ok: false; error: string };
+	{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; error: string };
 
 // In-page rewrite, lazily loaded so spine's writer never weighs down the
 // main bundle — the fallback when module workers can't run here.
@@ -43,7 +43,7 @@ function rewriteInPage(
 	bytes: Uint8Array,
 	metadata: ExportMetadata,
 	cover?: ExportCover,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
 	return import("./rewriteEpubCore").then(({ rewriteEpubBytes }) =>
 		rewriteEpubBytes(bytes, metadata, cover),
 	);
@@ -53,7 +53,7 @@ function rewriteInWorker(
 	bytes: Uint8Array,
 	metadata: ExportMetadata,
 	cover?: ExportCover,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
 	let worker: Worker;
 	try {
 		worker = new Worker(new URL("./rewriteEpub.worker.ts", import.meta.url), {
@@ -85,9 +85,9 @@ function rewriteInWorker(
 /** Rewrite EPUB bytes with the book's edited identity; on any failure return
  *  the original bytes untouched. */
 export async function rewriteEpubForExport(
-	bytes: Uint8Array,
+	bytes: Uint8Array<ArrayBuffer>,
 	bookId: string,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
 	try {
 		const identity = await localIdentity(bookId);
 		if (!identity) {

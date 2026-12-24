@@ -894,7 +894,7 @@ export function Library() {
 				// file — falls back to the raw R2 copy if the rewrite can't run.
 				const raw = new Uint8Array(await res.arrayBuffer());
 				const rewritten = await rewriteEpubForExport(raw, bookId);
-				const blob = new Blob([rewritten as BlobPart], {
+				const blob = new Blob([rewritten], {
 					type: "application/epub+zip",
 				});
 				const objectUrl = URL.createObjectURL(blob);
