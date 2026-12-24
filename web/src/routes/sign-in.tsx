@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { LegalLinks } from "../components/LegalLinks";
 import { SendConfirmation } from "../components/SendConfirmation";
+import { TwoStepSignIn } from "../components/TwoStepSignIn";
 import { authClient } from "../lib/auth-client";
 
 export const Route = createFileRoute("/sign-in")({
@@ -15,6 +16,7 @@ function SignIn() {
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 	const [isUnconfirmed, setIsUnconfirmed] = useState(false);
+	const [isSecondStep, setIsSecondStep] = useState(false);
 
 	const submit = async () => {
 		setError(null);
@@ -26,6 +28,10 @@ function SignIn() {
 				password,
 				fetchOptions: { throw: false },
 			});
+			if (result.data && "twoFactorRedirect" in result.data) {
+				setIsSecondStep(true);
+				return;
+			}
 			if (result?.error) {
 				setIsUnconfirmed(result.error.code === "EMAIL_NOT_VERIFIED");
 				setError(
@@ -48,6 +54,23 @@ function SignIn() {
 			setIsLoading(false);
 		}
 	};
+
+	if (isSecondStep) {
+		return (
+			<div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-6 py-12">
+				<div className="surface w-full max-w-sm p-8">
+					<TwoStepSignIn
+						onDone={() => void navigate({ to: "/library" })}
+						onStartOver={(reason) => {
+							setIsSecondStep(false);
+							setPassword("");
+							setError(reason);
+						}}
+					/>
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-6 py-12">

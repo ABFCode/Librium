@@ -132,9 +132,9 @@ export const resetAllData = internalMutation({
 // active subscription in the Polar dashboard first. Emails already sent are
 // deleted within a week by a daily job (email.ts).
 
-const eraseAuthRows = async (
+export const eraseAuthRows = async (
 	ctx: MutationCtx,
-	model: "account" | "verification" | "user",
+	model: "account" | "verification" | "twoFactor" | "user",
 	field: string,
 	value: string,
 ) => {
@@ -160,6 +160,7 @@ export const startAccountDeletion = async (
 	await endSessions(ctx, externalId);
 	await forgetPasswordLinks(ctx, externalId);
 	await eraseAuthRows(ctx, "account", "userId", externalId);
+	await eraseAuthRows(ctx, "twoFactor", "userId", externalId);
 	await eraseAuthRows(ctx, "verification", "identifier", user.email);
 	await eraseAuthRows(ctx, "user", "_id", externalId);
 

@@ -29,7 +29,8 @@ function PrivacyPage() {
 					<h2 className="mt-2 text-lg text-[var(--ink)]">What is kept</h2>
 					<p>
 						<strong>Account:</strong> your email address, the name you gave, and
-						a password hash. Your password itself is never stored.
+						a password hash. Your password itself is never stored. If you turn
+						on two-step sign-in, its key and backup codes are kept encrypted.
 					</p>
 					<p>
 						<strong>Library:</strong> your book files and covers, book details,

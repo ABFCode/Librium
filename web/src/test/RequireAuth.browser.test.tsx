@@ -53,6 +53,28 @@ describe("RequireAuth", () => {
 		expect(screen.container.textContent).toContain("Secret");
 	});
 
+	it("keeps an open page, with what was typed, while it signs in again", async () => {
+		authState = { isAuthenticated: true, isLoading: false };
+		const screen = await render(
+			<RequireAuth>
+				<input aria-label="Draft" />
+			</RequireAuth>,
+		);
+		await screen.getByLabelText("Draft").fill("backup codes");
+		for (const isLoading of [true, false]) {
+			authState = { isAuthenticated: !isLoading, isLoading };
+			await screen.rerender(
+				<RequireAuth>
+					<input aria-label="Draft" />
+				</RequireAuth>,
+			);
+			await expect
+				.element(screen.getByLabelText("Draft"))
+				.toHaveValue("backup codes");
+		}
+		expect(navigate).not.toHaveBeenCalled();
+	});
+
 	// navigator.onLine is true throughout: this is Wi-Fi without internet.
 	it.each([
 		["the session check fails", { data: null, error: new Error("network") }],

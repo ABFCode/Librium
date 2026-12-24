@@ -3,6 +3,7 @@ import { convex, crossDomain } from "@convex-dev/better-auth/plugins";
 import { requireActionCtx } from "@convex-dev/better-auth/utils";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
+import { twoFactor } from "better-auth/plugins/two-factor";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import authConfig from "./auth.config";
@@ -183,6 +184,12 @@ export const createAuth = (
 				}
 			}),
 		},
-		plugins: [crossDomain({ siteUrl }), convex({ authConfig })],
+		plugins: [
+			// First: crossDomain passes on the cookies set so far, and without the
+			// one from here nobody could finish the second step.
+			twoFactor({ issuer: "Librium" }),
+			crossDomain({ siteUrl }),
+			convex({ authConfig }),
+		],
 	});
 };

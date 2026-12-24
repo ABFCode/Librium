@@ -9,7 +9,13 @@ import { Modal } from "../Modal";
 import { type Notice, plural, useRun } from "./shared";
 
 type Dialog =
-	"link" | "confirmEmail" | "delete" | "removeFree" | "suspend" | "signOut";
+	| "link"
+	| "twoStep"
+	| "confirmEmail"
+	| "delete"
+	| "removeFree"
+	| "suspend"
+	| "signOut";
 
 type Item = {
 	label: string;
@@ -30,6 +36,7 @@ const notSent = (result: "failed" | "emailNotSetUp"): Notice => ({
 const useAccountActions = (account: AdminAccount) => {
 	const sendPasswordLink = useAction(api.adminPanel.sendPasswordLink);
 	const sendConfirmation = useAction(api.adminPanel.sendConfirmation);
+	const turnOffTwoStep = useMutation(api.adminPanel.turnOffTwoStep);
 	const deleteAccount = useMutation(api.adminPanel.deleteAccount);
 	const setFreeSupporter = useMutation(api.adminPanel.setFreeSupporter);
 	const setSuspended = useMutation(api.adminPanel.setSuspended);
@@ -69,6 +76,12 @@ const useAccountActions = (account: AdminAccount) => {
 		items.push({
 			label: "Sign out everywhere…",
 			onSelect: () => setDialog("signOut"),
+		});
+	}
+	if (account.hasTwoStep && !account.isAdmin) {
+		items.push({
+			label: "Turn off two-step sign-in…",
+			onSelect: () => setDialog("twoStep"),
 		});
 	}
 	if (!account.isAdmin) {
@@ -162,6 +175,19 @@ const useAccountActions = (account: AdminAccount) => {
 					onConfirm={confirm(async () => {
 						await setFreeSupporter({ id, free: false });
 						return `Removed free Supporter from ${email}.`;
+					})}
+				/>
+			) : null}
+			{dialog === "twoStep" ? (
+				<ConfirmDialog
+					title="Turn off two-step sign-in?"
+					message={`Do this only if you're sure it's really them asking, for instance because they wrote from ${email}. After this, the password alone gets into the account.`}
+					confirmLabel="Turn off"
+					danger
+					onCancel={onCancel}
+					onConfirm={confirm(async () => {
+						await turnOffTwoStep({ id });
+						return `Turned off two-step sign-in for ${email}.`;
 					})}
 				/>
 			) : null}

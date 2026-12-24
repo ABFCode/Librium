@@ -120,6 +120,8 @@ const calls: Record<
 	listEmails: (who) => who.query(api.adminPanel.listEmails, page),
 	listActions: (who) => who.query(api.adminPanel.listActions, page),
 	accountDetail: (who, id) => who.query(api.adminPanel.accountDetail, { id }),
+	turnOffTwoStep: (who, id) =>
+		who.mutation(api.adminPanel.turnOffTwoStep, { id }),
 	signOutEverywhere: (who, id) =>
 		who.mutation(api.adminPanel.signOutEverywhere, { id }),
 	setSignupsOpen: (who) =>

@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useConvexAuth } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { authClient } from "../lib/auth-client";
 
 // Remembers that this device was signed in, so local-first content can render
@@ -36,6 +36,7 @@ export const RequireAuth = ({ children }: RequireAuthProps) => {
 		typeof window !== "undefined" &&
 		window.localStorage.getItem(WAS_AUTHENTICATED_KEY) === "true";
 
+	const hasShown = useRef(false);
 	const [authWaitExpired, setAuthWaitExpired] = useState(false);
 	useEffect(() => {
 		// Never reset: a re-check goes back to loading, and must not swap the
@@ -96,6 +97,12 @@ export const RequireAuth = ({ children }: RequireAuthProps) => {
 		return <>{children}</>;
 	}
 
+	// Signing in again behind an open page, as when the session is replaced by
+	// turning on two-step sign-in, must not throw away what is on screen.
+	if (isLoading && hasShown.current) {
+		return <>{children}</>;
+	}
+
 	if (isLoading) {
 		return (
 			<div className="min-h-screen px-6 py-10">
@@ -112,6 +119,7 @@ export const RequireAuth = ({ children }: RequireAuthProps) => {
 	if (!isAuthenticated) {
 		return null;
 	}
+	hasShown.current = true;
 
 	return <>{children}</>;
 };
