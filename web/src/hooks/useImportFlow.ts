@@ -55,7 +55,7 @@ export const useImportFlow = () => {
 		uploadBookAsset(convex, bookId, kind, blob);
 
 	const importOne = async (file: File) => {
-		let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
+		let bytes = new Uint8Array(await file.arrayBuffer());
 		const textImport = isTextImport(file.name);
 
 		// .txt/.md webnovel rips become real EPUBs first (spine text ingestion,
@@ -72,7 +72,7 @@ export const useImportFlow = () => {
 		// Blob construction snapshots the bytes before the EPUB buffer is
 		// transferred to the parser worker. That avoids a second full in-memory
 		// structured-clone while retaining an immutable upload/retry source.
-		const epubBlob = new Blob([bytes as BlobPart], {
+		const epubBlob = new Blob([bytes], {
 			type: "application/epub+zip",
 		});
 
@@ -192,7 +192,7 @@ export const useImportFlow = () => {
 				const { coverStamp } = await uploadToR2(
 					bookId,
 					"cover",
-					new Blob([payload.cover.bytes as BlobPart], { type: coverType }),
+					new Blob([payload.cover.bytes], { type: coverType }),
 				);
 				// Stamp the local cover with the server's coverUpdatedAt. Without
 				// this the library reconcile sees coverVersion=undefined <

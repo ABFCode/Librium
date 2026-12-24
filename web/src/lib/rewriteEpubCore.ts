@@ -24,7 +24,7 @@ export function rewriteEpubBytes(
 	bytes: Uint8Array,
 	metadata: ExportMetadata,
 	cover?: ExportCover,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
 	const spec = bookToSpec(parse(bytes));
 	// The local book row mirrors the book's full identity (import fills it,
 	// edits update it, clears empty it) — so an absent field here means the
@@ -59,24 +59,11 @@ export function rewriteEpubBytes(
 		: undefined;
 	spec.metadata.collections = undefined;
 	if (cover && cover.bytes.length > 0) {
-		// Drop the source cover from resources: leaving it would ship a stale
-		// image AND collide with the writer's default cover path whenever the
-		// source cover already lives there — true for any file this exporter
-		// previously produced — making writeEpub throw duplicate_href and the
-		// whole rewrite silently fall back to the raw copy. Also clear the
-		// default target path in case an unrelated resource occupies it.
-		const ext =
-			cover.mediaType === "image/png"
-				? "png"
-				: cover.mediaType === "image/gif"
-					? "gif"
-					: "jpg";
-		const stale = new Set(
-			[spec.cover?.href, `images/cover.${ext}`].filter(Boolean),
-		);
-		if (spec.resources) {
-			spec.resources = spec.resources.filter((r) => !stale.has(r.href));
-		}
+		// Only the cover changes. The source's cover image stays in the book:
+		// a drawn (SVG) cover page points at that file, and removing it left
+		// the page pointing at nothing. The writer replaces in place whatever
+		// already sits at the new cover's path, so a second export of our own
+		// output does not collide either.
 		spec.cover = { bytes: cover.bytes, mediaType: cover.mediaType };
 	}
 	return writeEpub(spec);

@@ -27,10 +27,7 @@ scope.onmessage = (event) => {
 	try {
 		const { bytes, metadata, cover } = event.data;
 		const out = rewriteEpubBytes(bytes, metadata, cover);
-		scope.postMessage(
-			{ ok: true, bytes: out },
-			out.buffer instanceof ArrayBuffer ? [out.buffer] : [],
-		);
+		scope.postMessage({ ok: true, bytes: out }, [out.buffer]);
 	} catch (err) {
 		scope.postMessage({
 			ok: false,

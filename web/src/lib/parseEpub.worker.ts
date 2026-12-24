@@ -21,11 +21,9 @@ scope.onmessage = (event) => {
 		const payload = parseEpubToPayload(event.data);
 		const transfers = new Set<ArrayBuffer>();
 		for (const image of payload.images) {
-			if (image.bytes.buffer instanceof ArrayBuffer) {
-				transfers.add(image.bytes.buffer);
-			}
+			transfers.add(image.bytes.buffer);
 		}
-		if (payload.cover && payload.cover.bytes.buffer instanceof ArrayBuffer) {
+		if (payload.cover) {
 			transfers.add(payload.cover.bytes.buffer);
 		}
 		scope.postMessage({ ok: true, payload }, [...transfers]);

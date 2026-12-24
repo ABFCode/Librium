@@ -18,7 +18,7 @@ export function payloadToLocalBookInput(bookId: string, payload: EpubPayload) {
 			m.authors && m.authors.length > 0 ? m.authors.join(", ") : undefined,
 		cover: payload.cover
 			? {
-					blob: new Blob([payload.cover.bytes as BlobPart], {
+					blob: new Blob([payload.cover.bytes], {
 						type: coverType,
 					}),
 					contentType: coverType,
@@ -39,7 +39,7 @@ export function payloadToLocalBookInput(bookId: string, payload: EpubPayload) {
 				"application/octet-stream";
 			return {
 				href: img.href,
-				blob: new Blob([img.bytes as BlobPart], { type: ct }),
+				blob: new Blob([img.bytes], { type: ct }),
 				contentType: ct,
 			};
 		}),

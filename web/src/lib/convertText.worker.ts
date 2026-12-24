@@ -20,10 +20,7 @@ const scope = self as unknown as WorkerScope;
 scope.onmessage = (event) => {
 	try {
 		const out = convertTextToEpub(event.data.bytes, event.data.fileName);
-		scope.postMessage(
-			{ ok: true, bytes: out },
-			out.buffer instanceof ArrayBuffer ? [out.buffer] : [],
-		);
+		scope.postMessage({ ok: true, bytes: out }, [out.buffer]);
 	} catch (err) {
 		scope.postMessage({
 			ok: false,

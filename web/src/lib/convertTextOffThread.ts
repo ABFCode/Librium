@@ -11,12 +11,12 @@ export function isTextImport(fileName: string): boolean {
 }
 
 type WorkerResult =
-	{ ok: true; bytes: Uint8Array } | { ok: false; error: string };
+	{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; error: string };
 
 function convertInPage(
 	bytes: Uint8Array,
 	fileName: string,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
 	return import("./textToEpubCore").then(({ convertTextToEpub }) =>
 		convertTextToEpub(bytes, fileName),
 	);
@@ -25,7 +25,7 @@ function convertInPage(
 export function convertTextOffThread(
 	bytes: Uint8Array,
 	fileName: string,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
 	let worker: Worker;
 	try {
 		worker = new Worker(new URL("./convertText.worker.ts", import.meta.url), {

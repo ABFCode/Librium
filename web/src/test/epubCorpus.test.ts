@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { parseEpubToPayload } from "../lib/epub";
+import { NO_READABLE_TEXT_MESSAGE, parseEpubToPayload } from "../lib/epub";
 import { DOT_PNG, TESTBOOKS_DIR, testbook } from "./corpusFixtures";
 
 // Corpus smoke: parse EPUBs through the full ingest pipeline. Guards the
@@ -98,6 +98,33 @@ describe("synthetic image EPUB (always runs)", () => {
 
 // Copyrighted real books — absent from the public repo, present on dev
 // machines. CI covers the same invariants via the synthetic fixture above.
+describe("a file with nothing readable in it", () => {
+	// A structurally valid EPUB whose spine lists no documents.
+	const emptyEpub = () =>
+		zipSync({
+			mimetype: [strToU8("application/epub+zip"), { level: 0 }],
+			"META-INF/container.xml": strToU8(
+				'<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+			),
+			"content.opf": strToU8(
+				'<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">empty</dc:identifier><dc:title>Empty</dc:title><dc:language>en</dc:language></metadata><manifest/><spine/></package>',
+			),
+		});
+
+	it("fails with a message a reader can act on", () => {
+		expect(() => parseEpubToPayload(emptyEpub())).toThrow(
+			NO_READABLE_TEXT_MESSAGE,
+		);
+	});
+
+	it("leaves other parse errors in spine's own words", () => {
+		expect(() => parseEpubToPayload(strToU8("not a zip at all"))).toThrow();
+		expect(() => parseEpubToPayload(strToU8("not a zip at all"))).not.toThrow(
+			NO_READABLE_TEXT_MESSAGE,
+		);
+	});
+});
+
 describe.skipIf(!existsSync(TESTBOOKS_DIR))(
 	"real-EPUB corpus (testbooks/)",
 	() => {
