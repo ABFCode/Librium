@@ -1,12 +1,14 @@
 import { type EmailId, Resend } from "@convex-dev/resend";
-import { v } from "convex/values";
+import { type Infer, type ObjectType, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
 	type ActionCtx,
 	internalMutation,
+	type MutationCtx,
 	type QueryCtx,
 } from "./_generated/server";
+import type { emailOutcome } from "./schema";
 
 // Outbound transactional email (Resend, via the official Convex component:
 // durable queue, exactly-once idempotency). Auth mail only — password
@@ -34,16 +36,28 @@ export const resend: Resend = new Resend(components.resend, {
 export const hasBounceReports = (): boolean =>
 	Boolean(process.env.RESEND_WEBHOOK_SECRET);
 
-type EmailKind = "invite" | "reset" | "verify";
+const emailFields = {
+	externalId: v.string(),
+	kind: v.union(v.literal("invite"), v.literal("reset"), v.literal("verify")),
+	resetToken: v.optional(v.string()),
+	to: v.string(),
+	subject: v.string(),
+	html: v.string(),
+	text: v.string(),
+};
 
-export const recordEmailInternal = internalMutation({
-	args: {
-		externalId: v.string(),
-		kind: v.union(v.literal("invite"), v.literal("reset"), v.literal("verify")),
-		emailId: v.string(),
-	},
-	handler: async (ctx, args) => {
-		await ctx.db.insert("accountEmails", { ...args, createdAt: Date.now() });
+/** Sending and the admin page's record of it happen together or not at all. */
+export const queueInternal = internalMutation({
+	args: emailFields,
+	handler: async (ctx, { externalId, kind, resetToken, ...message }) => {
+		const emailId = await resend.sendEmail(ctx, { from: from(), ...message });
+		await ctx.db.insert("accountEmails", {
+			externalId,
+			kind,
+			resetToken,
+			emailId,
+			createdAt: Date.now(),
+		});
 	},
 });
 
@@ -53,64 +67,141 @@ export const accountEmails = (ctx: QueryCtx, externalId: string) =>
 		.withIndex("by_external_id", (q) => q.eq("externalId", externalId))
 		.order("desc");
 
+const outcomeOf = async (
+	ctx: QueryCtx,
+	email: Doc<"accountEmails">,
+): Promise<{ outcome: Infer<typeof emailOutcome>; reason?: string }> => {
+	if (email.outcome) {
+		return { outcome: email.outcome, reason: email.reason };
+	}
+	const status = await resend.status(ctx, email.emailId as EmailId);
+	if (!status) {
+		return { outcome: "unknown" };
+	}
+	const reason = status.errorMessage ?? undefined;
+	if (status.bounced || status.status === "bounced") {
+		return { outcome: "bounced", reason };
+	}
+	if (status.failed || status.status === "failed") {
+		return { outcome: "failed", reason };
+	}
+	if (status.complained) {
+		return { outcome: "spam" };
+	}
+	switch (status.status) {
+		case "delivered":
+		case "sent":
+			return { outcome: status.status };
+		case "delivery_delayed":
+			return { outcome: "delayed" };
+		case "waiting":
+		case "queued":
+			return { outcome: "queued" };
+		default:
+			return { outcome: "unknown" };
+	}
+};
+
 /** A sent email and what became of it. */
 export const describeEmail = async (
 	ctx: QueryCtx,
 	email: Doc<"accountEmails">,
 ) => {
-	const status = await resend.status(ctx, email.emailId as EmailId);
-	const outcome: "sent" | "delivered" | "bounced" | "failed" | "spam" =
-		status?.bounced || status?.status === "bounced"
-			? "bounced"
-			: status?.failed || status?.status === "failed"
-				? "failed"
-				: status?.complained
-					? "spam"
-					: status?.status === "delivered"
-						? "delivered"
-						: "sent";
+	const { outcome, reason } = await outcomeOf(ctx, email);
 	return {
 		id: email._id,
 		externalId: email.externalId,
 		kind: email.kind,
 		sentAt: email.createdAt,
 		outcome,
+		reason,
 		isProblem:
 			outcome === "bounced" || outcome === "failed" || outcome === "spam",
 	};
 };
 
+/** Once a password is chosen, no link sent before it may change it again. */
+export const forgetPasswordLinks = async (
+	ctx: MutationCtx,
+	externalId: string,
+) => {
+	for (const email of await accountEmails(ctx, externalId).collect()) {
+		if (!email.resetToken) {
+			continue;
+		}
+		await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+			input: {
+				model: "verification",
+				where: [
+					{
+						field: "identifier",
+						value: `reset-password:${email.resetToken}`,
+					},
+				],
+			},
+			paginationOpts: { cursor: null, numItems: 10 },
+		});
+		await ctx.db.patch("accountEmails", email._id, { resetToken: undefined });
+	}
+};
+
+export const forgetPasswordLinksInternal = internalMutation({
+	args: { externalId: v.string() },
+	handler: async (ctx, args) => {
+		await forgetPasswordLinks(ctx, args.externalId);
+	},
+});
+
+const EMAIL_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
+const BATCH = 100;
+
+/** Keep each old email's outcome, then delete the email itself. */
+export const deleteOldEmails = internalMutation({
+	args: {},
+	handler: async (ctx) => {
+		// Settled a little early, so nothing is deleted before it is copied.
+		const cutoff = Date.now() - EMAIL_LIFE_MS + 24 * 60 * 60 * 1000;
+		const old = await ctx.db
+			.query("accountEmails")
+			.withIndex("by_outcome", (q) =>
+				q.eq("outcome", undefined).lt("_creationTime", cutoff),
+			)
+			.take(BATCH);
+		for (const email of old) {
+			await ctx.db.patch("accountEmails", email._id, {
+				...(await outcomeOf(ctx, email)),
+				resetToken: undefined,
+			});
+		}
+		if (old.length === BATCH) {
+			await ctx.scheduler.runAfter(0, internal.email.deleteOldEmails);
+			return;
+		}
+		const olderThan = EMAIL_LIFE_MS;
+		await ctx.runMutation(components.resend.lib.cleanupOldEmails, {
+			olderThan,
+		});
+		await ctx.runMutation(components.resend.lib.cleanupAbandonedEmails, {
+			olderThan,
+		});
+	},
+});
+
 /**
- * Queue one auth email, from Better Auth's handlers. Never throws on missing config — an auth
- * flow must not 500 because email isn't set up; the warn is the tripwire.
+ * Queue one auth email, from Better Auth's handlers. Never throws on missing
+ * config: an auth flow must not fail because email isn't set up. The warning is
+ * the tripwire. Says whether an email was queued.
  */
 export const sendAuthEmail = async (
 	ctx: ActionCtx,
-	options: {
-		userId: string;
-		kind: EmailKind;
-		to: string;
-		subject: string;
-		html: string;
-		text: string;
-	},
-): Promise<void> => {
+	email: ObjectType<typeof emailFields>,
+): Promise<boolean> => {
 	if (!isEmailConfigured()) {
 		console.warn(
-			`[librium] RESEND_API_KEY unset; skipped "${options.subject}" to ${options.to}`,
+			`[librium] RESEND_API_KEY unset; skipped "${email.subject}" email`,
 		);
-		return;
+		return false;
 	}
-	const emailId = await resend.sendEmail(ctx, {
-		from: from(),
-		to: options.to,
-		subject: options.subject,
-		html: options.html,
-		text: options.text,
-	});
-	await ctx.runMutation(internal.email.recordEmailInternal, {
-		externalId: options.userId,
-		kind: options.kind,
-		emailId,
-	});
+	await ctx.runMutation(internal.email.queueInternal, email);
+	return true;
 };

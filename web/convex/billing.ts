@@ -3,7 +3,7 @@ import { components, internal } from "./_generated/api";
 import type { DataModel, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { internalAction, internalQuery, query } from "./_generated/server";
-import { requireViewerUserId } from "./authHelpers";
+import { hasLiveSession, requireViewerUserId } from "./authHelpers";
 
 // Polar is the merchant of record: it is the seller, handles global VAT/sales
 // tax, refunds, and receipts, and pays out. This module is the only place
@@ -23,6 +23,14 @@ export type Plan = "free" | "supporter";
 
 export const isBillingConfigured = (): boolean =>
 	Boolean(process.env.POLAR_ORGANIZATION_TOKEN);
+
+/** What checkout still needs before anyone could really pay. */
+export const missingBillingSettings = (): string[] =>
+	[
+		"POLAR_ORGANIZATION_TOKEN",
+		"POLAR_PRODUCT_SUPPORTER",
+		"POLAR_WEBHOOK_SECRET",
+	].filter((name) => !process.env[name]);
 
 const supporterProductId = (): string | undefined =>
 	process.env.POLAR_PRODUCT_SUPPORTER || undefined;
@@ -49,6 +57,9 @@ export const polar = new Polar<DataModel>(components.polar, {
 export const viewerBillingInfo = internalQuery({
 	args: {},
 	handler: async (ctx) => {
+		if (!(await hasLiveSession(ctx))) {
+			throw new Error("Unauthenticated");
+		}
 		const userId = await requireViewerUserId(ctx);
 		const user = await ctx.db.get(userId);
 		const email = user?.email ?? (await ctx.auth.getUserIdentity())?.email;
@@ -99,14 +110,18 @@ export const getPlan = async (
 export const hasPaidSupporter = async (
 	ctx: QueryCtx | MutationCtx,
 	userId: Id<"users">,
-): Promise<boolean> => (await paidSubscription(ctx, userId)) !== null;
+): Promise<boolean> =>
+	typeof (await paidSubscription(ctx, userId)) === "object";
 
+export type PaidSubscription = { endsAt: string | null; isCancelled: boolean };
+
+/** "unknown" when the lookup failed, which the admin page must not call Free. */
 export const paidSubscription = async (
 	ctx: QueryCtx | MutationCtx,
 	userId: Id<"users">,
-): Promise<{ endsAt: string | null; isCancelled: boolean } | null> => {
+): Promise<PaidSubscription | "none" | "unknown"> => {
 	if (!isBillingConfigured()) {
-		return null;
+		return "none";
 	}
 	try {
 		const sub = await polar.getCurrentSubscription(ctx, {
@@ -117,7 +132,7 @@ export const paidSubscription = async (
 					endsAt: sub.currentPeriodEnd,
 					isCancelled: sub.cancelAtPeriodEnd,
 				}
-			: null;
+			: "none";
 	} catch (err) {
 		// Fail open, but NEVER silently: the known trap is a subscription row
 		// whose product isn't in the component's products table (products sync
@@ -125,7 +140,7 @@ export const paidSubscription = async (
 		// and swallowing it invisibly would leave a PAYING user on the free
 		// plan. The warn is the tripwire.
 		console.warn("[librium] plan lookup failed; treating as unpaid:", err);
-		return null;
+		return "unknown";
 	}
 };
 

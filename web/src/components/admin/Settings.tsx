@@ -47,7 +47,7 @@ export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 							[
 								"Polar",
 								"Payments",
-								status.payments === "live"
+								["live", "incomplete"].includes(status.payments)
 									? "https://polar.sh/dashboard"
 									: "https://sandbox.polar.sh/dashboard",
 							],
@@ -107,7 +107,7 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 			todo:
 				status.payments === "test"
 					? "In test mode, so nobody can really pay for more storage."
-					: "Not set up, so nobody can pay for more storage.",
+					: `Not finished, so nobody can pay for more storage. Convex still needs ${status.missingBillingSettings.join(", ")}.`,
 		},
 	];
 	const left = steps.filter((step) => !step.isDone).length;
@@ -152,6 +152,12 @@ const SignUps = ({ status }: { status: SiteStatus }) => {
 	};
 	// Not a block: with friends signing up for an evening these may be fine.
 	const warnings = [
+		status.emailConfigured
+			? null
+			: "Email isn't set up, so nobody could reset a forgotten password.",
+		status.storageLimitsOn
+			? null
+			: "Storage limits are off, so one account could fill the storage you pay for.",
 		status.payments !== "live" && status.storageLimitsOn
 			? "People who fill their free storage can't pay for more, because payments aren't live."
 			: null,

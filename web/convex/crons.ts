@@ -11,11 +11,11 @@ crons.daily(
 	internal.maintenance.sweepOrphanedObjects,
 );
 
-// Yesterday's reader count for the admin page's chart.
+// Sent emails hold an address and often a password link, so none is kept long.
 crons.daily(
-	"count daily readers",
-	{ hourUTC: 0, minuteUTC: 1 },
-	internal.adminStats.recordYesterday,
+	"delete old emails",
+	{ hourUTC: 9, minuteUTC: 30 },
+	internal.email.deleteOldEmails,
 );
 
 export default crons;

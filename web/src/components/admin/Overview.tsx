@@ -13,11 +13,11 @@ import {
 	Chips,
 	DAY_MS,
 	Feed,
-	formatDate,
+	isInviteExpired,
+	isNearlyFull,
 	plural,
 	Quiet,
 	type SiteStatus,
-	storedShare,
 } from "./shared";
 
 const RANGES = [
@@ -25,8 +25,6 @@ const RANGES = [
 	{ key: "30", label: "30 days", days: 30, bucketDays: 1 },
 	{ key: "91", label: "3 months", days: 91, bucketDays: 7 },
 ] as const;
-
-const INVITE_LIFE_MS = 7 * DAY_MS;
 
 const utcDate = (time: number): string =>
 	new Date(time).toLocaleDateString(undefined, {
@@ -87,12 +85,15 @@ export const Overview = ({
 		useState<(typeof RANGES)[number]["key"]>("30");
 	const range = RANGES.find((r) => r.key === rangeKey) ?? RANGES[1];
 	const recorded = useQuery(api.adminPanel.dailyReaders);
-	const actions = useQuery(api.adminPanel.recentActions);
+	const actions = useQuery(api.adminPanel.listActions, {
+		paginationOpts: { numItems: 5, cursor: null },
+	});
 
 	const { all, isLoaded } = accounts;
 	const now = Date.now();
-	const since = now - range.days * DAY_MS;
 	const today = Math.floor(now / DAY_MS) * DAY_MS;
+	// The same days the charts show, so tiles and charts always agree.
+	const since = today + DAY_MS - range.days * DAY_MS;
 	const sum = (pick: (account: (typeof all)[number]) => number) =>
 		all.reduce((total, account) => total + pick(account), 0);
 	const readSince = (time: number) =>
@@ -103,31 +104,45 @@ export const Overview = ({
 	const columns = (valueIn: (from: number, to: number) => number | null) =>
 		makeColumns(now, range.days, range.bucketDays, valueIn);
 
-	// Today isn't over, so it is counted live.
-	const readersByDay = new Map([
-		...(recorded ?? []).map((d) => [d.day, d.activeReaders] as const),
-		[today, readSince(today)] as const,
-	]);
-	const firstRecorded = Math.min(...readersByDay.keys());
+	// Days nobody read have no record, but days before the first one are
+	// unknown, which is not zero.
+	const readersByDay = new Map(
+		(recorded ?? []).map((d) => [d.day, d.activeReaders]),
+	);
+	const firstRecorded = Math.min(today, ...readersByDay.keys());
 	const readersBetween = (from: number, to: number) => {
-		const days = [...readersByDay].filter(([day]) => day >= from && day < to);
-		return days.length === 0
-			? null
-			: days.reduce((total, [, count]) => total + count, 0) / days.length;
+		const start = Math.max(from, firstRecorded);
+		const end = Math.min(to, today + DAY_MS);
+		if (start >= end) {
+			return null;
+		}
+		let total = 0;
+		for (let day = start; day < end; day += DAY_MS) {
+			total += readersByDay.get(day) ?? 0;
+		}
+		return total / ((end - start) / DAY_MS);
 	};
+	const readerNotes = [
+		range.bucketDays > 1 ? "The average day of each week." : null,
+		firstRecorded > since
+			? `Recorded since ${utcDate(firstRecorded)}. Shaded days are unknown.`
+			: null,
+	].filter((note) => note !== null);
 
 	const newAccounts = all.filter((a) => a.createdAt >= since).length;
 	const newBooks = bookTimes.filter((time) => time >= since).length;
 	const readers = readSince(since);
 	const paid = all.filter((a) => a.hasPaidSupporter).length;
-	const free = all.filter((a) => a.hasFreeSupporter).length;
+	const free = all.filter(
+		(a) => a.hasFreeSupporter && !a.hasPaidSupporter,
+	).length;
 	// Partial counts would read as real ones.
 	const known = (value: string) => (isLoaded ? value : "–");
 
 	const recency = [
 		{ key: "day", label: "Last 24 hours", from: now - DAY_MS },
-		{ key: "week", label: "Earlier this week", from: now - 7 * DAY_MS },
-		{ key: "month", label: "Earlier this month", from: now - 30 * DAY_MS },
+		{ key: "week", label: "2 to 7 days ago", from: now - 7 * DAY_MS },
+		{ key: "month", label: "8 to 30 days ago", from: now - 30 * DAY_MS },
 		{ key: "older", label: "Longer ago", from: 1 },
 		{ key: "never", label: "Never", from: 0 },
 	].map((row, index, rows) => {
@@ -141,7 +156,7 @@ export const Overview = ({
 
 	return (
 		<div className="space-y-4">
-			<Attention accounts={accounts} status={status} now={now} />
+			<Attention accounts={accounts} status={status} />
 			<div className="pt-2">
 				<Chips
 					label="Period"
@@ -188,18 +203,14 @@ export const Overview = ({
 			<div className="grid gap-4 md:grid-cols-3">
 				<ColumnChart
 					title="New accounts"
+					isLoading={!isLoaded}
 					columns={columns(countBetween(all.map((a) => a.createdAt)))}
 					formatValue={(value) => plural(value, "account")}
 				/>
 				<ColumnChart
 					title="Readers per day"
-					note={
-						firstRecorded > since
-							? `Recorded since ${formatDate(firstRecorded + DAY_MS / 2)}.`
-							: range.bucketDays > 1
-								? "Average day of each week."
-								: undefined
-					}
+					isLoading={!recorded}
+					note={readerNotes.join(" ") || undefined}
 					columns={columns(readersBetween)}
 					formatValue={(value) =>
 						Number.isInteger(value)
@@ -209,21 +220,25 @@ export const Overview = ({
 				/>
 				<ColumnChart
 					title="Books added"
+					isLoading={!isLoaded}
 					columns={columns(countBetween(bookTimes))}
 					formatValue={(value) => plural(value, "book")}
 				/>
 			</div>
 			<p className="text-xs text-[var(--muted-2)]">
-				Days start at midnight UTC. Deleted accounts and books aren't counted.
+				Days start at midnight UTC, and today isn't over. New accounts and books
+				leave out any deleted since.
 			</p>
 			<div className="grid gap-4 pt-2 md:grid-cols-3">
 				<BarList
 					title="Last time people read"
+					isLoading={!isLoaded}
 					rows={recency}
 					empty="No accounts yet."
 				/>
 				<BarList
 					title="Using the most storage"
+					isLoading={!isLoaded}
 					rows={[...all]
 						.sort((a, b) => b.usedBytes - a.usedBytes)
 						.slice(0, 5)
@@ -250,7 +265,7 @@ export const Overview = ({
 				>
 					{actions && isLoaded ? (
 						<Feed
-							entries={buildFeed(actions, all).slice(0, 5)}
+							entries={buildFeed(actions.page, all).slice(0, 5)}
 							accounts={accounts}
 						/>
 					) : (
@@ -265,34 +280,41 @@ export const Overview = ({
 const Attention = ({
 	accounts: { all, isLoaded },
 	status,
-	now,
 }: {
 	accounts: AccountList;
 	status: SiteStatus | undefined;
-	now: number;
 }) => {
 	const count = (matches: (account: (typeof all)[number]) => boolean) =>
 		all.filter(matches).length;
-	const badEmails = count((a) => Boolean(a.lastEmail?.isProblem));
-	const staleInvites = count(
-		(a) =>
-			a.isInvitePending &&
-			(a.lastEmail?.sentAt ?? a.createdAt) < now - INVITE_LIFE_MS,
-	);
-	const nearlyFull = count(
-		(a) => Boolean(status?.storageLimitsOn) && storedShare(a) >= 0.9,
-	);
+	const isSpam = (a: (typeof all)[number]) => a.lastEmail?.outcome === "spam";
+	const spam = count(isSpam);
+	const lostEmails = count((a) => Boolean(a.lastEmail?.isProblem)) - spam;
+	const staleInvites = count(isInviteExpired);
+	const nearlyFull = status?.storageLimitsOn ? count(isNearlyFull) : 0;
+	const unknownPlans = count((a) => a.isBillingUnknown);
 	const items: { text: string; search: AdminSearch }[] = [];
-	if (badEmails) {
+	if (unknownPlans) {
 		items.push({
-			text: `${plural(badEmails, "account")} didn't get our last email`,
+			text: `Couldn't look up the plan of ${plural(unknownPlans, "account")}, who may be paying`,
+			search: { tab: "accounts", show: "plan" },
+		});
+	}
+	if (lostEmails) {
+		items.push({
+			text: `${plural(lostEmails, "account")} didn't get our last email`,
+			search: { tab: "accounts", show: "email" },
+		});
+	}
+	if (spam) {
+		items.push({
+			text: `${plural(spam, "account")} marked our last email as spam`,
 			search: { tab: "accounts", show: "email" },
 		});
 	}
 	if (staleInvites) {
 		items.push({
 			text: `${plural(staleInvites, "invite")} ran out before being used`,
-			search: { tab: "accounts", show: "invited" },
+			search: { tab: "accounts", show: "expired" },
 		});
 	}
 	if (nearlyFull) {
@@ -341,7 +363,7 @@ const Attention = ({
 									{item.text}
 								</span>
 								<span className="shrink-0 text-xs text-[var(--muted-2)]">
-									Look
+									Review
 								</span>
 							</Link>
 						</li>

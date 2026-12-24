@@ -111,6 +111,7 @@ const userBooks = defineTable({
 	.index("by_user_book", ["userId", "bookId"])
 	.index("by_user_updated", ["userId", "updatedAt"])
 	.index("by_user_activity", ["userId", "lastActivityAt"])
+	.index("by_user_progress", ["userId", "progressUpdatedAt"])
 	.index("by_book", ["bookId"]);
 
 // Append-only recovery checkpoints for accepted reading positions. These are
@@ -247,20 +248,39 @@ const supporterGrants = defineTable({
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
+export const emailOutcome = v.union(
+	v.literal("queued"),
+	v.literal("sent"),
+	v.literal("delayed"),
+	v.literal("delivered"),
+	v.literal("bounced"),
+	v.literal("failed"),
+	v.literal("spam"),
+	v.literal("unknown"),
+);
+
 // Accounts suspended on the admin page. Same key as above.
 const suspensions = defineTable({
 	externalId: v.string(),
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
-// Every auth email sent. Whether it arrived is kept by the Resend component,
-// under emailId.
+// Every auth email sent. What became of it is kept by the Resend component
+// under emailId, and copied here before the component's copy (which holds the
+// address and the whole text) is deleted a week later. See email.ts.
 const accountEmails = defineTable({
 	externalId: v.string(),
 	kind: v.union(v.literal("invite"), v.literal("reset"), v.literal("verify")),
 	emailId: v.string(),
 	createdAt: v.number(),
-}).index("by_external_id", ["externalId"]);
+	// The password link's token, until a password is chosen: that ends every
+	// link sent before it, not just the one used.
+	resetToken: v.optional(v.string()),
+	outcome: v.optional(emailOutcome),
+	reason: v.optional(v.string()),
+})
+	.index("by_external_id", ["externalId"])
+	.index("by_outcome", ["outcome"]);
 
 // What was done on the admin page. Accounts are stored by id only, so a
 // deleted account leaves no address behind.
@@ -282,8 +302,8 @@ const adminLog = defineTable({
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
-// One row per UTC day for the admin page's chart. A plain count: nothing here
-// says who read.
+// One row per UTC day someone read, for the admin page's chart. A plain count:
+// nothing here says who read. See adminStats.ts.
 const dailyStats = defineTable({
 	day: v.number(),
 	activeReaders: v.number(),

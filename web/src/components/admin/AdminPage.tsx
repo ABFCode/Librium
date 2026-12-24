@@ -1,13 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import {
-	useAction,
-	useConvexAuth,
-	usePaginatedQuery,
-	useQuery,
-} from "convex/react";
+import { useAction, useConvexAuth, useQuery } from "convex/react";
+// Not the hook from convex/react: that one leaves a page's end open, so an
+// account added or deleted meanwhile would show twice or not at all.
+import { usePaginatedQuery } from "convex-helpers/react";
 import { useEffect, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { authClient } from "../../lib/auth-client";
+import { Icon } from "../Icon";
 import { Modal } from "../Modal";
 import { RequireAuth } from "../RequireAuth";
 import { AccountDetail } from "./AccountDetail";
@@ -126,6 +125,7 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 
 	const accounts = { all: results, isLoaded: status === "Exhausted" };
 	const tab = search.tab ?? "overview";
+	const limitsOn = siteStatus?.storageLimitsOn ?? true;
 
 	return (
 		<NoticeContext.Provider value={setNotice}>
@@ -149,6 +149,8 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 							key={key}
 							to="/admin"
 							search={{ tab: key === "overview" ? undefined : key }}
+							// Exactly one tab is the current page.
+							activeOptions={{ exact: true, explicitUndefined: true }}
 							aria-current={key === tab ? "page" : undefined}
 							style={{
 								borderBottomColor:
@@ -173,9 +175,14 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 							key={search.account}
 							id={search.account}
 							accounts={accounts}
+							limitsOn={limitsOn}
 						/>
 					) : (
-						<Accounts accounts={accounts} show={search.show} />
+						<Accounts
+							accounts={accounts}
+							limitsOn={limitsOn}
+							show={search.show}
+						/>
 					)
 				) : null}
 				{tab === "emails" ? (
@@ -186,18 +193,28 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 			</div>
 			<div className="pointer-events-none fixed inset-x-4 bottom-6 z-[60] flex justify-center">
 				<div
-					role="status"
 					className={
 						notice
-							? `surface pointer-events-auto max-w-lg bg-[var(--surface-2)] px-5 py-3 text-sm ${
-									notice.kind === "error"
-										? "text-[var(--danger)]"
-										: "text-[var(--ink)]"
-								}`
+							? "surface pointer-events-auto flex max-w-lg items-start gap-3 bg-[var(--surface-2)] py-3 pr-3 pl-5 text-sm"
 							: "sr-only"
 					}
 				>
-					{notice?.text}
+					<span
+						role="status"
+						className={notice?.kind === "error" ? "text-[var(--danger)]" : ""}
+					>
+						{notice?.text}
+					</span>
+					{notice ? (
+						<button
+							type="button"
+							className="shrink-0 text-[var(--muted-2)] hover:text-[var(--ink)]"
+							onClick={() => setNotice(null)}
+						>
+							<span className="sr-only">Dismiss</span>
+							<Icon name="close" />
+						</button>
+					) : null}
 				</div>
 			</div>
 			{isInviting ? (
@@ -216,13 +233,17 @@ const InviteDialog = ({ onClose }: { onClose: () => void }) => {
 	const submit = async () => {
 		const address = email.trim();
 		const isDone = await run(async () => {
-			const { emailSent } = await invite({ email, name });
-			return emailSent
-				? `Invited ${address}. The link in their email works for 7 days.`
-				: {
-						kind: "error",
-						text: `Made an account for ${address}, but email isn't set up, so no link was sent.`,
-					};
+			const result = await invite({ email, name });
+			if (result === "sent") {
+				return `Invited ${address}. The link in their email works for 7 days.`;
+			}
+			return {
+				kind: "error",
+				text:
+					result === "failed"
+						? `Made an account for ${address}, but the email couldn't be sent. Find them under Accounts and choose "Send invite again".`
+						: `Made an account for ${address}, but email isn't set up, so no link was sent.`,
+			};
 		});
 		if (isDone) {
 			onClose();

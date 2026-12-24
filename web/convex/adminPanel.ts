@@ -1,8 +1,4 @@
-import {
-	type Auth,
-	type PaginationResult,
-	paginationOptsValidator,
-} from "convex/server";
+import { type PaginationResult, paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -14,14 +10,16 @@ import {
 	type QueryCtx,
 	query,
 } from "./_generated/server";
+import { startAccountDeletion } from "./admin";
 import { logAdminAction } from "./adminLog";
 import { createAuth, siteUrl } from "./auth";
-import { findSuspension } from "./authHelpers";
+import { endSessions, findSuspension, hasLiveSession } from "./authHelpers";
 import { readSignupsOpen } from "./authPolicy";
 import {
 	findSupporterGrant,
-	hasPaidSupporter,
 	isBillingConfigured,
+	missingBillingSettings,
+	type PaidSubscription,
 	type Plan,
 	paidSubscription,
 } from "./billing";
@@ -43,19 +41,24 @@ import { limitBytesForPlan, quotaEnforced } from "./quota";
 
 type Access = "none" | "unconfirmed" | "granted";
 
+type Ctx = QueryCtx | MutationCtx | ActionCtx;
+
 const adminEmail = (): string | undefined =>
 	process.env.ADMIN_EMAIL?.trim().toLowerCase() || undefined;
 
-const accessOf = async (ctx: { auth: Auth }): Promise<Access> => {
+const accessOf = async (ctx: Ctx): Promise<Access> => {
 	const admin = adminEmail();
 	const identity = await ctx.auth.getUserIdentity();
 	if (!admin || identity?.email?.toLowerCase() !== admin) {
 		return "none";
 	}
-	return identity.emailVerified === true ? "granted" : "unconfirmed";
+	if (identity.emailVerified !== true) {
+		return "unconfirmed";
+	}
+	return (await hasLiveSession(ctx)) ? "granted" : "none";
 };
 
-const requireAdmin = async (ctx: { auth: Auth }): Promise<void> => {
+const requireAdmin = async (ctx: Ctx): Promise<void> => {
 	if ((await accessOf(ctx)) !== "granted") {
 		throw new ConvexError("Only the site owner can do this.");
 	}
@@ -71,14 +74,18 @@ export const siteStatus = query({
 	args: {},
 	handler: async (ctx) => {
 		await requireAdmin(ctx);
-		const payments: "off" | "test" | "live" = !isBillingConfigured()
-			? "off"
-			: process.env.POLAR_SERVER === "production"
-				? "live"
-				: "test";
+		const payments: "off" | "test" | "incomplete" | "live" =
+			!isBillingConfigured()
+				? "off"
+				: process.env.POLAR_SERVER !== "production"
+					? "test"
+					: missingBillingSettings().length > 0
+						? "incomplete"
+						: "live";
 		return {
 			signupsOpen: await readSignupsOpen(ctx),
 			payments,
+			missingBillingSettings: missingBillingSettings(),
 			storageLimitsOn: quotaEnforced(),
 			emailConfirmationRequired:
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
@@ -136,16 +143,24 @@ const RECENT_MS = 92 * 24 * 60 * 60 * 1000;
 
 const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 	const hasFreeSupporter = !!(await findSupporterGrant(ctx, authUser._id));
-	const planOf = (hasPaid: boolean) => {
+	const planOf = (subscription: PaidSubscription | "none" | "unknown") => {
+		const hasPaid = typeof subscription === "object";
 		const plan: Plan = hasFreeSupporter || hasPaid ? "supporter" : "free";
 		return {
 			plan,
 			hasFreeSupporter,
 			hasPaidSupporter: hasPaid,
+			// The lookup failed: they may be paying, so don't call them Free.
+			isBillingUnknown: subscription === "unknown",
 			limitBytes: limitBytesForPlan(plan),
 		};
 	};
 	const lastEmail = await accountEmails(ctx, authUser._id).first();
+	// Someone invited has that as the first thing ever done to their account.
+	const firstAction = await ctx.db
+		.query("adminLog")
+		.withIndex("by_external_id", (q) => q.eq("externalId", authUser._id))
+		.first();
 	const base = {
 		id: authUser._id,
 		email: authUser.email,
@@ -155,6 +170,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		isAdmin: authUser.email.toLowerCase() === adminEmail(),
 		isSuspended: (await findSuspension(ctx, authUser._id)) !== null,
 		lastEmail: lastEmail && (await describeEmail(ctx, lastEmail)),
+		wasInvited: firstAction?.action === "invited",
 	};
 	const user = await ctx.db
 		.query("users")
@@ -166,7 +182,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 	if (!user) {
 		return {
 			...base,
-			...planOf(false),
+			...planOf("none"),
 			hasSignedIn: false,
 			isInvitePending: !(await hasPassword(ctx, authUser._id)),
 			bookCount: 0,
@@ -181,12 +197,12 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		.collect();
 	const lastRead = await ctx.db
 		.query("userBooks")
-		.withIndex("by_user_activity", (q) => q.eq("userId", user._id))
+		.withIndex("by_user_progress", (q) => q.eq("userId", user._id))
 		.order("desc")
 		.first();
 	return {
 		...base,
-		...planOf(await hasPaidSupporter(ctx, user._id)),
+		...planOf(await paidSubscription(ctx, user._id)),
 		hasSignedIn: true,
 		isInvitePending: false,
 		bookCount: books.length,
@@ -199,7 +215,8 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 			(total, book) => total + (book.epubKey ? (book.fileSize ?? 0) : 0),
 			0,
 		),
-		lastReadAt: lastRead?.lastActivityAt ?? null,
+		// Progress, not activity: adding a book counts as activity too.
+		lastReadAt: lastRead?.progressUpdatedAt ?? null,
 	};
 };
 
@@ -269,13 +286,16 @@ const logEntry = ({ _id, action, externalId, createdAt }: Doc<"adminLog">) => ({
 	createdAt,
 });
 
-/** What was done on this page lately, newest first. */
-export const recentActions = query({
-	args: {},
-	handler: async (ctx) => {
+/** What was done on this page, newest first. */
+export const listActions = query({
+	args: { paginationOpts: paginationOptsValidator },
+	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
-		const entries = await ctx.db.query("adminLog").order("desc").take(300);
-		return entries.map(logEntry);
+		const result = await ctx.db
+			.query("adminLog")
+			.order("desc")
+			.paginate(args.paginationOpts);
+		return { ...result, page: result.page.map(logEntry) };
 	},
 });
 
@@ -315,15 +335,18 @@ export const accountDetail = query({
 				q.eq("authProvider", "better-auth").eq("externalId", args.id),
 			)
 			.first();
+		// Only userId has an index, so expired ones are dropped here.
 		const sessions: {
-			page: { _id: string; userAgent?: string | null; updatedAt: number }[];
+			page: {
+				_id: string;
+				userAgent?: string | null;
+				updatedAt: number;
+				expiresAt: number;
+			}[];
 		} = await ctx.runQuery(components.betterAuth.adapter.findMany, {
 			model: "session",
-			where: [
-				{ field: "userId", value: args.id },
-				{ field: "expiresAt", operator: "gt", value: Date.now() },
-			],
-			paginationOpts: { numItems: 50, cursor: null },
+			where: [{ field: "userId", value: args.id }],
+			paginationOpts: { numItems: 200, cursor: null },
 		});
 		const emails = await accountEmails(ctx, args.id).take(20);
 		const entries = await ctx.db
@@ -332,8 +355,9 @@ export const accountDetail = query({
 			.order("desc")
 			.take(20);
 		return {
-			subscription: user && (await paidSubscription(ctx, user._id)),
+			subscription: user ? await paidSubscription(ctx, user._id) : "none",
 			devices: sessions.page
+				.filter((session) => session.expiresAt > Date.now())
 				.map((session) => ({
 					id: session._id,
 					name: describeDevice(session.userAgent ?? ""),
@@ -348,31 +372,67 @@ export const accountDetail = query({
 	},
 });
 
+// The rule Better Auth itself applies when it sends the link (zod's). A looser
+// one would make an account that no link could ever reach.
+const EMAIL =
+	/^(?!\.)(?!.*\.\.)([a-z0-9_'+\-.]*)[a-z0-9_+-]@([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/;
+
 const normalizeEmail = (raw: string): string => {
 	const email = raw.trim().toLowerCase();
-	if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+	if (!EMAIL.test(email)) {
 		throw new ConvexError("That doesn't look like an email address.");
 	}
 	return email;
 };
 
 const findAuthUser = async (
-	ctx: QueryCtx | MutationCtx | ActionCtx,
-	email: string,
+	ctx: Ctx,
+	field: "email" | "_id",
+	value: string,
 ): Promise<AuthUser | null> =>
 	await ctx.runQuery(components.betterAuth.adapter.findOne, {
 		model: "user",
-		where: [{ field: "email", value: email }],
+		where: [{ field, value }],
 	});
+
+// Accounts are named by id everywhere, so an action can only ever reach the
+// one that was on screen, even if its address now belongs to someone else.
+const requireAccount = async (ctx: Ctx, id: string): Promise<AuthUser> => {
+	const user = await findAuthUser(ctx, "_id", id);
+	if (!user) {
+		throw new ConvexError("That account no longer exists.");
+	}
+	return user;
+};
+
+const requireOtherAccount = async (ctx: Ctx, id: string): Promise<AuthUser> => {
+	const user = await requireAccount(ctx, id);
+	if (user.email.toLowerCase() === adminEmail()) {
+		throw new ConvexError("That can't be done to the admin account.");
+	}
+	return user;
+};
+
+export type LinkResult = "sent" | "emailNotSetUp" | "failed";
 
 const sendLink = async (
 	ctx: ActionCtx,
 	email: string,
 	invite?: { name: string },
-) => {
-	await createAuth(ctx, { invite }).api.requestPasswordReset({
+): Promise<LinkResult> => {
+	let isQueued = false;
+	await createAuth(ctx, {
+		invite,
+		onLinkQueued: () => {
+			isQueued = true;
+		},
+	}).api.requestPasswordReset({
 		body: { email, redirectTo: `${siteUrl}/reset-password` },
 	});
+	if (isQueued) {
+		return "sent";
+	}
+	return isEmailConfigured() ? "failed" : "emailNotSetUp";
 };
 
 /**
@@ -382,10 +442,10 @@ const sendLink = async (
  */
 export const inviteAccount = action({
 	args: { email: v.string(), name: v.string() },
-	handler: async (ctx, args): Promise<{ emailSent: boolean }> => {
+	handler: async (ctx, args): Promise<LinkResult> => {
 		await requireAdmin(ctx);
 		const email = normalizeEmail(args.email);
-		if (await findAuthUser(ctx, email)) {
+		if (await findAuthUser(ctx, "email", email)) {
 			throw new ConvexError("That email already has an account.");
 		}
 		// One line, sane length: it goes into an email.
@@ -407,8 +467,7 @@ export const inviteAccount = action({
 			action: "invited",
 			externalId: user._id,
 		});
-		await sendLink(ctx, email, { name });
-		return { emailSent: isEmailConfigured() };
+		return await sendLink(ctx, email, { name });
 	},
 });
 
@@ -419,102 +478,69 @@ export const inviteAccount = action({
  * separate and unaffected.
  */
 export const setFreeSupporter = mutation({
-	args: { email: v.string(), free: v.boolean() },
+	args: { id: v.string(), free: v.boolean() },
 	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
-		const user = await findAuthUser(ctx, normalizeEmail(args.email));
-		if (!user) {
-			throw new ConvexError("That account no longer exists.");
-		}
-		const grant = await findSupporterGrant(ctx, user._id);
+		await requireAccount(ctx, args.id);
+		const grant = await findSupporterGrant(ctx, args.id);
 		if (args.free === Boolean(grant)) {
 			return;
+		}
+		if (grant) {
+			await ctx.db.delete("supporterGrants", grant._id);
+		} else {
+			await ctx.db.insert("supporterGrants", {
+				externalId: args.id,
+				createdAt: Date.now(),
+			});
 		}
 		await logAdminAction(
 			ctx,
 			args.free ? "supporterGiven" : "supporterRemoved",
-			user._id,
+			args.id,
 		);
-		if (!grant) {
-			await ctx.db.insert("supporterGrants", {
-				externalId: user._id,
-				createdAt: Date.now(),
-			});
-		} else {
-			await ctx.db.delete("supporterGrants", grant._id);
-		}
 	},
 });
 
-const endSessions = async (ctx: MutationCtx, authUserId: string) => {
-	// Each round deletes what it reads, so always start from the top.
-	for (let isDone = false; !isDone; ) {
-		const result: { isDone: boolean } = await ctx.runMutation(
-			components.betterAuth.adapter.deleteMany,
-			{
-				input: {
-					model: "session",
-					where: [{ field: "userId", value: authUserId }],
-				},
-				paginationOpts: { cursor: null, numItems: 100 },
-			},
-		);
-		isDone = result.isDone;
-	}
-};
-
 /**
  * Lock someone out without deleting anything, or let them back in. It ends
- * their sessions; auth.ts refuses new ones and requireViewerUserId refuses
- * writes. A subscription keeps running, so cancel that in Polar.
+ * their sessions and auth.ts refuses new ones. A subscription keeps running,
+ * so cancel that in Polar.
  */
 export const setSuspended = mutation({
-	args: { email: v.string(), suspended: v.boolean() },
+	args: { id: v.string(), suspended: v.boolean() },
 	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
-		const email = normalizeEmail(args.email);
-		if (email === adminEmail()) {
-			throw new ConvexError("The admin account can't be suspended.");
-		}
-		const user = await findAuthUser(ctx, email);
-		if (!user) {
-			throw new ConvexError("That account no longer exists.");
-		}
-		const existing = await findSuspension(ctx, user._id);
-		if (args.suspended !== (existing !== null)) {
-			await logAdminAction(
-				ctx,
-				args.suspended ? "suspended" : "unsuspended",
-				user._id,
-			);
-		}
-		if (!args.suspended) {
-			if (existing) {
-				await ctx.db.delete("suspensions", existing._id);
-			}
+		await requireOtherAccount(ctx, args.id);
+		const existing = await findSuspension(ctx, args.id);
+		if (args.suspended === Boolean(existing)) {
 			return;
 		}
-		if (!existing) {
+		if (existing) {
+			await ctx.db.delete("suspensions", existing._id);
+		} else {
 			await ctx.db.insert("suspensions", {
-				externalId: user._id,
+				externalId: args.id,
 				createdAt: Date.now(),
 			});
+			await endSessions(ctx, args.id);
 		}
-		await endSessions(ctx, user._id);
+		await logAdminAction(
+			ctx,
+			args.suspended ? "suspended" : "unsuspended",
+			args.id,
+		);
 	},
 });
 
 /** For a lost or shared device. Their password keeps working. */
 export const signOutEverywhere = mutation({
-	args: { email: v.string() },
+	args: { id: v.string() },
 	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
-		const user = await findAuthUser(ctx, normalizeEmail(args.email));
-		if (!user) {
-			throw new ConvexError("That account no longer exists.");
-		}
-		await endSessions(ctx, user._id);
-		await logAdminAction(ctx, "signedOut", user._id);
+		await requireAccount(ctx, args.id);
+		await endSessions(ctx, args.id);
+		await logAdminAction(ctx, "signedOut", args.id);
 	},
 });
 
@@ -523,39 +549,34 @@ export const signOutEverywhere = mutation({
  * with a fresh week-long link. Everyone else gets a password reset.
  */
 export const sendPasswordLink = action({
-	args: { email: v.string() },
-	handler: async (ctx, args): Promise<{ emailSent: boolean }> => {
+	args: { id: v.string() },
+	handler: async (ctx, args): Promise<LinkResult> => {
 		await requireAdmin(ctx);
-		const email = normalizeEmail(args.email);
-		const user = await findAuthUser(ctx, email);
-		if (!user) {
-			throw new ConvexError("That account no longer exists.");
-		}
+		const user = await requireAccount(ctx, args.id);
 		// Without a name, the start of the address was saved as one.
 		const name = user.name === user.email.split("@")[0] ? "" : user.name;
 		const isReset = await hasPassword(ctx, user._id);
-		await sendLink(ctx, email, isReset ? undefined : { name });
-		await ctx.runMutation(internal.adminLog.logInternal, {
-			action: isReset ? "passwordLinkSent" : "inviteResent",
-			externalId: user._id,
-		});
-		return { emailSent: isEmailConfigured() };
+		const result = await sendLink(
+			ctx,
+			user.email,
+			isReset ? undefined : { name },
+		);
+		if (result === "sent") {
+			await ctx.runMutation(internal.adminLog.logInternal, {
+				action: isReset ? "passwordLinkSent" : "inviteResent",
+				externalId: user._id,
+			});
+		}
+		return result;
 	},
 });
 
-export const deleteAccount = action({
-	args: { email: v.string() },
-	handler: async (ctx, args): Promise<{ deletedBooks: number }> => {
+/** Access ends at once. Books and reading data follow in the background. */
+export const deleteAccount = mutation({
+	args: { id: v.string() },
+	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
-		const email = normalizeEmail(args.email);
-		if (email === adminEmail()) {
-			throw new ConvexError("The admin account can't be deleted here.");
-		}
-		const { deletedBooks }: { deletedBooks: number } = await ctx.runAction(
-			internal.admin.deleteUserAccount,
-			{ email, confirm: "DELETE" },
-		);
-		await ctx.runMutation(internal.adminLog.logInternal, { action: "deleted" });
-		return { deletedBooks };
+		await startAccountDeletion(ctx, await requireOtherAccount(ctx, args.id));
+		await logAdminAction(ctx, "deleted");
 	},
 });

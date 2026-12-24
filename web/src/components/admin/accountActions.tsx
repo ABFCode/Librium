@@ -14,13 +14,13 @@ type Item = { label: string; danger?: boolean; onSelect: () => void };
 /** Everything that can be done to one account, with its confirmations. */
 const useAccountActions = (account: AdminAccount) => {
 	const sendPasswordLink = useAction(api.adminPanel.sendPasswordLink);
-	const deleteAccount = useAction(api.adminPanel.deleteAccount);
+	const deleteAccount = useMutation(api.adminPanel.deleteAccount);
 	const setFreeSupporter = useMutation(api.adminPanel.setFreeSupporter);
 	const setSuspended = useMutation(api.adminPanel.setSuspended);
 	const signOutEverywhere = useMutation(api.adminPanel.signOutEverywhere);
 	const { run, isBusy } = useRun();
 	const [dialog, setDialog] = useState<Dialog | null>(null);
-	const { email } = account;
+	const { id, email } = account;
 
 	const items: Item[] = [
 		{
@@ -38,12 +38,12 @@ const useAccountActions = (account: AdminAccount) => {
 					label: "Give free Supporter",
 					onSelect: () =>
 						void run(async () => {
-							await setFreeSupporter({ email, free: true });
+							await setFreeSupporter({ id, free: true });
 							return `${email} is now a Supporter for free.`;
 						}),
 				},
 	];
-	if (account.hasSignedIn) {
+	if (!account.isInvitePending) {
 		items.push({
 			label: "Sign out everywhere…",
 			onSelect: () => setDialog("signOut"),
@@ -56,7 +56,7 @@ const useAccountActions = (account: AdminAccount) => {
 						label: "Lift suspension",
 						onSelect: () =>
 							void run(async () => {
-								await setSuspended({ email, suspended: false });
+								await setSuspended({ id, suspended: false });
 								return `${email} can sign in again.`;
 							}),
 					}
@@ -73,6 +73,11 @@ const useAccountActions = (account: AdminAccount) => {
 		);
 	}
 
+	const billingWarning = account.hasPaidSupporter
+		? "Their subscription keeps charging them, so cancel it in Polar first."
+		: account.isBillingUnknown
+			? "Their plan couldn't be looked up. Check Polar for a subscription first, because it would keep charging them."
+			: "";
 	const confirm = (work: Parameters<typeof run>[0]) => () => {
 		setDialog(null);
 		void run(work);
@@ -95,11 +100,14 @@ const useAccountActions = (account: AdminAccount) => {
 					confirmLabel={account.isInvitePending ? "Send invite" : "Send link"}
 					onCancel={onCancel}
 					onConfirm={confirm(async () => {
-						const { emailSent } = await sendPasswordLink({ email });
-						if (!emailSent) {
+						const result = await sendPasswordLink({ id });
+						if (result !== "sent") {
 							return {
 								kind: "error",
-								text: "Email isn't set up, so nothing was sent.",
+								text:
+									result === "failed"
+										? "The email couldn't be sent. Try again in a minute."
+										: "Email isn't set up, so nothing was sent.",
 							};
 						}
 						return account.isInvitePending
@@ -119,7 +127,7 @@ const useAccountActions = (account: AdminAccount) => {
 					confirmLabel="Remove"
 					onCancel={onCancel}
 					onConfirm={confirm(async () => {
-						await setFreeSupporter({ email, free: false });
+						await setFreeSupporter({ id, free: false });
 						return `Removed free Supporter from ${email}.`;
 					})}
 				/>
@@ -131,7 +139,7 @@ const useAccountActions = (account: AdminAccount) => {
 					confirmLabel="Sign out"
 					onCancel={onCancel}
 					onConfirm={confirm(async () => {
-						await signOutEverywhere({ email });
+						await signOutEverywhere({ id });
 						return `Signed ${email} out everywhere.`;
 					})}
 				/>
@@ -139,16 +147,12 @@ const useAccountActions = (account: AdminAccount) => {
 			{dialog === "suspend" ? (
 				<ConfirmDialog
 					title="Suspend this account?"
-					message={`${email} is signed out and can't sign in, add books or sync until you lift it. Nothing is deleted.${
-						account.hasPaidSupporter
-							? " Their subscription keeps charging them, so cancel it in Polar too."
-							: ""
-					}`}
+					message={`${email} is signed out and can't sign in, add books or sync until you lift it. Nothing is deleted. ${billingWarning}`}
 					confirmLabel="Suspend"
 					danger
 					onCancel={onCancel}
 					onConfirm={confirm(async () => {
-						await setSuspended({ email, suspended: true });
+						await setSuspended({ id, suspended: true });
 						return `Suspended ${email}.`;
 					})}
 				/>
@@ -156,18 +160,14 @@ const useAccountActions = (account: AdminAccount) => {
 			{dialog === "delete" ? (
 				<ConfirmDialog
 					title="Delete this account?"
-					message={`This permanently deletes ${email}, their ${plural(account.bookCount, "book")} and all reading progress. It can't be undone.${
-						account.hasPaidSupporter
-							? " Their subscription is not cancelled, so cancel it in Polar first."
-							: ""
-					}`}
+					message={`This permanently deletes ${email}, their ${plural(account.bookCount, "book")} and all reading progress. It can't be undone. ${billingWarning}`}
 					confirmLabel="Delete account"
 					danger
 					requireText={email}
 					onCancel={onCancel}
 					onConfirm={confirm(async () => {
-						await deleteAccount({ email });
-						return `Deleted ${email}.`;
+						await deleteAccount({ id });
+						return `Deleted ${email}. Their books are being removed.`;
 					})}
 				/>
 			) : null}
@@ -180,10 +180,12 @@ export const AccountMenu = ({ account }: { account: AdminAccount }) => {
 	const { items, dialogs, isBusy } = useAccountActions(account);
 	const [isOpen, setIsOpen] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
 	useDismissable(ref, isOpen, () => setIsOpen(false));
 	return (
 		<div className="relative" ref={ref}>
 			<button
+				ref={triggerRef}
 				type="button"
 				className="icon-btn"
 				aria-expanded={isOpen}
@@ -201,6 +203,9 @@ export const AccountMenu = ({ account }: { account: AdminAccount }) => {
 							type="button"
 							className={`menu-item whitespace-nowrap ${item.danger ? "is-danger" : ""}`}
 							onClick={() => {
+								// So that closing a dialog returns here, not to an item
+								// that is gone.
+								triggerRef.current?.focus();
 								setIsOpen(false);
 								item.onSelect();
 							}}

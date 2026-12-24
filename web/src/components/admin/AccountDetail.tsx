@@ -25,9 +25,11 @@ import {
 export const AccountDetail = ({
 	id,
 	accounts,
+	limitsOn,
 }: {
 	id: string;
 	accounts: AccountList;
+	limitsOn: boolean;
 }) => {
 	const account = accounts.all.find((a) => a.id === id);
 	return (
@@ -41,7 +43,7 @@ export const AccountDetail = ({
 				All accounts
 			</Link>
 			{account ? (
-				<Detail account={account} accounts={accounts} />
+				<Detail account={account} accounts={accounts} limitsOn={limitsOn} />
 			) : (
 				<div className="surface mt-4 p-5">
 					<Quiet>
@@ -56,22 +58,27 @@ export const AccountDetail = ({
 const Detail = ({
 	account,
 	accounts,
+	limitsOn,
 }: {
 	account: AdminAccount;
 	accounts: AccountList;
+	limitsOn: boolean;
 }) => {
 	const detail = useQuery(api.adminPanel.accountDetail, { id: account.id });
 	const problem = account.lastEmail && emailProblemText(account.lastEmail);
-	const { subscription } = detail ?? {};
-	const plan = account.hasPaidSupporter
-		? `Supporter${
-				subscription?.endsAt
-					? `, ${subscription.isCancelled ? "ends" : "renews"} ${formatDate(Date.parse(subscription.endsAt))}`
-					: ""
-			}`
-		: account.hasFreeSupporter
-			? "Supporter, given for free"
-			: "Free";
+	const subscription =
+		typeof detail?.subscription === "object" ? detail.subscription : null;
+	const plan = account.isBillingUnknown
+		? "Unknown, check Polar"
+		: account.hasPaidSupporter
+			? `Supporter${
+					subscription?.endsAt
+						? `, ${subscription.isCancelled ? "ends" : "renews"} ${formatDate(Date.parse(subscription.endsAt))}`
+						: ""
+				}`
+			: account.hasFreeSupporter
+				? "Supporter, given for free"
+				: "Free";
 	const facts: [string, React.ReactNode][] = [
 		["Plan", plan],
 		["Joined", formatDate(account.createdAt)],
@@ -104,10 +111,12 @@ const Detail = ({
 						<div className="mb-2 flex justify-between text-sm">
 							<span>{formatStorage(account.usedBytes)} stored</span>
 							<span className="text-[var(--muted-2)]">
-								of {formatStorage(account.limitBytes)}
+								{limitsOn
+									? `of ${formatStorage(account.limitBytes)}`
+									: "Limits are off"}
 							</span>
 						</div>
-						<Meter share={storedShare(account)} />
+						{limitsOn ? <Meter share={storedShare(account)} /> : null}
 						<dl className="mt-4 divide-y divide-[var(--outline)] text-sm">
 							{facts.map(([label, value]) => (
 								<div key={label} className="flex justify-between gap-4 py-2">

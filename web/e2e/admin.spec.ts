@@ -108,6 +108,11 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		owner.getByRole("slider", { name: "New accounts" }),
 	).toHaveAttribute("aria-valuetext", /[1-9]\d* accounts?$/);
 	await tab("Accounts");
+	await expect(
+		owner
+			.getByRole("navigation", { name: "Admin" })
+			.locator('[aria-current="page"]'),
+	).toHaveText(["Accounts"]);
 	await expect(account(owner, admin)).toContainText("You");
 	await expect(account(owner, reader)).toContainText("1 book");
 	const openMenu = (email: string) =>
@@ -144,12 +149,38 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 
 	// Inviting still works while they are closed.
 	await tab("Accounts");
+	// The list spans several requests, and stays right while it changes.
+	const counted = owner.getByText(/^[\d,]+ accounts?$/);
+	const everyoneCount = async () =>
+		Number((await counted.innerText()).replace(/\D/g, ""));
+	const expectEveryoneOnce = async (expected: number) => {
+		await expect.poll(everyoneCount).toBe(expected);
+		const showMore = owner.getByRole("button", { name: /^Show more/ });
+		while (await showMore.isVisible()) {
+			await showMore.click();
+		}
+		const emails = await owner
+			.getByRole("region", { name: "Accounts" })
+			.locator("tbody tr a")
+			.allInnerTexts();
+		expect(new Set(emails).size).toBe(expected);
+	};
+	const everyone = await everyoneCount();
 	await owner.getByRole("button", { name: "Invite someone" }).click();
 	await owner.getByLabel("Their name").fill("Sam Lee");
 	await owner.getByLabel("Their email").fill(invited);
 	await owner.getByRole("button", { name: "Invite", exact: true }).click();
 	await expect(account(owner, invited)).toContainText("Never signed in");
 	await expect(account(owner, invited)).toContainText("Sam Lee");
+	await expectEveryoneOnce(everyone + 1);
+	await openMenu(invited);
+	// Closing the question with the keyboard returns to the same row.
+	const menuButton = account(owner, invited).getByRole("button", {
+		name: /^Actions for/,
+	});
+	await owner.getByRole("button", { name: "Send invite again…" }).click();
+	await owner.keyboard.press("Escape");
+	await expect(menuButton).toBeFocused();
 	await openMenu(invited);
 	await owner.getByRole("button", { name: "Send invite again…" }).click();
 	await owner.getByRole("button", { name: "Send invite", exact: true }).click();
@@ -199,7 +230,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await openMenu(reader);
 	await owner.getByRole("button", { name: "Give free Supporter" }).click();
 	await expect(account(owner, reader)).toContainText("Free Supporter");
-	await expect(account(owner, reader)).toContainText("of 10.0 GB");
+
 	await readerPage.goto("/library");
 	await readerPage.getByRole("button", { name: "Account & storage" }).click();
 	await expect(readerPage.getByText(/was given to you for free/)).toBeVisible();
@@ -209,7 +240,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		.getByRole("dialog")
 		.getByRole("button", { name: "Remove", exact: true })
 		.click();
-	await expect(account(owner, reader)).toContainText("of 250 MB");
+	await expect(account(owner, reader)).not.toContainText("Free Supporter");
 	await expect(readerPage.getByText(/was given to you for free/)).toHaveCount(
 		0,
 	);
@@ -299,7 +330,8 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(confirm).toBeDisabled();
 	await dialog.getByRole("textbox").fill(reader);
 	await confirm.click();
-	await expect(owner.getByRole("status")).toHaveText(`Deleted ${reader}.`);
+	await expect(owner.getByRole("status")).toHaveText(/^Deleted /);
+	await expectEveryoneOnce(everyone);
 	await expect(account(owner, reader)).toHaveCount(0);
 	await readerPage.context().clearCookies();
 	await readerPage.evaluate(() => localStorage.clear());

@@ -4,13 +4,9 @@ import resendTest from "@convex-dev/resend/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "../../convex/_generated/api";
-import { resend, sendAuthEmail } from "../../convex/email";
+import { resend } from "../../convex/email";
+import { r2 } from "../../convex/r2";
 import schema from "../../convex/schema";
-
-vi.mock("../../convex/email", async (original) => ({
-	...(await original<typeof import("../../convex/email")>()),
-	sendAuthEmail: vi.fn(async () => {}),
-}));
 
 // The admin page's functions are public endpoints that read across accounts.
 // The property that matters: only the confirmed ADMIN_EMAIL account gets
@@ -18,6 +14,7 @@ vi.mock("../../convex/email", async (original) => ({
 
 const modules = import.meta.glob("../../convex/**/*.{js,ts}");
 const ADMIN = "owner@test.local";
+const DAY = 24 * 60 * 60 * 1000;
 
 const setup = () => {
 	const t = convexTest(schema, modules);
@@ -30,40 +27,97 @@ type T = ReturnType<typeof setup>;
 const as = (t: T, email: string, emailVerified = true) =>
 	t.withIdentity({ subject: `auth-${email}`, email, emailVerified });
 
-const addAuthUser = async (t: T, email: string, createdAt = 1) => {
-	const user = await t.run((ctx) =>
+const createAuthRow = async (
+	t: T,
+	model: "user" | "session",
+	data: Record<string, unknown>,
+): Promise<string> => {
+	const row = await t.run((ctx) =>
 		ctx.runMutation(components.betterAuth.adapter.create, {
-			input: {
-				model: "user",
-				data: {
-					email,
-					name: email,
-					emailVerified: true,
-					createdAt,
-					updatedAt: createdAt,
-				},
-			},
-		}),
+			input: { model, data },
+		} as never),
 	);
-	return (user as { _id: string })._id;
+	return (row as { _id: string })._id;
+};
+
+const addAuthUser = (t: T, email: string, createdAt = 1) =>
+	createAuthRow(t, "user", {
+		email,
+		name: email,
+		emailVerified: true,
+		createdAt,
+		updatedAt: createdAt,
+	});
+
+const addSession = (t: T, userId: string, more: Record<string, unknown> = {}) =>
+	createAuthRow(t, "session", {
+		userId,
+		token: crypto.randomUUID(),
+		expiresAt: Date.now() + DAY,
+		createdAt: 1,
+		updatedAt: 1,
+		...more,
+	});
+
+/** A signed-in person, with a token naming a session as real ones do. */
+const signedIn = async (t: T, email: string) => {
+	const id = await addAuthUser(t, email);
+	const sessionId = await addSession(t, id);
+	return { id, who: t.withIdentity({ subject: id, email, sessionId }) };
+};
+
+const post = async (t: T, path: string, body: object) => {
+	const response = await t.fetch(`/api/auth${path}`, {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			origin: "http://localhost:3000",
+		},
+		body: JSON.stringify(body),
+	});
+	return { status: response.status, body: await response.json() };
+};
+
+const invite = (t: T, email: string, name = "") =>
+	as(t, ADMIN).action(api.adminPanel.inviteAccount, { email, name });
+
+const accounts = async (t: T) =>
+	(await as(t, ADMIN).query(api.adminPanel.listAccounts, page)).page;
+const accountOf = async (t: T, email: string) => {
+	const account = (await accounts(t)).find((a) => a.email === email);
+	if (!account) {
+		throw new Error(`No account ${email}`);
+	}
+	return account;
+};
+
+type Mail = { to: string; subject: string; text: string };
+let sent: Mail[] = [];
+/** The link in the last email, which must be the only one in it. */
+const lastToken = () => {
+	const links = sent[sent.length - 1].text.match(/https?:\S+/g) ?? [];
+	expect(links).toHaveLength(1);
+	const link = new URL(links[0] ?? "");
+	expect(link.origin + link.pathname).toBe(
+		"http://localhost:3000/reset-password",
+	);
+	return link.searchParams.get("token");
 };
 
 const page = { paginationOpts: { numItems: 10, cursor: null } };
 
 const calls: Record<
 	string,
-	(who: ReturnType<typeof as> | T) => Promise<unknown>
+	(who: ReturnType<typeof as> | T, id: string) => Promise<unknown>
 > = {
 	siteStatus: (who) => who.query(api.adminPanel.siteStatus),
 	listAccounts: (who) => who.query(api.adminPanel.listAccounts, page),
 	dailyReaders: (who) => who.query(api.adminPanel.dailyReaders),
 	listEmails: (who) => who.query(api.adminPanel.listEmails, page),
-	recentActions: (who) => who.query(api.adminPanel.recentActions),
-	accountDetail: (who) => who.query(api.adminPanel.accountDetail, { id: "x" }),
-	signOutEverywhere: (who) =>
-		who.mutation(api.adminPanel.signOutEverywhere, {
-			email: "bob@test.local",
-		}),
+	listActions: (who) => who.query(api.adminPanel.listActions, page),
+	accountDetail: (who, id) => who.query(api.adminPanel.accountDetail, { id }),
+	signOutEverywhere: (who, id) =>
+		who.mutation(api.adminPanel.signOutEverywhere, { id }),
 	setSignupsOpen: (who) =>
 		who.mutation(api.adminPanel.setSignupsOpen, { open: true }),
 	inviteAccount: (who) =>
@@ -71,26 +125,45 @@ const calls: Record<
 			email: "new@test.local",
 			name: "",
 		}),
-	setFreeSupporter: (who) =>
-		who.mutation(api.adminPanel.setFreeSupporter, {
-			email: "bob@test.local",
-			free: true,
-		}),
-	setSuspended: (who) =>
-		who.mutation(api.adminPanel.setSuspended, {
-			email: "bob@test.local",
-			suspended: true,
-		}),
-	sendPasswordLink: (who) =>
-		who.action(api.adminPanel.sendPasswordLink, { email: "bob@test.local" }),
-	deleteAccount: (who) =>
-		who.action(api.adminPanel.deleteAccount, { email: "bob@test.local" }),
+	setFreeSupporter: (who, id) =>
+		who.mutation(api.adminPanel.setFreeSupporter, { id, free: true }),
+	setSuspended: (who, id) =>
+		who.mutation(api.adminPanel.setSuspended, { id, suspended: true }),
+	sendPasswordLink: (who, id) =>
+		who.action(api.adminPanel.sendPasswordLink, { id }),
+	deleteAccount: (who, id) =>
+		who.mutation(api.adminPanel.deleteAccount, { id }),
 };
 
-beforeEach(() => vi.stubEnv("ADMIN_EMAIL", ADMIN));
+beforeEach(() => {
+	vi.stubEnv("ADMIN_EMAIL", ADMIN);
+	vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
+	vi.stubEnv("RESEND_API_KEY", "test");
+	sent = [];
+	// The queue stays real, so outcomes can be reported for what was "sent".
+	vi.spyOn(resend, "sendEmail").mockImplementation((async (
+		ctx: { runMutation: (ref: unknown, args: object) => Promise<string> },
+		mail: Mail & { from: string },
+	) => {
+		sent.push(mail);
+		const { from, to, subject } = mail;
+		const emailId = await ctx.runMutation(
+			components.resend.lib.createManualEmail,
+			{ from, to, subject },
+		);
+		await ctx.runMutation(components.resend.lib.updateManualEmail, {
+			emailId,
+			status: "sent",
+			resendId: `resend-${sent.length}`,
+		});
+		return emailId;
+	}) as never);
+	vi.spyOn(r2, "deleteObject").mockResolvedValue(undefined);
+});
 afterEach(() => {
 	vi.unstubAllEnvs();
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 
 describe("who gets in", () => {
@@ -103,16 +176,18 @@ describe("who gets in", () => {
 
 	test.each(Object.keys(calls))("%s refuses everyone else", async (name) => {
 		const t = setup();
-		await addAuthUser(t, "bob@test.local");
+		const id = await addAuthUser(t, "bob@test.local");
 		const refusal = /Only the site owner/;
-		await expect(calls[name](t)).rejects.toThrow(refusal);
-		await expect(calls[name](as(t, "bob@test.local"))).rejects.toThrow(refusal);
+		await expect(calls[name](t, id)).rejects.toThrow(refusal);
+		await expect(calls[name](as(t, "bob@test.local"), id)).rejects.toThrow(
+			refusal,
+		);
 		// Right address, never confirmed.
-		await expect(calls[name](as(t, ADMIN, false))).rejects.toThrow(refusal);
+		await expect(calls[name](as(t, ADMIN, false), id)).rejects.toThrow(refusal);
 		// No admin configured: nobody is one, whatever their address.
 		vi.stubEnv("ADMIN_EMAIL", "");
-		await expect(calls[name](as(t, ADMIN))).rejects.toThrow(refusal);
-		await expect(calls[name](as(t, ""))).rejects.toThrow(refusal);
+		await expect(calls[name](as(t, ADMIN), id)).rejects.toThrow(refusal);
+		await expect(calls[name](as(t, ""), id)).rejects.toThrow(refusal);
 
 		// And nothing happened.
 		vi.stubEnv("ADMIN_EMAIL", ADMIN);
@@ -129,6 +204,26 @@ describe("who gets in", () => {
 		).toEqual([]);
 		expect(await t.run((ctx) => ctx.db.query("suspensions").collect())).toEqual(
 			[],
+		);
+	});
+
+	test("a token from an ended session no longer counts, even the owner's", async () => {
+		const t = setup();
+		const { id, who } = await signedIn(t, ADMIN);
+		const owner = t.withIdentity({
+			subject: id,
+			email: ADMIN,
+			emailVerified: true,
+			sessionId: await addSession(t, id),
+		});
+		expect(await owner.query(api.adminPanel.access)).toBe("granted");
+		await owner.mutation(api.adminPanel.signOutEverywhere, { id });
+		expect(await owner.query(api.adminPanel.access)).toBe("none");
+		await expect(owner.query(api.adminPanel.siteStatus)).rejects.toThrow(
+			/Only the site owner/,
+		);
+		await expect(who.mutation(api.users.ensureViewer)).rejects.toThrow(
+			/signed out/,
 		);
 	});
 
@@ -185,7 +280,8 @@ describe("accounts", () => {
 				bookId,
 				lastSectionIndex: 0,
 				updatedAt: 1,
-				lastActivityAt: 77,
+				lastActivityAt: 99,
+				progressUpdatedAt: 77,
 			});
 		});
 		const list = (cursor: string | null) =>
@@ -229,8 +325,8 @@ describe("accounts", () => {
 			["2", "1"],
 		]);
 		await addAuthUser(t, "5@test.local", 5);
-		await as(t, ADMIN).action(api.adminPanel.deleteAccount, {
-			email: "3@test.local",
+		await as(t, ADMIN).mutation(api.adminPanel.deleteAccount, {
+			id: (await accountOf(t, "3@test.local")).id,
 		});
 		expect((await list(null, first.end)).emails).toEqual(["5", "4"]);
 		await addAuthUser(t, "6@test.local", 6);
@@ -238,228 +334,233 @@ describe("accounts", () => {
 		expect((await list(first.end, second.end)).emails).toEqual(["2", "1"]);
 	});
 
-	test("the admin's own account can't be deleted", async () => {
+	test("the admin's own account can't be deleted or suspended", async () => {
 		const t = setup();
-		await addAuthUser(t, ADMIN);
+		const id = await addAuthUser(t, ADMIN);
+		const owner = as(t, ADMIN);
 		await expect(
-			as(t, ADMIN).action(api.adminPanel.deleteAccount, {
-				email: " Owner@test.local ",
-			}),
-		).rejects.toThrow(/can't be deleted/);
+			owner.mutation(api.adminPanel.deleteAccount, { id }),
+		).rejects.toThrow(/admin account/);
+		await expect(
+			owner.mutation(api.adminPanel.setSuspended, { id, suspended: true }),
+		).rejects.toThrow(/admin account/);
 	});
 
-	test("an invite refuses a taken or malformed address", async () => {
+	test("importing a book is not reading it", async () => {
+		const t = setup();
+		const { who } = await signedIn(t, "bob@test.local");
+		const { bookId } = await who.mutation(api.books.registerImport, {
+			fileName: "b.epub",
+			fileSize: 10,
+			sectionCount: 3,
+			contentHash: "0".repeat(64),
+			metadata: { title: "T" },
+		});
+		const readers = () => as(t, ADMIN).query(api.adminPanel.dailyReaders);
+		expect((await accountOf(t, "bob@test.local")).lastReadAt).toBeNull();
+		expect(await readers()).toEqual([]);
+
+		const today = Math.floor(Date.now() / DAY) * DAY;
+		vi.useFakeTimers({ now: today + DAY - 5000, toFake: ["Date"] });
+		for (const lastSectionIndex of [1, 2]) {
+			const { serverTime } = await who.mutation(api.userBooks.updateProgress, {
+				bookId,
+				lastSectionIndex,
+				deviceId: "device-one",
+			});
+			expect((await accountOf(t, "bob@test.local")).lastReadAt).toBe(
+				serverTime,
+			);
+		}
+		expect(await readers()).toEqual([{ day: today, activeReaders: 1 }]);
+		// Seconds after midnight belongs to the new day only.
+		vi.setSystemTime(today + DAY + 5000);
+		await who.mutation(api.userBooks.updateProgress, {
+			bookId,
+			lastSectionIndex: 0,
+			deviceId: "device-one",
+		});
+		expect(await readers()).toEqual([
+			{ day: today, activeReaders: 1 },
+			{ day: today + DAY, activeReaders: 1 },
+		]);
+	});
+});
+
+describe("invites", () => {
+	test("refuse a taken or malformed address without leaving an account", async () => {
 		const t = setup();
 		await addAuthUser(t, "bob@test.local");
-		const invite = (email: string) =>
-			as(t, ADMIN).action(api.adminPanel.inviteAccount, { email, name: "" });
-		await expect(invite("Bob@test.local")).rejects.toThrow(/already has/);
-		await expect(invite("not-an-email")).rejects.toThrow(/look like/);
+		await expect(invite(t, "Bob@test.local")).rejects.toThrow(/already has/);
+		// The last three pass a simple check, but no link could be sent to them.
+		for (const bad of ["nope", "sam@example.c", "a..b@test.local", "é@x.com"]) {
+			await expect(invite(t, bad)).rejects.toThrow(/look like/);
+		}
+		expect(await accounts(t)).toHaveLength(1);
+	});
+
+	test("say so when the email couldn't be sent, and can be sent again", async () => {
+		const t = setup();
+		vi.mocked(resend.sendEmail).mockRejectedValueOnce(new Error("down"));
+		expect(await invite(t, "sam@test.local")).toBe("failed");
+		const { id, lastEmail } = await accountOf(t, "sam@test.local");
+		expect(lastEmail).toBeNull();
+		const again = () =>
+			as(t, ADMIN).action(api.adminPanel.sendPasswordLink, { id });
+		expect(await again()).toBe("sent");
+		vi.stubEnv("RESEND_API_KEY", "");
+		expect(await again()).toBe("emailNotSetUp");
+		// Only what was really sent is on record.
+		const log = await as(t, ADMIN).query(api.adminPanel.listActions, page);
+		expect(log.page.map((entry) => entry.action)).toEqual([
+			"inviteResent",
+			"invited",
+		]);
 	});
 });
 
 describe("suspending", () => {
 	const email = "bob@test.local";
-	const suspend = (t: T, suspended: boolean, who = email) =>
-		as(t, ADMIN).mutation(api.adminPanel.setSuspended, {
-			email: who,
-			suspended,
+	const password = "a-password";
+	const suspend = (t: T, id: string, suspended: boolean) =>
+		as(t, ADMIN).mutation(api.adminPanel.setSuspended, { id, suspended });
+	const signUp = async (t: T, address: string): Promise<string> => {
+		await as(t, ADMIN).mutation(api.adminPanel.setSignupsOpen, { open: true });
+		const { body } = await post(t, "/sign-up/email", {
+			name: "x",
+			email: address,
+			password,
 		});
-	const post = async (t: T, path: string, body: object, token?: string) =>
-		await t.fetch(`/api/auth${path}`, {
-			method: "POST",
-			headers: {
-				"content-type": "application/json",
-				origin: "http://localhost:3000",
-				...(token ? { authorization: `Bearer ${token}` } : {}),
-			},
-			body: JSON.stringify(body),
-		});
-	const sessions = async (t: T) =>
-		await t.run(async (ctx) => {
+		return body.user.id;
+	};
+	const sessionOwners = (t: T) =>
+		t.run(async (ctx) => {
 			const { page: rows } = await ctx.runQuery(
 				components.betterAuth.adapter.findMany,
 				{ model: "session", paginationOpts: { numItems: 500, cursor: null } },
 			);
-			return rows as { userId: string }[];
+			return (rows as { userId: string }[]).map((row) => row.userId);
 		});
 
 	test("ends every session, refuses new ones and writes, and lifting it undoes all of that", async () => {
-		vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
 		const t = setup();
-		await as(t, ADMIN).mutation(api.adminPanel.setSignupsOpen, { open: true });
-		const signUp = async (address: string) => {
-			const response = await post(t, "/sign-up/email", {
-				name: "x",
-				email: address,
-				password: "a-password",
-			});
-			return (await response.json()).user.id as string;
-		};
-		const signIn = async () => {
-			const response = await post(t, "/sign-in/email", {
-				email,
-				password: "a-password",
-			});
-			return { status: response.status, body: await response.json() };
-		};
-		const bobId = await signUp(email);
-		const eveId = await signUp("eve@test.local");
+		const signIn = () => post(t, "/sign-in/email", { email, password });
+		const bobId = await signUp(t, email);
+		const eveId = await signUp(t, "eve@test.local");
 		// More than one batch of sessions.
-		await t.run(async (ctx) => {
-			for (let i = 0; i < 230; i++) {
-				await ctx.runMutation(components.betterAuth.adapter.create, {
-					input: {
-						model: "session",
-						data: {
-							userId: bobId,
-							token: `t${i}`,
-							expiresAt: Date.now() + 1e9,
-							createdAt: 1,
-							updatedAt: 1,
-						},
-					},
-				});
-			}
+		for (let i = 0; i < 130; i++) {
+			await addSession(t, bobId);
+		}
+		const bob = t.withIdentity({
+			subject: bobId,
+			email,
+			sessionId: await addSession(t, bobId),
 		});
-		const save = (subject: string) =>
-			t.withIdentity({ subject }).mutation(api.collections.createCollection, {
+		const save = () =>
+			bob.mutation(api.collections.createCollection, {
 				name: "Shelf",
 				clientKey: crypto.randomUUID(),
 			});
-		await save(bobId);
+		await save();
 
-		await suspend(t, true);
-		await suspend(t, true); // twice is harmless
-		expect((await sessions(t)).map((s) => s.userId)).toEqual([eveId]);
+		await suspend(t, bobId, true);
+		await suspend(t, bobId, true); // twice is harmless
+		expect(await sessionOwners(t)).toEqual([eveId]);
 		expect(await signIn()).toMatchObject({
 			status: 403,
 			body: { message: "This account is suspended." },
 		});
 		// A token from before the suspension: no writes, but the library must
 		// not look empty, or the device could take that for the truth.
-		await expect(save(bobId)).rejects.toThrow(/suspended/);
-		const bob = t.withIdentity({ subject: bobId });
+		await expect(save()).rejects.toThrow(/signed out/);
+		await expect(bob.mutation(api.users.ensureViewer)).rejects.toThrow(
+			/signed out/,
+		);
 		expect(await bob.query(api.collections.listByUser)).toHaveLength(1);
-		await save(eveId);
 
-		await suspend(t, false);
+		await suspend(t, bobId, false);
 		expect((await signIn()).status).toBe(200);
-		await save(bobId);
 	});
 
 	test("a wrong password never reveals the suspension", async () => {
-		vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
 		const t = setup();
-		await as(t, ADMIN).mutation(api.adminPanel.setSignupsOpen, { open: true });
-		await post(t, "/sign-up/email", {
-			name: "x",
-			email,
-			password: "a-password",
-		});
-		await suspend(t, true);
-		const response = await post(t, "/sign-in/email", {
+		await suspend(t, await signUp(t, email), true);
+		const { body } = await post(t, "/sign-in/email", {
 			email,
 			password: "wrong-password",
 		});
-		expect(await response.text()).not.toMatch(/suspended/i);
-	});
-
-	test("never applies to the admin, and goes with the account", async () => {
-		const t = setup();
-		await addAuthUser(t, ADMIN);
-		await addAuthUser(t, email);
-		await expect(suspend(t, true, " Owner@test.local ")).rejects.toThrow(
-			/can't be suspended/,
-		);
-		await suspend(t, true);
-		await as(t, ADMIN).action(api.adminPanel.deleteAccount, { email });
-		expect(await t.run((ctx) => ctx.db.query("suspensions").collect())).toEqual(
-			[],
-		);
+		expect(JSON.stringify(body)).not.toMatch(/suspended/i);
 	});
 });
 
-describe("what became of the last email", () => {
-	test("a bounce Resend reports shows on the account, until a newer email", async () => {
-		const t = setup();
-		const externalId = await addAuthUser(t, "typo@test.local");
-		const send = async (resendId: string) => {
-			const emailId = await t.run(async (ctx) => {
-				const id = await ctx.runMutation(
-					components.resend.lib.createManualEmail,
-					{ from: "a@test.local", to: "typo@test.local", subject: "x" },
-				);
-				await ctx.runMutation(components.resend.lib.updateManualEmail, {
-					emailId: id,
-					status: "sent",
-					resendId,
-				});
-				return id;
-			});
-			await t.mutation(internal.email.recordEmailInternal, {
-				externalId,
-				kind: "invite",
-				emailId,
-			});
-		};
-		const report = (type: string, resendId: string, extra: object = {}) =>
-			t.run((ctx) =>
-				ctx.runMutation(components.resend.lib.handleEmailEvent, {
-					event: {
-						type,
+describe("what became of an email", () => {
+	const report = (t: T, type: string, resendId: string, extra: object = {}) =>
+		t.run((ctx) =>
+			ctx.runMutation(components.resend.lib.handleEmailEvent, {
+				event: {
+					type,
+					created_at: "2026-01-01T00:00:00Z",
+					data: {
+						email_id: resendId,
 						created_at: "2026-01-01T00:00:00Z",
-						data: {
-							email_id: resendId,
-							created_at: "2026-01-01T00:00:00Z",
-							from: "a@test.local",
-							to: ["typo@test.local"],
-							subject: "x",
-							...extra,
-						},
+						from: "a@test.local",
+						to: ["typo@test.local"],
+						subject: "x",
+						...extra,
 					},
-				}),
-			);
-		const lastEmail = async () =>
-			(await as(t, ADMIN).query(api.adminPanel.listAccounts, page)).page[0]
-				.lastEmail;
+				},
+			}),
+		);
 
-		expect(await lastEmail()).toBeNull();
-		await send("one");
-		expect(await lastEmail()).toMatchObject({
+	test("shows on the account and in the log, and outlives the email itself", async () => {
+		const t = setup();
+		const email = "typo@test.local";
+		await invite(t, email);
+		const { id } = await accountOf(t, email);
+		const last = async () => (await accountOf(t, email)).lastEmail;
+		expect(await last()).toMatchObject({
 			kind: "invite",
 			outcome: "sent",
 			isProblem: false,
 		});
-		await report("email.bounced", "one", {
+		await report(t, "email.bounced", "resend-1", {
 			bounce: {
 				message: "No such mailbox",
 				subType: "General",
 				type: "Permanent",
 			},
 		});
-		expect(await lastEmail()).toMatchObject({
-			outcome: "bounced",
-			isProblem: true,
-		});
-		await send("two");
-		await report("email.delivered", "two");
-		expect(await lastEmail()).toMatchObject({
-			outcome: "delivered",
-			isProblem: false,
-		});
-		await report("email.complained", "two");
-		expect(await lastEmail()).toMatchObject({ outcome: "spam" });
+		expect(await last()).toMatchObject({ outcome: "bounced", isProblem: true });
 
-		// The log keeps both, newest first, and the account's page shows them.
-		const outcomes = (emails: { outcome: string }[]) =>
-			emails.map((email) => email.outcome);
-		const log = await as(t, ADMIN).query(api.adminPanel.listEmails, page);
-		expect(outcomes(log.page)).toEqual(["spam", "bounced"]);
-		const detail = await as(t, ADMIN).query(api.adminPanel.accountDetail, {
-			id: externalId,
-		});
-		expect(outcomes(detail.emails)).toEqual(["spam", "bounced"]);
+		await as(t, ADMIN).action(api.adminPanel.sendPasswordLink, { id });
+		await report(t, "email.delivery_delayed", "resend-2");
+		expect(await last()).toMatchObject({ outcome: "delayed" });
+		await report(t, "email.delivered", "resend-2");
+		await report(t, "email.complained", "resend-2");
+
+		const outcomes = async () => {
+			const log = await as(t, ADMIN).query(api.adminPanel.listEmails, page);
+			const detail = await as(t, ADMIN).query(api.adminPanel.accountDetail, {
+				id,
+			});
+			expect(detail.emails).toEqual(log.page);
+			return log.page.map((entry) => entry.outcome);
+		};
+		expect(await outcomes()).toEqual(["spam", "bounced"]);
+
+		// The component's copy has the address and the text. Ours has neither.
+		await t.mutation(internal.email.deleteOldEmails);
+		expect(await outcomes()).toEqual(["spam", "bounced"]);
+		vi.useFakeTimers({ now: Date.now() + 8 * DAY, toFake: ["Date"] });
+		await t.mutation(internal.email.deleteOldEmails);
+		const { emailId } = await t.run(
+			async (ctx) =>
+				(await ctx.db.query("accountEmails").first()) ?? { emailId: "" },
+		);
+		expect(
+			await t.run((ctx) => resend.status(ctx as never, emailId as never)),
+		).toBeNull();
+		expect(await outcomes()).toEqual(["spam", "bounced"]);
 	});
 
 	test("the report address is closed without a secret and refuses forged reports", async () => {
@@ -493,74 +594,70 @@ describe("what became of the last email", () => {
 });
 
 describe("password links", () => {
-	test("an invite repeats until a password is chosen, and each link opens librium.dev and works once", async () => {
-		vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
+	const INVITE = "Your Librium account is ready";
+	const RESET = "Reset your Librium password";
+	const setPassword = async (t: T, token: string | null, newPassword = "pw") =>
+		(
+			await post(t, "/reset-password", {
+				token,
+				newPassword: `${newPassword}-long-enough`,
+			})
+		).body;
+	const DEAD = { code: "INVALID_TOKEN" };
+
+	test("an invite repeats until a password is chosen, and lasts a week each time", async () => {
 		const t = setup();
-		const owner = as(t, ADMIN);
 		const email = "sam@test.local";
-		const INVITE = "Your Librium account is ready";
-		const RESET = "Reset your Librium password";
-		const DAY = 24 * 60 * 60 * 1000;
-		const isPending = async () =>
-			(await owner.query(api.adminPanel.listAccounts, page)).page[0]
-				.isInvitePending;
-		const lastLink = (subject: string) => {
-			const mail = vi.mocked(sendAuthEmail).mock.lastCall?.[1];
-			expect(mail?.to).toBe(email);
-			expect(mail?.subject).toBe(subject);
-			expect(mail?.text.includes("Hi Sam,")).toBe(subject === INVITE);
-			const links = mail?.text.match(/https?:\S+/g) ?? [];
-			expect(links).toHaveLength(1);
-			const link = new URL(links[0] ?? "");
-			expect(link.origin + link.pathname).toBe(
-				"http://localhost:3000/reset-password",
-			);
-			return link.searchParams.get("token");
-		};
-		const setPassword = async (token: string | null) => {
-			const response = await t.fetch("/api/auth/reset-password", {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					origin: "http://localhost:3000",
-				},
-				body: JSON.stringify({ token, newPassword: "a-new-password" }),
-			});
-			return await response.json();
-		};
+		await invite(t, email, "Sam");
+		const { id } = await accountOf(t, email);
+		const resend = () =>
+			as(t, ADMIN).action(api.adminPanel.sendPasswordLink, { id });
+		expect(sent[0]).toMatchObject({ to: email, subject: INVITE });
+		expect(sent[0].text).toContain("Hi Sam,");
+		const first = lastToken();
+		expect((await accountOf(t, email)).isInvitePending).toBe(true);
 
-		await owner.action(api.adminPanel.inviteAccount, { email, name: "Sam" });
-		const firstToken = lastLink(INVITE);
-		expect(await isPending()).toBe(true);
-
-		// The first link runs out, so the invite goes out again for another week.
 		vi.useFakeTimers({ now: Date.now() + 8 * DAY, toFake: ["Date"] });
-		expect(await setPassword(firstToken)).toMatchObject({
-			code: "INVALID_TOKEN",
-		});
-		await owner.action(api.adminPanel.sendPasswordLink, { email });
-		const inviteToken = lastLink(INVITE);
+		expect(await setPassword(t, first)).toMatchObject(DEAD);
+		await resend();
+		expect(sent[1].subject).toBe(INVITE);
 		vi.setSystemTime(Date.now() + 6 * DAY);
-		expect(await setPassword(inviteToken)).toEqual({ status: true });
-		expect(await setPassword(inviteToken)).toMatchObject({
-			code: "INVALID_TOKEN",
-		});
+		expect(await setPassword(t, lastToken())).toEqual({ status: true });
 
 		// They have a password now, so from here on it is a reset.
-		expect(await isPending()).toBe(false);
-		await owner.action(api.adminPanel.sendPasswordLink, { email });
-		expect(await setPassword(lastLink(RESET))).toEqual({ status: true });
+		expect((await accountOf(t, email)).isInvitePending).toBe(false);
+		await resend();
+		expect(sent[2].subject).toBe(RESET);
+		expect(sent[2].text).not.toContain("Hi");
+		expect(await setPassword(t, lastToken())).toEqual({ status: true });
+	});
+
+	test("choosing a password ends every other link and every session", async () => {
+		const t = setup();
+		const email = "sam@test.local";
+		await invite(t, email);
+		const { id } = await accountOf(t, email);
+		const first = lastToken();
+		await as(t, ADMIN).action(api.adminPanel.sendPasswordLink, { id });
+		const second = lastToken();
+		await addSession(t, id);
+		expect(await setPassword(t, second)).toEqual({ status: true });
+		expect(await setPassword(t, second)).toMatchObject(DEAD);
+		expect(await setPassword(t, first)).toMatchObject(DEAD);
+		const detail = await as(t, ADMIN).query(api.adminPanel.accountDetail, {
+			id,
+		});
+		expect(detail.devices).toEqual([]);
 	});
 });
 
 describe("free Supporter", () => {
 	const MB = 1024 * 1024;
-	const give = (t: T, email: string, free: boolean) =>
-		as(t, ADMIN).mutation(api.adminPanel.setFreeSupporter, { email, free });
-	const row = async (t: T, email: string) =>
-		(await as(t, ADMIN).query(api.adminPanel.listAccounts, page)).page.find(
-			(a) => a.email === email,
-		);
+	const give = async (t: T, email: string, free: boolean) =>
+		as(t, ADMIN).mutation(api.adminPanel.setFreeSupporter, {
+			id: (await accountOf(t, email)).id,
+			free,
+		});
 
 	test("raises the limit, and taking it back keeps every book but blocks new ones", async () => {
 		vi.stubEnv("QUOTA_ENFORCED", "1");
@@ -611,109 +708,150 @@ describe("free Supporter", () => {
 			usedBytes: 3 * MB,
 			limitBytes: MB,
 		});
-		expect(await row(t, "bob@test.local")).toMatchObject({
+		expect(await accountOf(t, "bob@test.local")).toMatchObject({
 			bookCount: 1,
 			hasFreeSupporter: false,
 		});
 		await expect(add(bob)).rejects.toThrow();
 	});
 
-	test("works for someone invited who hasn't signed in, and goes with the account", async () => {
+	test("works for someone invited who hasn't signed in", async () => {
 		const t = setup();
 		await addAuthUser(t, "invited@test.local");
 		await give(t, "invited@test.local", true);
-		expect(await row(t, "invited@test.local")).toMatchObject({
+		expect(await accountOf(t, "invited@test.local")).toMatchObject({
 			hasSignedIn: false,
 			plan: "supporter",
 			hasFreeSupporter: true,
 			hasPaidSupporter: false,
 		});
-		await as(t, ADMIN).action(api.adminPanel.deleteAccount, {
-			email: "invited@test.local",
-		});
-		expect(await row(t, "invited@test.local")).toBeUndefined();
-		expect(
-			await t.run((ctx) => ctx.db.query("supporterGrants").collect()),
-		).toEqual([]);
 	});
 
 	test("refuses an account that is gone", async () => {
 		const t = setup();
-		await expect(give(t, "nobody@test.local", true)).rejects.toThrow(
-			/no longer exists/,
+		await expect(
+			as(t, ADMIN).mutation(api.adminPanel.setFreeSupporter, {
+				id: "nobody",
+				free: true,
+			}),
+		).rejects.toThrow(/no longer exists/);
+	});
+});
+
+describe("deleting an account", () => {
+	test("ends access and frees the address at once, then empties the library in batches", async () => {
+		vi.useFakeTimers();
+		const t = setup();
+		const email = "bob@test.local";
+		const { id, who } = await signedIn(t, email);
+		const eve = await signedIn(t, "eve@test.local");
+		await eve.who.mutation(api.users.ensureViewer);
+		await who.mutation(api.users.ensureViewer);
+		const owner = as(t, ADMIN);
+		await owner.mutation(api.adminPanel.setFreeSupporter, { id, free: true });
+		await owner.action(api.adminPanel.sendPasswordLink, { id });
+		// More books and history than one batch holds.
+		await t.run(async (ctx) => {
+			const user = await ctx.db
+				.query("users")
+				.withIndex("by_external_id", (q) =>
+					q.eq("authProvider", "better-auth").eq("externalId", id),
+				)
+				.unique();
+			if (!user) throw new Error("no user");
+			for (let i = 0; i < 120; i++) {
+				const bookId = await ctx.db.insert("books", {
+					ownerId: user._id,
+					title: "x",
+					createdAt: 1,
+					updatedAt: 1,
+				});
+				for (let n = 0; n < 10; n++) {
+					await ctx.db.insert("progressHistory", {
+						userId: user._id,
+						bookId,
+						sectionIndex: n,
+						progressServerTime: 1,
+						recordedAt: n,
+						cause: "reading",
+					});
+				}
+			}
+		});
+
+		await owner.mutation(api.adminPanel.deleteAccount, { id });
+		// A device that was signed in can't bring any of it back.
+		await expect(who.mutation(api.users.ensureViewer)).rejects.toThrow(
+			/signed out/,
 		);
+		// Someone new can have the address, before the clean-up is done.
+		const newId = await addAuthUser(t, email);
+		await t
+			.withIdentity({ subject: newId, email })
+			.mutation(api.users.ensureViewer);
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+		expect(r2.deleteObject).toHaveBeenCalledTimes(240);
+		const left = await t.run(async (ctx) => ({
+			users: (await ctx.db.query("users").collect()).map((u) => u.externalId),
+			books: (await ctx.db.query("books").collect()).length,
+			history: (await ctx.db.query("progressHistory").collect()).length,
+			grants: (await ctx.db.query("supporterGrants").collect()).length,
+			emails: (await ctx.db.query("accountEmails").collect()).length,
+			log: JSON.stringify(await ctx.db.query("adminLog").collect()),
+		}));
+		expect(left).toMatchObject({ books: 0, history: 0, grants: 0, emails: 0 });
+		expect(left.users.sort()).toEqual([eve.id, newId].sort());
+		expect(left.log).toContain("deleted");
+		expect(left.log).not.toContain("bob");
 	});
 });
 
 describe("activity and devices", () => {
-	const DAY = 24 * 60 * 60 * 1000;
-	const actions = async (t: T) =>
-		(await as(t, ADMIN).query(api.adminPanel.recentActions)).map(
-			(entry) => entry.action,
-		);
-
-	test("records what changed, once, and forgets the address of a deleted account", async () => {
+	test("records what changed, once", async () => {
 		const t = setup();
 		const owner = as(t, ADMIN);
-		const email = "sam@test.local";
-		await owner.action(api.adminPanel.inviteAccount, { email, name: "" });
-		await owner.action(api.adminPanel.sendPasswordLink, { email });
+		await invite(t, "sam@test.local");
+		const { id, wasInvited } = await accountOf(t, "sam@test.local");
+		expect(wasInvited).toBe(true);
 		for (const free of [true, true, false, false]) {
-			await owner.mutation(api.adminPanel.setFreeSupporter, { email, free });
+			await owner.mutation(api.adminPanel.setFreeSupporter, { id, free });
 		}
 		for (const suspended of [true, true, false, false]) {
-			await owner.mutation(api.adminPanel.setSuspended, { email, suspended });
+			await owner.mutation(api.adminPanel.setSuspended, { id, suspended });
 		}
-		await owner.action(api.adminPanel.deleteAccount, { email });
-		expect(await actions(t)).toEqual([
-			"deleted",
+		const log = await owner.query(api.adminPanel.listActions, page);
+		expect(log.page.map((entry) => entry.action)).toEqual([
 			"unsuspended",
 			"suspended",
 			"supporterRemoved",
 			"supporterGiven",
-			"inviteResent",
 			"invited",
 		]);
-		const stored = await t.run((ctx) => ctx.db.query("adminLog").collect());
-		expect(JSON.stringify(stored)).not.toContain("sam");
 	});
 
-	test("lists devices by plain name without the address they came from, and signs them all out", async () => {
+	test("lists devices by plain name, without the address they came from", async () => {
 		const t = setup();
+		// Plenty of other people's sessions come first.
+		const other = await addAuthUser(t, "eve@test.local");
+		for (let i = 0; i < 210; i++) {
+			await addSession(t, other);
+		}
 		const id = await addAuthUser(t, "bob@test.local");
-		const addSession = (
-			userAgent: string,
-			updatedAt: number,
-			expiresAt: number,
-		) =>
-			t.run((ctx) =>
-				ctx.runMutation(components.betterAuth.adapter.create, {
-					input: {
-						model: "session",
-						data: {
-							userId: id,
-							token: `${updatedAt}`,
-							userAgent,
-							ipAddress: "203.0.113.9",
-							expiresAt,
-							createdAt: 1,
-							updatedAt,
-						},
-					},
-				}),
-			);
-		const later = Date.now() + DAY;
-		await addSession(
-			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
-			1,
-			later,
-		);
-		await addSession(
-			"Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1",
-			2,
-			later,
-		);
-		await addSession("Expired", 3, Date.now() - 1);
+		const from = { ipAddress: "203.0.113.9" };
+		await addSession(t, id, {
+			...from,
+			userAgent:
+				"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+			updatedAt: 1,
+		});
+		await addSession(t, id, {
+			...from,
+			userAgent:
+				"Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1",
+			updatedAt: 2,
+		});
+		await addSession(t, id, { updatedAt: 3, expiresAt: Date.now() - 1 });
 		const detail = () =>
 			as(t, ADMIN).query(api.adminPanel.accountDetail, { id });
 		expect((await detail()).devices.map((device) => device.name)).toEqual([
@@ -721,48 +859,5 @@ describe("activity and devices", () => {
 			"Chrome on Windows",
 		]);
 		expect(JSON.stringify(await detail())).not.toMatch(/203\.0|Mozilla/);
-		await as(t, ADMIN).mutation(api.adminPanel.signOutEverywhere, {
-			email: "bob@test.local",
-		});
-		expect((await detail()).devices).toEqual([]);
-	});
-
-	test("counts each of yesterday's readers once, however much they read", async () => {
-		const t = setup();
-		const today = Math.floor(Date.now() / DAY) * DAY;
-		await t.run(async (ctx) => {
-			// Two books yesterday, one last week, one never.
-			for (const [name, reads] of [
-				["a", [today - 1, today - DAY]],
-				["b", [today - 7 * DAY]],
-				["c", []],
-			] as const) {
-				const userId = await ctx.db.insert("users", {
-					authProvider: "better-auth",
-					externalId: name,
-					createdAt: 1,
-				});
-				for (const lastActivityAt of reads) {
-					const bookId = await ctx.db.insert("books", {
-						ownerId: userId,
-						title: "x",
-						createdAt: 1,
-						updatedAt: 1,
-					});
-					await ctx.db.insert("userBooks", {
-						userId,
-						bookId,
-						lastSectionIndex: 0,
-						updatedAt: 1,
-						lastActivityAt,
-					});
-				}
-			}
-		});
-		await t.action(internal.adminStats.recordYesterday);
-		await t.action(internal.adminStats.recordYesterday); // twice is harmless
-		expect(await as(t, ADMIN).query(api.adminPanel.dailyReaders)).toEqual([
-			{ day: today - DAY, activeReaders: 1 },
-		]);
 	});
 });

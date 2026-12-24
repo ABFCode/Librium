@@ -31,7 +31,7 @@ export type SiteStatus = (typeof api.adminPanel.siteStatus)["_returnType"];
 export type AdminEmail =
 	(typeof api.adminPanel.listEmails)["_returnType"]["page"][number];
 export type AdminAction =
-	(typeof api.adminPanel.recentActions)["_returnType"][number];
+	(typeof api.adminPanel.listActions)["_returnType"]["page"][number];
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -141,6 +141,9 @@ export const AccountBadges = ({ account }: { account: AdminAccount }) => (
 		{account.isAdmin ? <Badge>You</Badge> : null}
 		{account.isSuspended ? <Badge tone="danger">Suspended</Badge> : null}
 		{account.hasPaidSupporter ? <Badge>Supporter</Badge> : null}
+		{account.isBillingUnknown ? (
+			<Badge tone="danger">Plan unknown</Badge>
+		) : null}
 		{account.hasFreeSupporter ? <Badge>Free Supporter</Badge> : null}
 		{account.isInvitePending ? <Badge tone="plain">Invited</Badge> : null}
 	</>
@@ -171,8 +174,24 @@ export const Meter = ({ share }: { share: number }) => (
 	</div>
 );
 
+/** How full an account is. No allowance at all counts as full once used. */
 export const storedShare = (account: AdminAccount): number =>
-	account.limitBytes > 0 ? account.usedBytes / account.limitBytes : 0;
+	account.limitBytes > 0
+		? account.usedBytes / account.limitBytes
+		: account.usedBytes > 0
+			? 1
+			: 0;
+
+export const isNearlyFull = (account: AdminAccount): boolean =>
+	storedShare(account) >= 0.9;
+
+const INVITE_LIFE_MS = 7 * DAY_MS;
+
+/** Invited, never chose a password, and the last link has run out. */
+export const isInviteExpired = (account: AdminAccount): boolean =>
+	account.isInvitePending &&
+	(account.lastEmail?.sentAt ?? account.createdAt) <
+		Date.now() - INVITE_LIFE_MS;
 
 export const Chips = <Key extends string>({
 	label,
@@ -209,26 +228,32 @@ const EMAIL_NAMES = {
 
 export const emailName = (email: AdminEmail): string => EMAIL_NAMES[email.kind];
 
+const OUTCOMES: Record<AdminEmail["outcome"], [string, keyof typeof TONES]> = {
+	queued: ["Queued", "plain"],
+	sent: ["Sent", "plain"],
+	delayed: ["Delayed", "plain"],
+	delivered: ["Delivered", "ok"],
+	bounced: ["Bounced", "danger"],
+	failed: ["Not sent", "danger"],
+	spam: ["Marked as spam", "danger"],
+	unknown: ["Unknown", "plain"],
+};
+
 export const EmailOutcome = ({ email }: { email: AdminEmail }) => {
-	const [label, tone] = {
-		sent: ["Sent", "plain"],
-		delivered: ["Delivered", "ok"],
-		bounced: ["Bounced", "danger"],
-		failed: ["Not sent", "danger"],
-		spam: ["Marked as spam", "danger"],
-	}[email.outcome] as [string, keyof typeof TONES];
+	const [label, tone] = OUTCOMES[email.outcome];
 	return <Badge tone={tone}>{label}</Badge>;
 };
 
 export const emailProblemText = (email: AdminEmail): string | null => {
 	const name = `${emailName(email)} email from ${formatDate(email.sentAt)}`;
+	const reason = email.reason ? ` Reason given: ${email.reason}` : "";
 	switch (email.outcome) {
 		case "bounced":
-			return `${name} bounced. The address may be wrong.`;
+			return `${name} bounced. The address may be wrong.${reason}`;
 		case "failed":
-			return `${name} couldn't be sent.`;
+			return `${name} couldn't be sent.${reason}`;
 		case "spam":
-			return `${name} was marked as spam.`;
+			return `${name} arrived, but was marked as spam.`;
 		default:
 			return null;
 	}
@@ -265,20 +290,20 @@ export const actionEntry = (entry: AdminAction): FeedEntry => ({
 	accountId: entry.externalId,
 });
 
-/** What was done here plus everyone who signed up themselves, newest first. */
+/**
+ * What was done here plus everyone who signed up themselves, newest first.
+ * `since` is how far back the actions go, so that older sign-ups don't pile up
+ * under actions that haven't been loaded yet.
+ */
 export const buildFeed = (
 	actions: AdminAction[],
 	accounts: AdminAccount[],
-): FeedEntry[] => {
-	const invited = new Set(
-		actions
-			.filter((entry) => entry.action === "invited")
-			.map((entry) => entry.externalId),
-	);
-	return [
+	since = 0,
+): FeedEntry[] =>
+	[
 		...actions.map(actionEntry),
 		...accounts
-			.filter((account) => !invited.has(account.id))
+			.filter((account) => !account.wasInvited && account.createdAt >= since)
 			.map((account) => ({
 				id: `joined-${account.id}`,
 				time: account.createdAt,
@@ -287,7 +312,6 @@ export const buildFeed = (
 				accountId: account.id,
 			})),
 	].sort((a, b) => b.time - a.time);
-};
 
 export const Feed = ({
 	entries,
