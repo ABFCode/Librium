@@ -71,6 +71,10 @@ export const resetAllData = internalMutation({
 		for (const suspension of suspensions) {
 			await ctx.db.delete(suspension._id);
 		}
+		const notes = await ctx.db.query("accountNotes").collect();
+		for (const note of notes) {
+			await ctx.db.delete(note._id);
+		}
 		const emails = await ctx.db.query("accountEmails").collect();
 		for (const email of emails) {
 			await ctx.db.delete(email._id);
@@ -162,6 +166,13 @@ export const startAccountDeletion = async (
 	const suspension = await findSuspension(ctx, externalId);
 	if (suspension) {
 		await ctx.db.delete("suspensions", suspension._id);
+	}
+	const notes = await ctx.db
+		.query("accountNotes")
+		.withIndex("by_external_id", (q) => q.eq("externalId", externalId))
+		.collect();
+	for (const note of notes) {
+		await ctx.db.delete("accountNotes", note._id);
 	}
 	for (const email of await accountEmails(ctx, externalId).collect()) {
 		await ctx.db.delete("accountEmails", email._id);

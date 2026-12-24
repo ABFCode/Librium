@@ -248,6 +248,14 @@ const supporterGrants = defineTable({
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
+export const emailKind = v.union(
+	v.literal("invite"),
+	v.literal("reset"),
+	v.literal("verify"),
+	// Sent by the site's owner to themselves, to see that email works.
+	v.literal("test"),
+);
+
 export const emailOutcome = v.union(
 	v.literal("queued"),
 	v.literal("sent"),
@@ -262,6 +270,7 @@ export const emailOutcome = v.union(
 // Accounts suspended on the admin page. Same key as above.
 const suspensions = defineTable({
 	externalId: v.string(),
+	reason: v.optional(v.string()),
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
@@ -270,7 +279,7 @@ const suspensions = defineTable({
 // address and the whole text) is deleted a week later. See email.ts.
 const accountEmails = defineTable({
 	externalId: v.string(),
-	kind: v.union(v.literal("invite"), v.literal("reset"), v.literal("verify")),
+	kind: emailKind,
 	emailId: v.string(),
 	createdAt: v.number(),
 	// The password link's token, until a password is chosen: that ends every
@@ -310,8 +319,33 @@ const dailyStats = defineTable({
 	activeReaders: v.number(),
 }).index("by_day", ["day"]);
 
+// How much the file bucket held on a UTC day, covers and leftovers included.
+// Measured by the daily sweep in maintenance.ts.
+const storageDays = defineTable({
+	day: v.number(),
+	bytes: v.number(),
+	files: v.number(),
+}).index("by_day", ["day"]);
+
+// When each daily job last finished, so the admin page notices one that stops.
+const jobRuns = defineTable({
+	name: v.union(v.literal("files"), v.literal("emails")),
+	finishedAt: v.number(),
+	note: v.string(),
+}).index("by_name", ["name"]);
+
+// The site owner's private notes about an account.
+const accountNotes = defineTable({
+	externalId: v.string(),
+	text: v.string(),
+	createdAt: v.number(),
+}).index("by_external_id", ["externalId"]);
+
 export default defineSchema({
 	siteSettings,
+	storageDays,
+	jobRuns,
+	accountNotes,
 	adminLog,
 	dailyStats,
 	supporterGrants,

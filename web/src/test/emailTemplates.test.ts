@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	inviteEmail,
 	resetPasswordEmail,
+	testEmail,
 	verifyEmailEmail,
 } from "../../convex/emailTemplates";
 
@@ -12,6 +13,7 @@ describe("auth emails", () => {
 		["reset", resetPasswordEmail(URL)],
 		["verify", verifyEmailEmail(URL)],
 		["invite", inviteEmail(URL, "Sam")],
+		["test", testEmail(URL)],
 	])(
 		"%s carries the link in both versions and loads nothing",
 		(_name, mail) => {

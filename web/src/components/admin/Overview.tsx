@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { formatStorage } from "../../lib/quotaErrors";
 import { BarList, type Column, ColumnChart } from "./charts";
+import { overdueJobs } from "./Health";
 import {
 	AccountLink,
 	type AccountList,
@@ -17,8 +18,12 @@ import {
 	isNearlyFull,
 	plural,
 	Quiet,
+	type ServiceHealth,
 	type SiteStatus,
 } from "./shared";
+
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
 
 const RANGES = [
 	{ key: "7", label: "7 days", days: 7, bucketDays: 1 },
@@ -85,6 +90,7 @@ export const Overview = ({
 		useState<(typeof RANGES)[number]["key"]>("30");
 	const range = RANGES.find((r) => r.key === rangeKey) ?? RANGES[1];
 	const recorded = useQuery(api.adminPanel.dailyReaders);
+	const health = useQuery(api.adminPanel.serviceHealth);
 	const actions = useQuery(api.adminPanel.listActions, {
 		paginationOpts: { numItems: 5, cursor: null },
 	});
@@ -129,6 +135,16 @@ export const Overview = ({
 			: null,
 	].filter((note) => note !== null);
 
+	// The bucket is measured once a day, so a week shows its last measurement.
+	const measured = health?.storage ?? [];
+	const isBig = measured.some((d) => d.bytes >= 5 * GB);
+	const unit = isBig ? GB : MB;
+	const storedAt = (from: number, to: number) => {
+		const inside = measured.filter((d) => d.day >= from && d.day < to);
+		return inside.length ? inside[inside.length - 1].bytes / unit : null;
+	};
+	const firstMeasured = measured[0]?.day;
+
 	const newAccounts = all.filter((a) => a.createdAt >= since).length;
 	const newBooks = bookTimes.filter((time) => time >= since).length;
 	const readers = readSince(since);
@@ -156,7 +172,7 @@ export const Overview = ({
 
 	return (
 		<div className="space-y-4">
-			<Attention accounts={accounts} status={status} />
+			<Attention accounts={accounts} status={status} health={health} />
 			<div className="pt-2">
 				<Chips
 					label="Period"
@@ -200,7 +216,7 @@ export const Overview = ({
 					)}
 				/>
 			</div>
-			<div className="grid gap-4 md:grid-cols-3">
+			<div className="grid gap-4 md:grid-cols-2">
 				<ColumnChart
 					title="New accounts"
 					isLoading={!isLoaded}
@@ -223,6 +239,19 @@ export const Overview = ({
 					isLoading={!isLoaded}
 					columns={columns(countBetween(bookTimes))}
 					formatValue={(value) => plural(value, "book")}
+				/>
+				<ColumnChart
+					title={`File storage, in ${isBig ? "GB" : "MB"}`}
+					isLoading={!health}
+					note={
+						firstMeasured === undefined
+							? "Measured every morning. The first number comes tomorrow."
+							: firstMeasured > since
+								? `Measured every morning since ${utcDate(firstMeasured)}. Shaded days are unknown.`
+								: "Measured every morning, covers included."
+					}
+					columns={columns(storedAt)}
+					formatValue={(value) => formatStorage(value * unit)}
 				/>
 			</div>
 			<p className="text-xs text-[var(--muted-2)]">
@@ -280,9 +309,11 @@ export const Overview = ({
 const Attention = ({
 	accounts: { all, isLoaded },
 	status,
+	health,
 }: {
 	accounts: AccountList;
 	status: SiteStatus | undefined;
+	health: ServiceHealth | undefined;
 }) => {
 	const count = (matches: (account: (typeof all)[number]) => boolean) =>
 		all.filter(matches).length;
@@ -294,6 +325,20 @@ const Attention = ({
 	const nearlyFull = status?.storageLimitsOn ? count(isNearlyFull) : 0;
 	const unknownPlans = count((a) => a.isBillingUnknown);
 	const items: { text: string; search: AdminSearch }[] = [];
+	const overdue = health ? overdueJobs(health) : [];
+	if (overdue.length) {
+		items.push({
+			text: `A daily job hasn't finished: ${overdue.join(", ")}`,
+			search: { tab: "settings" },
+		});
+	}
+	const stuck = count((a) => a.stuckUploads > 0);
+	if (stuck) {
+		items.push({
+			text: `${plural(stuck, "account")} with a book that never finished uploading`,
+			search: { tab: "accounts", show: "stuck" },
+		});
+	}
 	if (unknownPlans) {
 		items.push({
 			text: `Couldn't look up the plan of ${plural(unknownPlans, "account")}, who may be paying`,

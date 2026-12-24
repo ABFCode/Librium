@@ -4,6 +4,7 @@ import type { AdminAccount } from "../../../convex/adminPanel";
 import { toCsv } from "../../lib/csv";
 import { formatStorage } from "../../lib/quotaErrors";
 import { AccountMenu } from "./accountActions";
+import { BulkActions } from "./BulkActions";
 import {
 	AccountBadges,
 	AccountLink,
@@ -46,6 +47,11 @@ const FILTERS: {
 		matches: (a) => Boolean(a.lastEmail?.isProblem),
 	},
 	{ key: "full", label: "Nearly full", matches: isNearlyFull },
+	{
+		key: "stuck",
+		label: "Stuck uploads",
+		matches: (a) => a.stuckUploads > 0,
+	},
 	{ key: "plan", label: "Plan unknown", matches: (a) => a.isBillingUnknown },
 ];
 
@@ -133,6 +139,9 @@ export const Accounts = ({
 		isReversed: false,
 	});
 	const [shownCount, setShownCount] = useState(SHOWN_STEP);
+	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+		new Set(),
+	);
 
 	const needle = search.trim().toLowerCase();
 	const filter = FILTERS.find((f) => f.key === show) ?? FILTERS[0];
@@ -145,6 +154,23 @@ export const Accounts = ({
 					account.name.toLowerCase().includes(needle)),
 		)
 		.sort((a, b) => column.compare(a, b) * (sort.isReversed ? -1 : 1));
+
+	// Only what is on screen can be acted on: a filter must not leave hidden
+	// accounts selected.
+	const shown = matching.slice(0, shownCount);
+	const selected = shown.filter((account) => selectedIds.has(account.id));
+	const select = (ids: string[], isSelected: boolean) =>
+		setSelectedIds((current) => {
+			const next = new Set(current);
+			for (const id of ids) {
+				if (isSelected) {
+					next.add(id);
+				} else {
+					next.delete(id);
+				}
+			}
+			return next;
+		});
 
 	return (
 		<section className="surface p-5" aria-label="Accounts">
@@ -193,7 +219,7 @@ export const Accounts = ({
 						(f) =>
 							f.key === filter.key ||
 							((f.key !== "full" || limitsOn) &&
-								(f.key !== "plan" || all.some(f.matches))),
+								(!["plan", "stuck"].includes(f.key) || all.some(f.matches))),
 					)}
 					value={filter.key}
 					onChange={(key) =>
@@ -208,12 +234,32 @@ export const Accounts = ({
 					}
 				/>
 			</div>
+			{selected.length > 0 ? (
+				<BulkActions
+					selected={selected}
+					onDone={() => setSelectedIds(new Set())}
+				/>
+			) : null}
 			{isLoaded && matching.length === 0 ? (
 				<p className="mt-4 text-sm text-[var(--muted-2)]">No accounts match.</p>
 			) : (
 				<table className="mt-3 w-full text-left text-sm">
 					<thead className="hidden text-xs text-[var(--muted-2)] md:table-header-group">
 						<tr>
+							<th scope="col" className="w-8 py-2">
+								<input
+									type="checkbox"
+									className="accent-[var(--accent)]"
+									aria-label="Select all shown"
+									checked={shown.length > 0 && selected.length === shown.length}
+									onChange={(event) =>
+										select(
+											shown.map((account) => account.id),
+											event.target.checked,
+										)
+									}
+								/>
+							</th>
 							{COLUMNS.map((c) => {
 								const isSorted = c.key === sort.key;
 								// Text sorts up and numbers and dates sort down at first.
@@ -251,11 +297,13 @@ export const Accounts = ({
 						</tr>
 					</thead>
 					<tbody>
-						{matching.slice(0, shownCount).map((account) => (
+						{shown.map((account) => (
 							<AccountTableRow
 								key={account.id}
 								account={account}
 								limitsOn={limitsOn}
+								isSelected={selectedIds.has(account.id)}
+								onSelect={(isSelected) => select([account.id], isSelected)}
 							/>
 						))}
 					</tbody>
@@ -277,9 +325,13 @@ export const Accounts = ({
 const AccountTableRow = ({
 	account,
 	limitsOn,
+	isSelected,
+	onSelect,
 }: {
 	account: AdminAccount;
 	limitsOn: boolean;
+	isSelected: boolean;
+	onSelect: (isSelected: boolean) => void;
 }) => {
 	const problem = account.lastEmail && emailProblemText(account.lastEmail);
 	const lastRead = account.lastReadAt
@@ -293,6 +345,15 @@ const AccountTableRow = ({
 	const cell = "hidden py-3 pr-4 align-top md:table-cell";
 	return (
 		<tr className="border-t border-[var(--outline)]">
+			<td className="w-8 py-3.5 align-top">
+				<input
+					type="checkbox"
+					className="accent-[var(--accent)]"
+					aria-label={`Select ${account.email}`}
+					checked={isSelected}
+					onChange={(event) => onSelect(event.target.checked)}
+				/>
+			</td>
 			<td className="py-3 pr-4 align-top">
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 					<AccountLink account={account} className="font-medium" />

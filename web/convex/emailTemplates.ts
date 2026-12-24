@@ -85,6 +85,16 @@ export const verifyEmailEmail = (url: string) =>
 			"The link works for a day. If you didn't create a Librium account, ignore this email.",
 	});
 
+export const testEmail = (url: string) =>
+	render({
+		subject: "Librium can send email",
+		intro:
+			"You asked for a test from the admin page, and this is it. Invites and password links go out the same way.",
+		button: "Back to the admin page",
+		url,
+		footer: "Nothing else to do.",
+	});
+
 /**
  * Only invites greet by name: the site's owner typed it. Names given at
  * sign-up come from anyone, for any address, and would let a stranger put

@@ -5,10 +5,12 @@ import type { AdminAccount } from "../../../convex/adminPanel";
 import { formatStorage } from "../../lib/quotaErrors";
 import { Icon } from "../Icon";
 import { AccountButtons } from "./accountActions";
+import { Notes } from "./Notes";
 import {
 	AccountBadges,
 	type AccountList,
 	actionEntry,
+	Badge,
 	Card,
 	EmailOutcome,
 	emailName,
@@ -66,14 +68,13 @@ const Detail = ({
 }) => {
 	const detail = useQuery(api.adminPanel.accountDetail, { id: account.id });
 	const problem = account.lastEmail && emailProblemText(account.lastEmail);
-	const subscription =
-		typeof detail?.subscription === "object" ? detail.subscription : null;
+	const current = detail?.subscriptions?.find((sub) => !sub.endedAt);
 	const plan = account.isBillingUnknown
 		? "Unknown, check Polar"
 		: account.hasPaidSupporter
 			? `Supporter${
-					subscription?.endsAt
-						? `, ${subscription.isCancelled ? "ends" : "renews"} ${formatDate(Date.parse(subscription.endsAt))}`
+					current?.periodEndsAt
+						? `, ${current.willCancel ? "ends" : "renews"} ${formatDate(Date.parse(current.periodEndsAt))}`
 						: ""
 				}`
 			: account.hasFreeSupporter
@@ -87,7 +88,12 @@ const Detail = ({
 			account.lastReadAt ? formatDateTime(account.lastReadAt) : "Never",
 		],
 		["Email confirmed", account.emailConfirmed ? "Yes" : "No"],
-		["Books", account.bookCount.toLocaleString()],
+		[
+			"Books",
+			account.stuckUploads
+				? `${account.bookCount.toLocaleString()}, ${account.stuckUploads} never finished uploading`
+				: account.bookCount.toLocaleString(),
+		],
 	];
 
 	return (
@@ -98,6 +104,11 @@ const Detail = ({
 			</div>
 			{realName(account) ? (
 				<p className="mt-1 text-[var(--muted)]">{realName(account)}</p>
+			) : null}
+			{account.isSuspended && account.suspendedReason ? (
+				<p className="mt-2 text-sm text-[var(--danger)]">
+					Suspended: {account.suspendedReason}
+				</p>
 			) : null}
 			{problem ? (
 				<p className="mt-2 text-sm text-[var(--danger)]">{problem}</p>
@@ -126,6 +137,49 @@ const Detail = ({
 							))}
 						</dl>
 					</Card>
+					<Card title="Payments">
+						{!detail ? (
+							<Quiet>Loading…</Quiet>
+						) : detail.subscriptions === null ? (
+							<p className="text-sm text-[var(--danger)]">
+								Couldn't look up their subscriptions. Check Polar.
+							</p>
+						) : detail.subscriptions.length === 0 ? (
+							<Quiet>Never subscribed.</Quiet>
+						) : (
+							<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
+								{detail.subscriptions.map((sub) => (
+									<li key={sub.id} className="py-2.5">
+										<div className="flex items-center justify-between gap-4">
+											<span>
+												{sub.amountCents !== null && sub.currency
+													? new Intl.NumberFormat(undefined, {
+															style: "currency",
+															currency: sub.currency.toUpperCase(),
+														}).format(sub.amountCents / 100)
+													: "Subscription"}
+												{sub.interval ? ` a ${sub.interval}` : ""}
+											</span>
+											<Badge tone={sub.endedAt ? "plain" : "ok"}>
+												{sub.status.replaceAll("_", " ")}
+											</Badge>
+										</div>
+										<p className="mt-1 text-xs text-[var(--muted-2)]">
+											Since {formatDate(Date.parse(sub.startedAt))}
+											{sub.endedAt
+												? `, ended ${formatDate(Date.parse(sub.endedAt))}`
+												: ""}
+											. To find it in Polar:{" "}
+											<span className="select-all break-all">
+												{sub.customerId}
+											</span>
+										</p>
+									</li>
+								))}
+							</ul>
+						)}
+					</Card>
+					<Notes accountId={account.id} notes={detail?.notes} />
 					<Card title="Emails sent">
 						{!detail ? (
 							<Quiet>Loading…</Quiet>
