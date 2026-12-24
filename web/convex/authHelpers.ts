@@ -1,5 +1,11 @@
+import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
+import {
+	type ActionCtx,
+	internalQuery,
+	type MutationCtx,
+	type QueryCtx,
+} from "./_generated/server";
 
 type Ctx = MutationCtx | QueryCtx | ActionCtx;
 
@@ -69,13 +75,41 @@ export const getViewerUserId = async (ctx: Ctx) => {
 	return null;
 };
 
+/** The suspension set on the admin page, if any. */
+export const findSuspension = async (
+	ctx: MutationCtx | QueryCtx,
+	externalId: string,
+) =>
+	await ctx.db
+		.query("suspensions")
+		.withIndex("by_external_id", (q) => q.eq("externalId", externalId))
+		.first();
+
+export const SUSPENDED_MESSAGE = "This account is suspended.";
+
 export const requireViewerUserId = async (ctx: Ctx) => {
 	const userId = await getViewerUserId(ctx);
 	if (!userId) {
 		throw new Error("Unauthenticated");
 	}
+	// Suspending ends every session, but a token already handed out lasts up to
+	// 15 minutes. Writes stop at once. Reads don't: a device must never take a
+	// refusal for "this library is empty".
+	if (canWrite(ctx)) {
+		const user = await dbOf(ctx).get(userId);
+		if (user && (await findSuspension(ctx as MutationCtx, user.externalId))) {
+			throw new ConvexError(SUSPENDED_MESSAGE);
+		}
+	}
 	return userId;
 };
+
+// For auth.ts, which refuses to start a session.
+export const isSuspendedInternal = internalQuery({
+	args: { externalId: v.string() },
+	handler: async (ctx, args): Promise<boolean> =>
+		(await findSuspension(ctx, args.externalId)) !== null,
+});
 
 export const requireBookOwner = async (ctx: Ctx, bookId: Id<"books">) => {
 	const viewerId = await requireViewerUserId(ctx);

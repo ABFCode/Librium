@@ -6,7 +6,7 @@ import {
 	useQuery,
 } from "convex/react";
 import { ConvexError } from "convex/values";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import type { AdminAccount } from "../../convex/adminPanel";
 import { useDismissable } from "../hooks/useDismissable";
@@ -17,6 +17,7 @@ import { Icon } from "./Icon";
 import { RequireAuth } from "./RequireAuth";
 
 const PAGE_SIZE = 20;
+const SHOWN_STEP = 50;
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 
 type Notice = { kind: "ok" | "error"; text: string };
@@ -108,6 +109,14 @@ const Dashboard = () => {
 		{},
 		{ initialNumItems: PAGE_SIZE },
 	);
+	// Totals, search and sorting cover every account, so load them all. Small
+	// pages keep each request far from Convex's read limits.
+	const { status, loadMore } = accounts;
+	useEffect(() => {
+		if (status === "CanLoadMore") {
+			loadMore(PAGE_SIZE);
+		}
+	}, [status, loadMore]);
 	return (
 		<div className="mx-auto w-full max-w-5xl">
 			<h1 className="text-3xl">Admin</h1>
@@ -132,7 +141,6 @@ const Dashboard = () => {
 type Accounts = {
 	results: AdminAccount[];
 	status: "LoadingFirstPage" | "CanLoadMore" | "LoadingMore" | "Exhausted";
-	loadMore: (count: number) => void;
 };
 
 const Totals = ({ accounts: { results, status } }: { accounts: Accounts }) => {
@@ -208,6 +216,7 @@ const SiteSection = ({ setNotice }: SectionProps) => {
 					status.emailConfirmationRequired ? "Required" : "Not required",
 				],
 				["Outgoing email", status.emailConfigured ? "Set up" : "Not set up"],
+				["Bounce reports", status.bounceReportsOn ? "On" : "Not set up"],
 			]
 		: [];
 
@@ -334,18 +343,144 @@ const InviteSection = ({ setNotice }: SectionProps) => {
 	);
 };
 
+const FILTERS: {
+	key: string;
+	label: string;
+	matches: (account: AdminAccount) => boolean;
+}[] = [
+	{ key: "all", label: "Everyone", matches: () => true },
+	{
+		key: "invited",
+		label: "Invited",
+		matches: (account) => account.isInvitePending,
+	},
+	{
+		key: "supporters",
+		label: "Supporters",
+		matches: (account) => account.plan === "supporter",
+	},
+	{
+		key: "suspended",
+		label: "Suspended",
+		matches: (account) => account.isSuspended,
+	},
+	{
+		key: "email",
+		label: "Email problems",
+		matches: (account) => Boolean(account.lastEmail?.problem),
+	},
+];
+
+const SORTS: {
+	key: string;
+	label: string;
+	compare: (a: AdminAccount, b: AdminAccount) => number;
+}[] = [
+	{
+		key: "newest",
+		label: "Newest",
+		compare: (a, b) => b.createdAt - a.createdAt,
+	},
+	{
+		key: "lastRead",
+		label: "Last read",
+		compare: (a, b) => (b.lastReadAt ?? 0) - (a.lastReadAt ?? 0),
+	},
+	{
+		key: "storage",
+		label: "Most stored",
+		compare: (a, b) => b.usedBytes - a.usedBytes,
+	},
+	{
+		key: "email",
+		label: "Email",
+		compare: (a, b) => a.email.localeCompare(b.email),
+	},
+];
+
+const Chips = ({
+	label,
+	options,
+	value,
+	onChange,
+}: {
+	label: string;
+	options: { key: string; label: string }[];
+	value: string;
+	onChange: (key: string) => void;
+}) => (
+	<fieldset className="flex flex-wrap items-center gap-1">
+		<legend className="sr-only">{label}</legend>
+		{options.map((option) => (
+			<button
+				type="button"
+				key={option.key}
+				className={`chip ${value === option.key ? "is-active" : ""}`}
+				aria-pressed={value === option.key}
+				onClick={() => onChange(option.key)}
+			>
+				{option.label}
+			</button>
+		))}
+	</fieldset>
+);
+
 const AccountsSection = ({
-	accounts: { results, status, loadMore },
+	accounts: { results, status },
 	setNotice,
 }: SectionProps & { accounts: Accounts }) => {
+	const [search, setSearch] = useState("");
+	const [filterKey, setFilterKey] = useState("all");
+	const [sortKey, setSortKey] = useState("newest");
+	const [shownCount, setShownCount] = useState(SHOWN_STEP);
+
+	const needle = search.trim().toLowerCase();
+	const filter = FILTERS.find((f) => f.key === filterKey) ?? FILTERS[0];
+	const sort = SORTS.find((s) => s.key === sortKey) ?? SORTS[0];
+	const matching = results
+		.filter(
+			(account) =>
+				filter.matches(account) &&
+				(account.email.toLowerCase().includes(needle) ||
+					account.name.toLowerCase().includes(needle)),
+		)
+		.sort(sort.compare);
+	const isLoaded = status === "Exhausted";
+
 	return (
 		<section className="surface mt-4 p-5" aria-label="Accounts">
-			<h2 className="text-lg">Accounts</h2>
-			{status === "LoadingFirstPage" ? (
-				<p className="mt-4 text-sm text-[var(--muted-2)]">Loading…</p>
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<h2 className="text-lg">Accounts</h2>
+				<input
+					className="input h-9 w-full sm:w-[260px]"
+					type="search"
+					aria-label="Search accounts"
+					placeholder="Search by email or name…"
+					value={search}
+					onChange={(event) => setSearch(event.target.value)}
+				/>
+			</div>
+			<div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+				<Chips
+					label="Show"
+					options={FILTERS}
+					value={filterKey}
+					onChange={setFilterKey}
+				/>
+				<Chips
+					label="Sort by"
+					options={SORTS}
+					value={sortKey}
+					onChange={setSortKey}
+				/>
+			</div>
+			{!isLoaded || matching.length === 0 ? (
+				<p className="mt-4 text-sm text-[var(--muted-2)]">
+					{isLoaded ? "No accounts match." : "Loading accounts…"}
+				</p>
 			) : null}
 			<ul className="mt-2 divide-y divide-[var(--outline)]">
-				{results.map((account) => (
+				{matching.slice(0, shownCount).map((account) => (
 					<AccountItem
 						key={account.id}
 						account={account}
@@ -353,25 +488,52 @@ const AccountsSection = ({
 					/>
 				))}
 			</ul>
-			{status === "CanLoadMore" || status === "LoadingMore" ? (
+			{matching.length > shownCount ? (
 				<button
 					type="button"
 					className="btn btn-ghost mt-3 text-xs"
-					disabled={status === "LoadingMore"}
-					onClick={() => loadMore(PAGE_SIZE)}
+					onClick={() => setShownCount(shownCount + SHOWN_STEP)}
 				>
-					Show more
+					Show more ({matching.length - shownCount} left)
 				</button>
 			) : null}
 		</section>
 	);
 };
 
-const Badge = ({ children }: { children: React.ReactNode }) => (
-	<span className="rounded-full border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] px-2 py-px text-[11px] text-[var(--accent)]">
+const EMAIL_NAMES = {
+	invite: "invite",
+	reset: "password",
+	verify: "confirmation",
+};
+
+const emailProblemText = ({ lastEmail }: AdminAccount): string | null => {
+	if (!lastEmail?.problem) {
+		return null;
+	}
+	const email = `${EMAIL_NAMES[lastEmail.kind]} email from ${formatDate(lastEmail.sentAt)}`;
+	return {
+		bounced: `The ${email} bounced. The address may be wrong.`,
+		failed: `The ${email} couldn't be sent.`,
+		spam: `They marked the ${email} as spam.`,
+	}[lastEmail.problem];
+};
+
+const Badge = ({
+	children,
+	danger,
+}: {
+	children: React.ReactNode;
+	danger?: boolean;
+}) => (
+	<span
+		className={`rounded-full border border-[color-mix(in_srgb,currentColor_35%,transparent)] px-2 py-px text-[11px] ${danger ? "text-[var(--danger)]" : "text-[var(--accent)]"}`}
+	>
 		{children}
 	</span>
 );
+
+type Dialog = "link" | "delete" | "removeFree" | "suspend";
 
 const AccountItem = ({
 	account,
@@ -380,15 +542,14 @@ const AccountItem = ({
 	const sendPasswordLink = useAction(api.adminPanel.sendPasswordLink);
 	const deleteAccount = useAction(api.adminPanel.deleteAccount);
 	const setFreeSupporter = useMutation(api.adminPanel.setFreeSupporter);
-	const [dialog, setDialog] = useState<"link" | "delete" | "removeFree" | null>(
-		null,
-	);
+	const setSuspended = useMutation(api.adminPanel.setSuspended);
+	const [dialog, setDialog] = useState<Dialog | null>(null);
 	const [isBusy, setIsBusy] = useState(false);
 	const [isMenuOpen, setIsMenuOpen] = useState(false);
 	const menuRef = useRef<HTMLDivElement>(null);
 	useDismissable(menuRef, isMenuOpen, () => setIsMenuOpen(false));
 
-	const openDialog = (next: "link" | "delete" | "removeFree") => {
+	const openDialog = (next: Dialog) => {
 		setIsMenuOpen(false);
 		setDialog(next);
 	};
@@ -410,6 +571,7 @@ const AccountItem = ({
 		account.limitBytes > 0
 			? Math.min(100, (account.usedBytes / account.limitBytes) * 100)
 			: 0;
+	const emailProblem = emailProblemText(account);
 	const facts = [
 		`Joined ${formatDate(account.createdAt)}`,
 		!account.hasSignedIn
@@ -418,6 +580,9 @@ const AccountItem = ({
 				? `Last read ${formatDate(account.lastReadAt)}`
 				: "Hasn't read anything yet",
 		account.emailConfirmed ? null : "Email not confirmed",
+		account.isInvitePending && account.lastEmail && !emailProblem
+			? `Invite ${account.lastEmail.isDelivered ? "delivered" : "sent"} ${formatDate(account.lastEmail.sentAt)}`
+			: null,
 	].filter((fact) => fact !== null);
 
 	return (
@@ -430,12 +595,18 @@ const AccountItem = ({
 						<span className="text-sm text-[var(--muted)]">{account.name}</span>
 					) : null}
 					{account.isAdmin ? <Badge>You</Badge> : null}
+					{account.isSuspended ? <Badge danger>Suspended</Badge> : null}
 					{account.hasPaidSupporter ? <Badge>Supporter</Badge> : null}
 					{account.hasFreeSupporter ? <Badge>Free Supporter</Badge> : null}
 				</div>
 				<div className="mt-1 text-xs text-[var(--muted-2)]">
 					{facts.join(" · ")}
 				</div>
+				{emailProblem ? (
+					<div className="mt-1 text-xs text-[var(--danger)]">
+						{emailProblem}
+					</div>
+				) : null}
 			</div>
 			<div className="relative md:order-last" ref={menuRef}>
 				<button
@@ -489,13 +660,44 @@ const AccountItem = ({
 							</button>
 						)}
 						{account.isAdmin ? null : (
-							<button
-								type="button"
-								className="menu-item is-danger"
-								onClick={() => openDialog("delete")}
-							>
-								Delete account…
-							</button>
+							<>
+								{account.isSuspended ? (
+									<button
+										type="button"
+										className="menu-item"
+										onClick={() => {
+											setIsMenuOpen(false);
+											void run(async () => {
+												await setSuspended({
+													email: account.email,
+													suspended: false,
+												});
+												return {
+													kind: "ok",
+													text: `${account.email} can sign in again.`,
+												};
+											});
+										}}
+									>
+										Lift suspension
+									</button>
+								) : (
+									<button
+										type="button"
+										className="menu-item is-danger"
+										onClick={() => openDialog("suspend")}
+									>
+										Suspend account…
+									</button>
+								)}
+								<button
+									type="button"
+									className="menu-item is-danger"
+									onClick={() => openDialog("delete")}
+								>
+									Delete account…
+								</button>
+							</>
 						)}
 					</div>
 				) : null}
@@ -569,6 +771,25 @@ const AccountItem = ({
 								kind: "ok",
 								text: `Removed free Supporter from ${account.email}.`,
 							};
+						})
+					}
+				/>
+			) : null}
+			{dialog === "suspend" ? (
+				<ConfirmDialog
+					title="Suspend this account?"
+					message={`${account.email} is signed out and can't sign in, add books or sync until you lift it. Nothing is deleted.${
+						account.hasPaidSupporter
+							? " Their subscription keeps charging them, so cancel it in Polar too."
+							: ""
+					}`}
+					confirmLabel="Suspend"
+					danger
+					onCancel={() => setDialog(null)}
+					onConfirm={() =>
+						void run(async () => {
+							await setSuspended({ email: account.email, suspended: true });
+							return { kind: "ok", text: `Suspended ${account.email}.` };
 						})
 					}
 				/>

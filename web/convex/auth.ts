@@ -6,6 +6,7 @@ import { betterAuth } from "better-auth/minimal";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import authConfig from "./auth.config";
+import { SUSPENDED_MESSAGE } from "./authHelpers";
 import { isDeployedInstance } from "./authPolicy";
 import { sendAuthEmail } from "./email";
 import {
@@ -61,6 +62,8 @@ export const createAuth = (
 			sendResetPassword: async ({ user, token }) => {
 				const url = passwordLink(token);
 				await sendAuthEmail(requireActionCtx(ctx), {
+					userId: user.id,
+					kind: invite ? "invite" : "reset",
 					to: user.email,
 					...(invite ? inviteEmail(url, invite.name) : resetPasswordEmail(url)),
 				});
@@ -69,6 +72,8 @@ export const createAuth = (
 		emailVerification: {
 			sendVerificationEmail: async ({ user, url }) => {
 				await sendAuthEmail(requireActionCtx(ctx), {
+					userId: user.id,
+					kind: "verify",
 					to: user.email,
 					...verifyEmailEmail(url),
 				});
@@ -90,6 +95,23 @@ export const createAuth = (
 				// Each request emails someone. Tight cap so the endpoint can't be
 				// used to flood a victim's inbox (or burn the Resend quota).
 				"/request-password-reset": { window: 60, max: 5 },
+			},
+		},
+		databaseHooks: {
+			session: {
+				create: {
+					// Every way in starts a session, so this is the one place to check.
+					// It runs after the password matched, so it tells strangers nothing.
+					before: async (session) => {
+						const isSuspended: boolean = await requireActionCtx(ctx).runQuery(
+							internal.authHelpers.isSuspendedInternal,
+							{ externalId: session.userId },
+						);
+						if (isSuspended) {
+							throw new APIError("FORBIDDEN", { message: SUSPENDED_MESSAGE });
+						}
+					},
+				},
 			},
 		},
 		hooks: {

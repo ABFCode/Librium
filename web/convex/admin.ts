@@ -1,8 +1,10 @@
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { internalAction, internalMutation } from "./_generated/server";
+import { findSuspension } from "./authHelpers";
 import { findSupporterGrant } from "./billing";
 import { bookAssetKey } from "./books";
+import { findLastEmail } from "./email";
 import { r2 } from "./r2";
 
 // Note: blobs live in R2 now; this clears Convex rows only. Orphaned R2
@@ -64,6 +66,14 @@ export const resetAllData = internalMutation({
 		const grants = await ctx.db.query("supporterGrants").collect();
 		for (const grant of grants) {
 			await ctx.db.delete(grant._id);
+		}
+		const suspensions = await ctx.db.query("suspensions").collect();
+		for (const suspension of suspensions) {
+			await ctx.db.delete(suspension._id);
+		}
+		const emails = await ctx.db.query("accountEmails").collect();
+		for (const email of emails) {
+			await ctx.db.delete(email._id);
 		}
 
 		// Legacy tables from pre-R2 schemas: rows here block pushing a schema
@@ -183,12 +193,20 @@ export const deleteUserRowsInternal = internalMutation({
 });
 
 /** Separate from the rows above: an account can have this and no app row. */
-export const deleteSupporterGrantInternal = internalMutation({
+export const deleteAdminRowsInternal = internalMutation({
 	args: { externalId: v.string() },
 	handler: async (ctx, args) => {
 		const grant = await findSupporterGrant(ctx, args.externalId);
 		if (grant) {
 			await ctx.db.delete("supporterGrants", grant._id);
+		}
+		const suspension = await findSuspension(ctx, args.externalId);
+		if (suspension) {
+			await ctx.db.delete("suspensions", suspension._id);
+		}
+		const lastEmail = await findLastEmail(ctx, args.externalId);
+		if (lastEmail) {
+			await ctx.db.delete("accountEmails", lastEmail._id);
 		}
 	},
 });
@@ -257,7 +275,7 @@ export const deleteUserAccount = internalAction({
 			}
 		};
 		if (authUserId) {
-			await ctx.runMutation(internal.admin.deleteSupporterGrantInternal, {
+			await ctx.runMutation(internal.admin.deleteAdminRowsInternal, {
 				externalId: authUserId,
 			});
 			await deleteAuthRows("session", "userId", authUserId);
