@@ -9,6 +9,7 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as adminPanel from "../adminPanel.js";
 import type * as auth from "../auth.js";
 import type * as authHelpers from "../authHelpers.js";
 import type * as authPolicy from "../authPolicy.js";
@@ -39,6 +40,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  adminPanel: typeof adminPanel;
   auth: typeof auth;
   authHelpers: typeof authHelpers;
   authPolicy: typeof authPolicy;

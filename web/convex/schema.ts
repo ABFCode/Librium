@@ -232,7 +232,15 @@ const bookmarks = defineTable({
 	// sufficient: a long-offline device could otherwise resurrect a deletion.
 	.index("by_deleted", ["deletedAt"]);
 
+// Switches the admin page controls. One row at most; until it exists the
+// deployment's environment decides (see authPolicy.ts).
+const siteSettings = defineTable({
+	signupsOpen: v.boolean(),
+	updatedAt: v.number(),
+});
+
 export default defineSchema({
+	siteSettings,
 	users,
 	books,
 	userBooks,

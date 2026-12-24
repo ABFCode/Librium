@@ -14,6 +14,11 @@ export default function Header() {
 	// Hide the sign-up link when registration is closed on this instance.
 	const signupEnabled = useQuery(api.config.signupEnabled);
 	const showNav = Boolean(user);
+	const adminAccess = useQuery(
+		api.adminPanel.access,
+		isAuthenticated ? {} : "skip",
+	);
+	const showAdmin = adminAccess === "granted" || adminAccess === "unconfirmed";
 	const { theme, setTheme } = useUserSettings();
 
 	useEffect(() => {
@@ -69,6 +74,11 @@ export default function Header() {
 					</button>
 					{user ? (
 						<>
+							{showAdmin ? (
+								<Link className="btn btn-ghost text-xs" to="/admin">
+									Admin
+								</Link>
+							) : null}
 							<span className="hidden text-sm text-[var(--muted-2)] md:inline">
 								{user.email ?? user.name ?? "Signed in"}
 							</span>
