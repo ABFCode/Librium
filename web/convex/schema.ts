@@ -240,6 +240,10 @@ const bookmarks = defineTable({
 // deployment's environment decides (see authPolicy.ts).
 const siteSettings = defineTable({
 	signupsOpen: v.boolean(),
+	// Storage limits, once set on the admin page. See quota.ts.
+	limitsOn: v.optional(v.boolean()),
+	freeLimitBytes: v.optional(v.number()),
+	supporterLimitBytes: v.optional(v.number()),
 	updatedAt: v.number(),
 });
 
@@ -269,6 +273,13 @@ export const emailOutcome = v.union(
 	v.literal("spam"),
 	v.literal("unknown"),
 );
+
+// Accounts with a storage limit of their own instead of their plan's.
+const accountLimits = defineTable({
+	externalId: v.string(),
+	bytes: v.number(),
+	createdAt: v.number(),
+}).index("by_external_id", ["externalId"]);
 
 // Accounts suspended on the admin page. Same key as above.
 const suspensions = defineTable({
@@ -312,6 +323,9 @@ const adminLog = defineTable({
 		v.literal("deleted"),
 		v.literal("signupsOpened"),
 		v.literal("signupsClosed"),
+		v.literal("limitsChanged"),
+		v.literal("accountLimitSet"),
+		v.literal("accountLimitCleared"),
 	),
 	externalId: v.optional(v.string()),
 	createdAt: v.number(),
@@ -332,6 +346,8 @@ const storageDays = defineTable({
 	day: v.number(),
 	bytes: v.number(),
 	files: v.number(),
+	// The part that is covers. Absent on days measured before it was kept.
+	coverBytes: v.optional(v.number()),
 }).index("by_day", ["day"]);
 
 // When each daily job last finished, so the admin page notices one that stops.
@@ -366,6 +382,7 @@ export default defineSchema({
 	adminLog,
 	dailyStats,
 	supporterGrants,
+	accountLimits,
 	suspensions,
 	accountEmails,
 	users,

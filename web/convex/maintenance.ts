@@ -49,11 +49,12 @@ export const isKeyAttached = internalQuery({
 
 export const sweepOrphanedObjects = internalAction({
 	args: {},
-	handler: async (ctx): Promise<void> => {
+	handler: async (ctx): Promise<{ removed: number }> => {
 		const cutoff = Date.now() - ORPHAN_GRACE_MS;
 		let cursor: string | null = null;
 		let removed = 0;
 		let bytes = 0;
+		let coverBytes = 0;
 		let files = 0;
 		// Paged walk over the R2 metadata index (populated by finalizeUpload's
 		// syncMetadata and the component's own upload flow).
@@ -64,7 +65,10 @@ export const sweepOrphanedObjects = internalAction({
 				cursor,
 			);
 			for (const meta of page) {
-				bytes += meta.size ?? 0;
+				const size = meta.size ?? 0;
+				const coverSize = meta.key.endsWith("/cover") ? size : 0;
+				bytes += size;
+				coverBytes += coverSize;
 				files += 1;
 				if (!KEY_PATTERN.test(meta.key)) {
 					continue;
@@ -82,7 +86,8 @@ export const sweepOrphanedObjects = internalAction({
 				if (!attached) {
 					await r2.deleteObject(ctx, meta.key);
 					removed += 1;
-					bytes -= meta.size ?? 0;
+					bytes -= size;
+					coverBytes -= coverSize;
 					files -= 1;
 				}
 			}
@@ -96,8 +101,10 @@ export const sweepOrphanedObjects = internalAction({
 		}
 		await ctx.runMutation(internal.adminStats.finishFileSweep, {
 			bytes,
+			coverBytes,
 			files,
 			removed,
 		});
+		return { removed };
 	},
 });

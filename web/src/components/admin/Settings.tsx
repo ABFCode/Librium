@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
-import { formatStorage } from "../../lib/quotaErrors";
+
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
 import { Health } from "./Health";
@@ -24,20 +24,6 @@ export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 			</div>
 			<div className="space-y-4">
 				<Health health={health} status={status} />
-				<Card title="Storage">
-					<dl className="divide-y divide-[var(--outline)] text-sm">
-						{[
-							["Free accounts", formatStorage(status.freeLimitBytes)],
-							["Supporters", formatStorage(status.supporterLimitBytes)],
-							["Limits", status.storageLimitsOn ? "On" : "Off"],
-						].map(([label, value]) => (
-							<div key={label} className="flex justify-between py-2">
-								<dt className="text-[var(--muted-2)]">{label}</dt>
-								<dd>{value}</dd>
-							</div>
-						))}
-					</dl>
-				</Card>
 				<Card title="Where the rest lives">
 					<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
 						{[
@@ -129,8 +115,7 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 		{
 			name: "Storage limits",
 			isDone: status.storageLimitsOn,
-			todo: "Off, so one account can fill the storage you pay for. Set QUOTA_ENFORCED to 1 in Convex.",
-			where: PLACES.convex,
+			todo: "Off, so one account can fill the storage you pay for. Turn them on under Storage.",
 		},
 		{
 			name: "Payments",

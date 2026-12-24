@@ -3,12 +3,15 @@ import { useRef, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { AdminAccount } from "../../../convex/adminPanel";
 import { useDismissable } from "../../hooks/useDismissable";
+import { formatStorage } from "../../lib/quotaErrors";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
 import { Modal } from "../Modal";
+import { inUnit, type Size, SizeField, sizeInMb } from "./SizeField";
 import { type Notice, plural, useRun } from "./shared";
 
 type Dialog =
+	| "limit"
 	| "link"
 	| "twoStep"
 	| "confirmEmail"
@@ -37,6 +40,7 @@ const useAccountActions = (account: AdminAccount) => {
 	const sendPasswordLink = useAction(api.adminPanel.sendPasswordLink);
 	const sendConfirmation = useAction(api.adminPanel.sendConfirmation);
 	const turnOffTwoStep = useMutation(api.adminPanel.turnOffTwoStep);
+	const setAccountLimit = useMutation(api.adminPanel.setAccountLimit);
 	const deleteAccount = useMutation(api.adminPanel.deleteAccount);
 	const setFreeSupporter = useMutation(api.adminPanel.setFreeSupporter);
 	const setSuspended = useMutation(api.adminPanel.setSuspended);
@@ -72,6 +76,10 @@ const useAccountActions = (account: AdminAccount) => {
 			onSelect: () => setDialog("confirmEmail"),
 		});
 	}
+	items.push({
+		label: "Change storage limit…",
+		onSelect: () => setDialog("limit"),
+	});
 	if (!account.isInvitePending) {
 		items.push({
 			label: "Sign out everywhere…",
@@ -178,6 +186,20 @@ const useAccountActions = (account: AdminAccount) => {
 					})}
 				/>
 			) : null}
+			{dialog === "limit" ? (
+				<LimitDialog
+					account={account}
+					onCancel={onCancel}
+					onSave={(mb) =>
+						confirm(async () => {
+							await setAccountLimit({ id, mb });
+							return mb === null
+								? `${email} is back on the limit of their plan.`
+								: `Changed the storage limit of ${email}.`;
+						})()
+					}
+				/>
+			) : null}
 			{dialog === "twoStep" ? (
 				<ConfirmDialog
 					title="Turn off two-step sign-in?"
@@ -234,6 +256,70 @@ const useAccountActions = (account: AdminAccount) => {
 	return { items, dialogs, isBusy };
 };
 
+const LimitDialog = ({
+	account,
+	onCancel,
+	onSave,
+}: {
+	account: AdminAccount;
+	onCancel: () => void;
+	onSave: (mb: number | null) => void;
+}) => {
+	const [size, setSize] = useState<Size>(inUnit(account.limitBytes));
+	const mb = sizeInMb(size);
+	return (
+		<Modal
+			label="Change storage limit"
+			onClose={onCancel}
+			panelClassName="surface w-full max-w-sm p-6"
+		>
+			<h2 className="text-xl">Change storage limit</h2>
+			<p className="mt-2 text-sm text-[var(--muted)]">
+				{account.email} stores {formatStorage(account.usedBytes)}. A limit of
+				their own replaces their plan's, also if the plan changes. Below what
+				they store, they keep every book but can't add more.
+			</p>
+			<form
+				className="mt-4"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (mb !== null) {
+						onSave(mb);
+					}
+				}}
+			>
+				<SizeField label="Limit" value={size} onChange={setSize} />
+				{mb === null ? (
+					<p className="mt-2 text-xs text-[var(--danger)]">
+						Use a whole number.
+					</p>
+				) : null}
+				<div className="mt-5 flex flex-wrap justify-end gap-2">
+					{account.hasOwnLimit ? (
+						<button
+							type="button"
+							className="btn btn-ghost mr-auto"
+							onClick={() => onSave(null)}
+						>
+							Use their plan's
+						</button>
+					) : null}
+					<button type="button" className="btn btn-ghost" onClick={onCancel}>
+						Cancel
+					</button>
+					<button
+						type="submit"
+						className="btn btn-primary"
+						disabled={mb === null}
+					>
+						Save
+					</button>
+				</div>
+			</form>
+		</Modal>
+	);
+};
+
 const SuspendDialog = ({
 	message,
 	onCancel,
@@ -287,7 +373,8 @@ export const AccountMenu = ({ account }: { account: AdminAccount }) => {
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	useDismissable(ref, isOpen, () => setIsOpen(false));
 	return (
-		<div className="relative" ref={ref}>
+		// The table cell aligns right, which the menu and dialogs must not inherit.
+		<div className="relative inline-block text-left" ref={ref}>
 			<button
 				ref={triggerRef}
 				type="button"

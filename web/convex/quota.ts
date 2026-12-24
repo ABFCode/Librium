@@ -28,8 +28,10 @@ import {
 //      the user as free — never block reads, never grant paid limits by
 //      accident.
 //
-// Enforcement is off until QUOTA_ENFORCED is set on the deployment, so this
-// code can ship (and the frontend can deploy) before the Polar org exists.
+// The admin page sets the limits and whether they apply (siteSettings), and can
+// give one account a limit of its own (accountLimits). Until it has, the
+// deployment's environment decides: QUOTA_ENFORCED, FREE_QUOTA_MB and
+// SUPPORTER_QUOTA_MB.
 
 const MB = 1024 * 1024;
 
@@ -50,15 +52,48 @@ const envInt = (name: string, fallback: number): number => {
 	return parsed;
 };
 
-export const quotaEnforced = (): boolean => {
-	const raw = process.env.QUOTA_ENFORCED;
-	return raw === "1" || raw === "true";
+export type StorageLimits = {
+	isOn: boolean;
+	free: number;
+	supporter: number;
 };
 
-export const limitBytesForPlan = (plan: Plan): number =>
-	plan === "supporter"
-		? envInt("SUPPORTER_QUOTA_MB", 10 * 1024) * MB
-		: envInt("FREE_QUOTA_MB", 250) * MB;
+export const storageLimits = async (
+	ctx: QueryCtx | MutationCtx,
+): Promise<StorageLimits> => {
+	const settings = await ctx.db.query("siteSettings").first();
+	const isOnByDefault = ["1", "true"].includes(
+		process.env.QUOTA_ENFORCED ?? "",
+	);
+	return {
+		isOn: settings?.limitsOn ?? isOnByDefault,
+		free: settings?.freeLimitBytes ?? envInt("FREE_QUOTA_MB", 250) * MB,
+		supporter:
+			settings?.supporterLimitBytes ??
+			envInt("SUPPORTER_QUOTA_MB", 10 * 1024) * MB,
+	};
+};
+
+export const findAccountLimit = async (
+	ctx: QueryCtx | MutationCtx,
+	externalId: string,
+) =>
+	await ctx.db
+		.query("accountLimits")
+		.withIndex("by_external_id", (q) => q.eq("externalId", externalId))
+		.first();
+
+/** The account's own limit if it has one, otherwise its plan's. */
+const limitOf = async (
+	ctx: QueryCtx | MutationCtx,
+	userId: Id<"users">,
+	plan: Plan,
+	limits: StorageLimits,
+): Promise<number> => {
+	const user = await ctx.db.get("users", userId);
+	const own = user && (await findAccountLimit(ctx, user.externalId));
+	return own ? own.bytes : limits[plan];
+};
 
 // Covers live outside the byte quota (fixed key per book, so they're bounded
 // by count), but each upload gets a hard sanity cap so the cover key can't be
@@ -112,11 +147,12 @@ export const checkQuota = async (
 	addBytes: number,
 	excludeBookId?: Id<"books">,
 ): Promise<QuotaCheck> => {
-	if (!quotaEnforced()) {
+	const limits = await storageLimits(ctx);
+	if (!limits.isOn) {
 		return { ok: true };
 	}
 	const plan = await getPlan(ctx, ownerId);
-	const limit = limitBytesForPlan(plan);
+	const limit = await limitOf(ctx, ownerId, plan, limits);
 	const used = await attachedUsageBytes(ctx, ownerId, excludeBookId);
 	if (used + addBytes > limit) {
 		return { ok: false, usedBytes: used, limitBytes: limit };
@@ -145,22 +181,22 @@ export const getStorage = query({
 		if (!userId) {
 			return null;
 		}
-		const enforced = quotaEnforced();
+		const limits = await storageLimits(ctx);
 		const plan = await getPlan(ctx, userId);
 		return {
 			usedBytes: await attachedUsageBytes(ctx, userId),
-			limitBytes: enforced ? limitBytesForPlan(plan) : null,
+			limitBytes: limits.isOn ? await limitOf(ctx, userId, plan, limits) : null,
 			plan,
 			// Given on the admin page and not also paid for: there is no
 			// subscription to manage.
 			isFreeSupporter:
 				plan === "supporter" && !(await hasPaidSupporter(ctx, userId)),
-			enforced,
+			enforced: limits.isOn,
 			billingConfigured: isBillingConfigured(),
 			// Both plans' allowances, independent of enforcement — the account
 			// dialog shows what each plan includes, not just the active ceiling.
-			freeLimitBytes: limitBytesForPlan("free"),
-			supporterLimitBytes: limitBytesForPlan("supporter"),
+			freeLimitBytes: limits.free,
+			supporterLimitBytes: limits.supporter,
 		};
 	},
 });

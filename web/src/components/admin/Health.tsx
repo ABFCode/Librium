@@ -1,11 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { formatStorage } from "../../lib/quotaErrors";
 import {
 	Badge,
 	Card,
-	DAY_MS,
 	formatDateTime,
 	Quiet,
 	type ServiceHealth,
@@ -53,7 +51,6 @@ export const Health = ({
 	}
 	const overdue = overdueJobs(health);
 	const stuck = health.stuckUploads;
-	const latest = health.storage[health.storage.length - 1];
 
 	return (
 		<Card
@@ -103,19 +100,6 @@ export const Health = ({
 					</div>
 					<p className="mt-1 text-xs text-[var(--muted-2)]">
 						Books listed for over a day whose file isn't in the cloud.
-					</p>
-				</li>
-				<li className="py-2.5">
-					<div className="flex items-center justify-between gap-4">
-						<span>File storage</span>
-						<span className="text-[var(--muted-2)]">
-							{latest ? formatStorage(latest.bytes) : "Not measured yet"}
-						</span>
-					</div>
-					<p className="mt-1 text-xs text-[var(--muted-2)]">
-						{latest
-							? `${latest.files.toLocaleString()} files on ${new Date(latest.day + DAY_MS / 2).toLocaleDateString()}. Covers included.`
-							: "Measured every morning, covers included."}
 					</p>
 				</li>
 				<li className="py-2.5">

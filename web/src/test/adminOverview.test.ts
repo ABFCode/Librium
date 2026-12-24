@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { axisTicks } from "../components/admin/charts";
-import { makeColumns } from "../components/admin/Overview";
+import { makeColumns } from "../components/admin/periods";
 import { toCsv } from "../lib/csv";
 
 const DAY = 24 * 60 * 60 * 1000;

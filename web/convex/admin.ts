@@ -5,6 +5,7 @@ import { endSessions, findSuspension } from "./authHelpers";
 import { findSupporterGrant } from "./billing";
 import { bookAssetKey } from "./books";
 import { accountEmails, forgetPasswordLinks } from "./email";
+import { findAccountLimit } from "./quota";
 import { r2 } from "./r2";
 
 // Note: blobs live in R2 now; this clears Convex rows only. Orphaned R2
@@ -70,6 +71,10 @@ export const resetAllData = internalMutation({
 		const grants = await ctx.db.query("supporterGrants").collect();
 		for (const grant of grants) {
 			await ctx.db.delete(grant._id);
+		}
+		const limits = await ctx.db.query("accountLimits").collect();
+		for (const limit of limits) {
+			await ctx.db.delete(limit._id);
 		}
 		const suspensions = await ctx.db.query("suspensions").collect();
 		for (const suspension of suspensions) {
@@ -167,6 +172,10 @@ export const startAccountDeletion = async (
 	const grant = await findSupporterGrant(ctx, externalId);
 	if (grant) {
 		await ctx.db.delete("supporterGrants", grant._id);
+	}
+	const limit = await findAccountLimit(ctx, externalId);
+	if (limit) {
+		await ctx.db.delete("accountLimits", limit._id);
 	}
 	const suspension = await findSuspension(ctx, externalId);
 	if (suspension) {

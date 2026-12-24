@@ -24,17 +24,22 @@ export const finishJob = async (
 
 /** The end of the daily file sweep: what is left, and what it removed. */
 export const finishFileSweep = internalMutation({
-	args: { bytes: v.number(), files: v.number(), removed: v.number() },
-	handler: async (ctx, { bytes, files, removed }) => {
+	args: {
+		bytes: v.number(),
+		coverBytes: v.number(),
+		files: v.number(),
+		removed: v.number(),
+	},
+	handler: async (ctx, { removed, ...measured }) => {
 		const day = Math.floor(Date.now() / DAY_MS) * DAY_MS;
 		const today = await ctx.db
 			.query("storageDays")
 			.withIndex("by_day", (q) => q.eq("day", day))
 			.first();
 		if (today) {
-			await ctx.db.patch("storageDays", today._id, { bytes, files });
+			await ctx.db.patch("storageDays", today._id, measured);
 		} else {
-			await ctx.db.insert("storageDays", { day, bytes, files });
+			await ctx.db.insert("storageDays", { day, ...measured });
 		}
 		await finishJob(
 			ctx,

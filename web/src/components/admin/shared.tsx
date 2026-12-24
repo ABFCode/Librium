@@ -7,6 +7,7 @@ import type { AdminAccount } from "../../../convex/adminPanel";
 export const ADMIN_TABS = [
 	{ key: "overview", label: "Overview" },
 	{ key: "accounts", label: "Accounts" },
+	{ key: "storage", label: "Storage" },
 	{ key: "emails", label: "Emails" },
 	{ key: "activity", label: "Activity" },
 	{ key: "settings", label: "Settings" },
@@ -300,6 +301,17 @@ const ACTION_TEXT: Record<AdminAction["action"], [string, string, string]> = {
 	deleted: ["You deleted an account", "", ""],
 	signupsOpened: ["You opened sign-ups", "", ""],
 	signupsClosed: ["You closed sign-ups", "", ""],
+	limitsChanged: ["You changed the storage limits", "", ""],
+	accountLimitSet: [
+		"You gave",
+		"its own storage limit",
+		"Set its own storage limit",
+	],
+	accountLimitCleared: [
+		"You put",
+		"back on its plan's storage limit",
+		"Went back to the plan's storage limit",
+	],
 };
 
 export const Feed = ({ entries }: { entries: AdminAction[] }) => (
