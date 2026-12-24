@@ -183,11 +183,12 @@ hostage. All of it env-gated and currently in the sandbox era.
   admin:deleteUserAccount or the admin page. Daily cron: orphaned R2 object sweep. Sync
   tombstones remain until device acknowledgements can prove compaction safe.
 
-- **Admin page** (/admin, `convex/adminPanel.ts`): sign-up switch, invites,
-  accounts with storage use, free Supporter, password links, account
-  deletion. Opens only for
-  the confirmed `ADMIN_EMAIL` account. Shows sizes and counts, never what
-  someone reads.
+- **Admin page** (/admin, `convex/adminPanel.ts`): a dashboard with charts,
+  every account with its own page, emails and what became of them, a record of
+  what was done, service health and a launch checklist. Invites, suspending,
+  free Supporter, password links and deletion. Opens only for the confirmed
+  `ADMIN_EMAIL` account. Shows sizes and counts, never what someone reads.
+  It loads every account for its totals, which gets slow at many thousands.
 
 ### Remaining before opening sign-ups (public launch)
 
@@ -197,8 +198,8 @@ hostage. All of it env-gated and currently in the sandbox era.
    (MANDATORY: without it a paying supporter resolves to free), then one
    real-card self-purchase as the smoke test.
 2. `REQUIRE_EMAIL_VERIFICATION=true`.
-3. Tell new people to check their email after signing up, and that it worked
-   after they confirm. Today both just land on the sign-in page.
+3. The Resend webhook and `RESEND_WEBHOOK_SECRET`, so bounced emails show up
+   (web/docs/email-setup.md).
 4. The one bad combination to never ship: sandbox Polar + enforced quota +
    open signups (a stranger's real card bounces off a fake store). Any two
    of the three are safe.
