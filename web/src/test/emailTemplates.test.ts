@@ -16,7 +16,7 @@ describe("auth emails", () => {
 		"%s carries the link in both versions and loads nothing",
 		(_name, mail) => {
 			expect(mail.text).toContain(URL);
-			expect(mail.html).toContain(`href="${URL.replace("&", "&amp;")}"`);
+			expect(mail.html).toContain(`href="${URL.replaceAll("&", "&amp;")}"`);
 			expect(mail.html).not.toMatch(/<img|<script|url\(|undefined/);
 			expect(mail.text).not.toMatch(/undefined|<\w/);
 		},
