@@ -10,7 +10,12 @@ const config = defineConfig({
 	// Not the default "assets": for some seconds after a deploy Cloudflare can
 	// answer a new file with index.html, and those answers were once cached for
 	// a year under /assets (2026-12-24). See pagesRouting.test.ts.
-	build: { assetsDir: "static" },
+	build: {
+		assetsDir: "static",
+		// Small fonts would be written into the stylesheet, where the security
+		// rules (font-src 'self' in public/_headers) block them.
+		assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
+	},
 	resolve: {
 		tsconfigPaths: true,
 		alias: {
