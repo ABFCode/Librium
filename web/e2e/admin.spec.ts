@@ -60,7 +60,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	page: owner,
 	browser,
 }) => {
-	test.setTimeout(60_000);
+	test.setTimeout(90_000);
 	const readerPage = await (await browser.newContext()).newPage();
 	readerPage.setDefaultTimeout(15_000);
 	await signUp(readerPage, reader);
@@ -137,6 +137,40 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await owner.getByRole("button", { name: "Invite", exact: true }).click();
 	await expect(account(owner, invited)).toContainText("Hasn't signed in yet");
 	await expect(account(owner, invited)).toContainText("Sam Lee");
+
+	// The emailed link works once. No mail is sent here, so read its token.
+	const [, token] =
+		/reset-password:([\w-]+)/.exec(
+			convex(
+				"run",
+				"--component",
+				"betterAuth",
+				"adapter:findMany",
+				JSON.stringify({
+					model: "verification",
+					sortBy: { field: "createdAt", direction: "desc" },
+					paginationOpts: { numItems: 1, cursor: null },
+				}),
+			).toString(),
+		) ?? [];
+	const invitedPage = await (await browser.newContext()).newPage();
+	invitedPage.setDefaultTimeout(15_000);
+	const choosePassword = async () => {
+		await invitedPage.goto(`/reset-password?token=${token}`);
+		await invitedPage.getByPlaceholder("New password").fill(password);
+		await invitedPage.getByRole("button", { name: "Set new password" }).click();
+	};
+	await choosePassword();
+	await invitedPage.waitForURL("**/sign-in");
+	await choosePassword();
+	await expect(
+		invitedPage.getByRole("link", { name: "Request a new link" }),
+	).toBeVisible();
+	await invitedPage.goto("/sign-in");
+	await invitedPage.getByPlaceholder("Email").fill(invited);
+	await invitedPage.getByPlaceholder("Password").fill(password);
+	await invitedPage.getByRole("button", { name: "Sign in" }).click();
+	await invitedPage.waitForURL("**/library");
 
 	// Free Supporter reaches the person's own storage page.
 	await openMenu(reader);

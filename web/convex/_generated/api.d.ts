@@ -20,6 +20,7 @@ import type * as collections from "../collections.js";
 import type * as config from "../config.js";
 import type * as crons from "../crons.js";
 import type * as email from "../email.js";
+import type * as emailTemplates from "../emailTemplates.js";
 import type * as http from "../http.js";
 import type * as maintenance from "../maintenance.js";
 import type * as metadata from "../metadata.js";
@@ -51,6 +52,7 @@ declare const fullApi: ApiFromModules<{
   config: typeof config;
   crons: typeof crons;
   email: typeof email;
+  emailTemplates: typeof emailTemplates;
   http: typeof http;
   maintenance: typeof maintenance;
   metadata: typeof metadata;
