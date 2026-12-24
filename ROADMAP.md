@@ -196,6 +196,15 @@ hostage. All of it env-gated and currently in the sandbox era.
 
 ## Deferred / future
 
+- **Admin page** (wanted, not urgent): one page only the owner's account can
+  open, enforced on the server, so routine admin needs no command line. First
+  version: accounts with their storage use, open or close sign-ups, delete an
+  account (`admin:deleteUserAccount` exists). Sign-ups are an environment
+  variable today, which a page cannot change, so that switch has to move into
+  the database first.
+- Per-series cleanup rules for translated novels: replace a name or hide a
+  repeated line everywhere in a series. Display only, the book file stays as
+  it is.
 - iOS PWA polish (install prompt, persistent-storage request, Safari eviction
   testing, mobile parse performance).
 - Highlights + notes (ride the Phase 4 sync layer when added).
