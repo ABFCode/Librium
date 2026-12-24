@@ -5,6 +5,11 @@ import {
 	requireBookOwner,
 	requireViewerUserId,
 } from "./authHelpers";
+import {
+	cleanDeviceId,
+	nextServerVersion,
+	rejectsStaleBase,
+} from "./syncVersion";
 
 export const listByUserBook = query({
 	args: {
@@ -67,6 +72,48 @@ export const createBookmark = mutation({
 			clientKey: args.clientKey,
 			updatedAt: now,
 		});
+	},
+});
+
+export const renameBookmark = mutation({
+	args: {
+		bookmarkId: v.id("bookmarks"),
+		// Absent: no label.
+		label: v.optional(v.string()),
+		// The label version this device last saw. 0: the one it was made with.
+		baseServerTime: v.number(),
+		deviceId: v.string(),
+	},
+	handler: async (ctx, args) => {
+		const userId = await requireViewerUserId(ctx);
+		const bookmark = await ctx.db.get(args.bookmarkId);
+		// A delete always beats a rename.
+		if (!bookmark || bookmark.deletedAt !== undefined) {
+			return null;
+		}
+		if (bookmark.userId !== userId) {
+			throw new Error("Not authorized to rename this bookmark.");
+		}
+		const current = bookmark.labelUpdatedAt ?? 0;
+		const deviceId = cleanDeviceId(args.deviceId);
+		if (
+			rejectsStaleBase({
+				baseServerTime: args.baseServerTime,
+				currentServerTime: current,
+				currentWriterDeviceId: bookmark.labelDeviceId,
+				requestDeviceId: deviceId,
+			})
+		) {
+			return { accepted: false, serverTime: current, label: bookmark.label };
+		}
+		const now = nextServerVersion(current);
+		await ctx.db.patch(args.bookmarkId, {
+			label: args.label,
+			labelUpdatedAt: now,
+			labelDeviceId: deviceId,
+			updatedAt: now,
+		});
+		return { accepted: true, serverTime: now, label: args.label };
 	},
 });
 

@@ -229,6 +229,10 @@ const bookmarks = defineTable({
 	clientKey: v.optional(v.string()),
 	updatedAt: v.optional(v.number()),
 	deletedAt: v.optional(v.number()),
+	// Server-issued version of the label, and the installation that wrote it
+	// (syncVersion.rejectsStaleBase). Absent: still the label it was made with.
+	labelUpdatedAt: v.optional(v.number()),
+	labelDeviceId: v.optional(v.string()),
 })
 	.index("by_user_book", ["userId", "bookId"])
 	.index("by_book", ["bookId"])

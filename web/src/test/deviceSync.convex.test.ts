@@ -299,3 +299,75 @@ describe("collections device rule", () => {
 		expect(foreign.deleted).toBe(true);
 	});
 });
+
+describe("bookmark rename device rule", () => {
+	const seedBookmark = async () => {
+		const { t, as, bookId } = await seed();
+		const bookmarkId = await as.mutation(api.bookmarks.createBookmark, {
+			bookId,
+			sectionIndex: 0,
+			blockIndex: 0,
+			offset: 0,
+			label: "Old",
+			clientKey: "bm-1",
+		});
+		const rename = (label: string | undefined, base: number, device: string) =>
+			as.mutation(api.bookmarks.renameBookmark, {
+				bookmarkId,
+				label,
+				baseServerTime: base,
+				deviceId: device,
+			});
+		const rows = () => as.query(api.bookmarks.listByUserBook, { bookId });
+		return { t, as, bookmarkId, rename, rows };
+	};
+
+	test("keeps one row, accepts its own lost rename, rejects a foreign one", async () => {
+		const { rename, rows } = await seedBookmark();
+		const lost = await rename("A1", 0, DEVICE_A);
+		const again = await rename("A2", 0, DEVICE_A);
+		expect([lost?.accepted, again?.accepted]).toEqual([true, true]);
+		expect(await rename("B1", 0, DEVICE_B)).toEqual({
+			accepted: false,
+			serverTime: again?.serverTime,
+			label: "A2",
+		});
+		// Having seen A2, the other device may rename it, or clear the label.
+		const cleared = await rename(undefined, again?.serverTime ?? 0, DEVICE_B);
+		expect(cleared?.accepted).toBe(true);
+		const all = await rows();
+		expect(all).toHaveLength(1);
+		expect(all[0].label).toBeUndefined();
+	});
+
+	test("a deleted bookmark stays deleted and unnamed by a late rename", async () => {
+		const { as, bookmarkId, rename, rows } = await seedBookmark();
+		await as.mutation(api.bookmarks.deleteBookmark, { bookmarkId });
+		expect(await rename("Late", 0, DEVICE_A)).toBeNull();
+		const [row] = await rows();
+		expect(row.deletedAt).toBeDefined();
+		expect(row.label).toBe("Old");
+	});
+
+	test("nobody can rename someone else's bookmark", async () => {
+		const { t, bookmarkId, rows } = await seedBookmark();
+		await t.run((ctx) =>
+			ctx.db.insert("users", {
+				authProvider: "better-auth",
+				externalId: "stranger",
+				createdAt: 1,
+			}),
+		);
+		await expect(
+			t
+				.withIdentity({ subject: "stranger" })
+				.mutation(api.bookmarks.renameBookmark, {
+					bookmarkId,
+					label: "Mine now",
+					baseServerTime: 0,
+					deviceId: DEVICE_B,
+				}),
+		).rejects.toThrow("Not authorized");
+		expect((await rows())[0].label).toBe("Old");
+	});
+});

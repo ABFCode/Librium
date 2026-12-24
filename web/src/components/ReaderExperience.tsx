@@ -190,12 +190,13 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 	});
 	const isProgressReady = effectiveProgress !== undefined;
 
-	// Local-first bookmarks: create/delete work offline; tombstones propagate
+	// Local-first bookmarks: changes work offline; tombstones propagate
 	// deletes across devices.
-	const { bookmarks, createBookmark, deleteBookmark } = useBookmarkSync({
-		bookId,
-		canQuery,
-	});
+	const { bookmarks, createBookmark, renameBookmark, deleteBookmark } =
+		useBookmarkSync({
+			bookId,
+			canQuery,
+		});
 	const [visibleBookmarkAnchor, setVisibleBookmarkAnchor] = useState<{
 		sectionIndex: number;
 		blockIndex: number;
@@ -1200,20 +1201,7 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 		}
 		setBookmarkActionPending(true);
 		try {
-			// Replace using the existing durable create + tombstone operations. This
-			// remains offline-first and converges without adding a fragile update race.
-			const replacementKey = await createBookmark({
-				sectionIndex: bookmark.sectionIndex,
-				blockIndex: bookmark.blockIndex,
-				offset: bookmark.offset,
-				label: nextLabel,
-			});
-			if (!replacementKey) {
-				showBookmarkNotice("Could not update bookmark", "error");
-				return;
-			}
-			if (!(await deleteBookmark(bookmark.clientKey))) {
-				await deleteBookmark(replacementKey);
+			if (!(await renameBookmark(bookmark.clientKey, nextLabel))) {
 				showBookmarkNotice("Could not update bookmark", "error");
 				return;
 			}

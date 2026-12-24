@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Renaming a bookmark changes that bookmark.** It used to be replaced by a new one, so another device could show both names for a moment, renaming it on two offline devices left two bookmarks, and it moved to the end of the list.
+
 ## 0.22.0 - 2026-12-24
 - **A Storage tab on the admin page.** Set what free accounts and Supporters may store and whether limits apply, without touching settings in Convex, and give one person a limit of their own. It shows how much is stored, what takes up the space and who uses the most, and can clean up leftover files right away. Lowering a limit never removes a book.
 - **The admin page is easier to read.** *Overview* starts with what needs attention, serious things first, then the totals, and every chart carries its own number. *Accounts* shows each person's plan, how many match each filter, and when they last read in plain words. On an account's page every button sits next to what it changes. *Emails* and *Activity* are grouped by day, and problems stand out. *Settings* shows only the steps still to do, and sign-ups are a switch.

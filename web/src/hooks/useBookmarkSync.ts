@@ -3,6 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
+import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
 
@@ -13,6 +14,8 @@ import { useSyncWakeSignal } from "./useSyncWakeSignal";
 // - Dirty creates push via an idempotent mutation (clientKey), dirty deletes
 //   push as server tombstones — so a delete on one device propagates instead
 //   of being resurrected by another device's copy.
+// - A rename changes the row in place and pushes against the label version it
+//   was based on. The server's order decides between devices, never a clock.
 // - Merge adopts remote rows (matching by convexId, then clientKey), applies
 //   remote tombstones, and purges local rows whose server row disappeared.
 
@@ -24,6 +27,7 @@ type UseBookmarkSyncArgs = {
 export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 	const syncDb = db;
 	const createRemote = useMutation(api.bookmarks.createBookmark);
+	const renameRemote = useMutation(api.bookmarks.renameBookmark);
 	const deleteRemote = useMutation(api.bookmarks.deleteBookmark);
 	const {
 		signal: syncWakeSignal,
@@ -85,20 +89,41 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 							createdAt: r.createdAt,
 							dirty: 0,
 							convexId: r._id as string,
+							labelServerTime: r.labelUpdatedAt,
 						});
 						continue;
 					}
 					if (!local.convexId) {
 						// Our offline create landed (matched by clientKey) — record the
-						// id; keep dirty if a delete is still pending for it.
+						// id; keep dirty if a delete or rename is still pending for it.
 						await syncDb.bookmarks
 							.where("clientKey")
 							.equals(local.clientKey)
 							.modify((row) => {
 								row.convexId = r._id as string;
-								if (!row.deletedAt) {
+								if (!row.deletedAt && !row.renameKey) {
 									row.dirty = 0;
 								}
+							});
+						continue;
+					}
+					const labelServerTime = r.labelUpdatedAt ?? 0;
+					if (!local.dirty && labelServerTime > (local.labelServerTime ?? 0)) {
+						// Renamed on another device. Checked again on the live row, for
+						// a rename here since the snapshot. An older list than the label
+						// we already have changes nothing.
+						await syncDb.bookmarks
+							.where("clientKey")
+							.equals(local.clientKey)
+							.modify((row) => {
+								if (
+									row.dirty ||
+									labelServerTime <= (row.labelServerTime ?? 0)
+								) {
+									return;
+								}
+								row.label = r.label;
+								row.labelServerTime = labelServerTime;
 							});
 					}
 				} catch {
@@ -131,8 +156,10 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 
 	// Push dirty rows (fires on edit and on reconnect). SyncPushQueue
 	// serializes passes and abandons one wedged on a never-settling mutation.
-	// No stale-base handling needed here: creates are idempotent (clientKey)
-	// and deletes are tombstones, both safe under duplicate delivery.
+	// Creates are idempotent (clientKey) and deletes are tombstones, both safe
+	// under duplicate delivery. A rename sent twice is accepted twice, because
+	// the server knows this device wrote the label it would replace.
+	const syncDevice = useMemo(() => getSyncDeviceInfo(), []);
 	const pushQueue = useSyncPushQueue(retrySync);
 	useEffect(() => {
 		void syncWakeSignal; // reconnect/backoff trigger; durable rows are re-read below
@@ -179,12 +206,47 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 						// server id; the tombstone stays dirty and the next pass
 						// deletes it.
 					}
+					if (l.convexId) {
+						const renamed = await renameRemote({
+							bookmarkId: l.convexId as never,
+							label: l.label,
+							baseServerTime: l.labelServerTime ?? 0,
+							deviceId: syncDevice.id,
+						});
+						await syncDb.bookmarks
+							.where("clientKey")
+							.equals(l.clientKey)
+							.modify((row) => {
+								if (renamed) {
+									row.labelServerTime = Math.max(
+										row.labelServerTime ?? 0,
+										renamed.serverTime,
+									);
+								}
+								// Deleted or renamed again meanwhile: the next pass sends it.
+								if (row.deletedAt || row.renameKey !== l.renameKey) {
+									return;
+								}
+								if (renamed && !renamed.accepted) {
+									row.label = renamed.label;
+								}
+								row.renameKey = undefined;
+								row.dirty = 0;
+							});
+						settleSync();
+						continue;
+					}
 					if (!l.createSent) {
 						await syncDb.bookmarks
 							.where("clientKey")
 							.equals(l.clientKey)
 							.modify((row) => {
 								row.createSent = 1;
+								// The first send carries the label. A later one may find
+								// the bookmark already there and leave its label alone.
+								if (row.renameKey === l.renameKey) {
+									row.renameKey = undefined;
+								}
 							});
 					}
 					const id = await createRemote({
@@ -201,9 +263,9 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 						.equals(l.clientKey)
 						.modify((row) => {
 							row.convexId = id as unknown as string;
-							// A delete may have landed during createRemote. Preserve its
-							// dirty tombstone so the next queued pass deletes the server row.
-							if (!row.deletedAt) {
+							// A delete or rename may have landed during createRemote. Keep
+							// it dirty so the next queued pass sends it.
+							if (!row.deletedAt && !row.renameKey) {
 								row.dirty = 0;
 							}
 						});
@@ -220,7 +282,9 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		localAll,
 		bookId,
 		createRemote,
+		renameRemote,
 		deleteRemote,
+		syncDevice,
 		syncWakeSignal,
 		retrySync,
 		settleSync,
@@ -255,6 +319,23 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		[bookId],
 	);
 
+	const renameBookmark = useCallback(
+		async (clientKey: string, label: string | undefined) => {
+			try {
+				const changed = await syncDb.bookmarks
+					.where("clientKey")
+					.equals(clientKey)
+					.filter((row) => !row.deletedAt)
+					.modify({ label, renameKey: crypto.randomUUID(), dirty: 1 });
+				return changed > 0;
+			} catch {
+				// IndexedDB unavailable.
+				return false;
+			}
+		},
+		[],
+	);
+
 	const deleteBookmark = useCallback(async (clientKey: string) => {
 		try {
 			const row = await syncDb.bookmarks.get(clientKey);
@@ -274,5 +355,5 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		}
 	}, []);
 
-	return { bookmarks, createBookmark, deleteBookmark };
+	return { bookmarks, createBookmark, renameBookmark, deleteBookmark };
 }
