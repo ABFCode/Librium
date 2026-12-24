@@ -4,7 +4,7 @@ import { internalAction, internalMutation } from "./_generated/server";
 import { findSuspension } from "./authHelpers";
 import { findSupporterGrant } from "./billing";
 import { bookAssetKey } from "./books";
-import { findLastEmail } from "./email";
+import { accountEmails } from "./email";
 import { r2 } from "./r2";
 
 // Note: blobs live in R2 now; this clears Convex rows only. Orphaned R2
@@ -204,9 +204,8 @@ export const deleteAdminRowsInternal = internalMutation({
 		if (suspension) {
 			await ctx.db.delete("suspensions", suspension._id);
 		}
-		const lastEmail = await findLastEmail(ctx, args.externalId);
-		if (lastEmail) {
-			await ctx.db.delete("accountEmails", lastEmail._id);
+		for (const email of await accountEmails(ctx, args.externalId).collect()) {
+			await ctx.db.delete("accountEmails", email._id);
 		}
 	},
 });

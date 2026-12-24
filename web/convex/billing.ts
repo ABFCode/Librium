@@ -99,15 +99,25 @@ export const getPlan = async (
 export const hasPaidSupporter = async (
 	ctx: QueryCtx | MutationCtx,
 	userId: Id<"users">,
-): Promise<boolean> => {
+): Promise<boolean> => (await paidSubscription(ctx, userId)) !== null;
+
+export const paidSubscription = async (
+	ctx: QueryCtx | MutationCtx,
+	userId: Id<"users">,
+): Promise<{ endsAt: string | null; isCancelled: boolean } | null> => {
 	if (!isBillingConfigured()) {
-		return false;
+		return null;
 	}
 	try {
 		const sub = await polar.getCurrentSubscription(ctx, {
 			userId: userId as string,
 		});
-		return sub !== null && ACTIVE_STATUSES.has(sub.status);
+		return sub !== null && ACTIVE_STATUSES.has(sub.status)
+			? {
+					endsAt: sub.currentPeriodEnd,
+					isCancelled: sub.cancelAtPeriodEnd,
+				}
+			: null;
 	} catch (err) {
 		// Fail open, but NEVER silently: the known trap is a subscription row
 		// whose product isn't in the component's products table (products sync
@@ -115,7 +125,7 @@ export const hasPaidSupporter = async (
 		// and swallowing it invisibly would leave a PAYING user on the free
 		// plan. The warn is the tripwire.
 		console.warn("[librium] plan lookup failed; treating as unpaid:", err);
-		return false;
+		return null;
 	}
 };
 

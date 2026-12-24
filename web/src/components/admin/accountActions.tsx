@@ -1,0 +1,236 @@
+import { useAction, useMutation } from "convex/react";
+import { useRef, useState } from "react";
+import { api } from "../../../convex/_generated/api";
+import type { AdminAccount } from "../../../convex/adminPanel";
+import { useDismissable } from "../../hooks/useDismissable";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { Icon } from "../Icon";
+import { plural, useRun } from "./shared";
+
+type Dialog = "link" | "delete" | "removeFree" | "suspend" | "signOut";
+
+type Item = { label: string; danger?: boolean; onSelect: () => void };
+
+/** Everything that can be done to one account, with its confirmations. */
+const useAccountActions = (account: AdminAccount) => {
+	const sendPasswordLink = useAction(api.adminPanel.sendPasswordLink);
+	const deleteAccount = useAction(api.adminPanel.deleteAccount);
+	const setFreeSupporter = useMutation(api.adminPanel.setFreeSupporter);
+	const setSuspended = useMutation(api.adminPanel.setSuspended);
+	const signOutEverywhere = useMutation(api.adminPanel.signOutEverywhere);
+	const { run, isBusy } = useRun();
+	const [dialog, setDialog] = useState<Dialog | null>(null);
+	const { email } = account;
+
+	const items: Item[] = [
+		{
+			label: account.isInvitePending
+				? "Send invite again…"
+				: "Send password link…",
+			onSelect: () => setDialog("link"),
+		},
+		account.hasFreeSupporter
+			? {
+					label: "Remove free Supporter…",
+					onSelect: () => setDialog("removeFree"),
+				}
+			: {
+					label: "Give free Supporter",
+					onSelect: () =>
+						void run(async () => {
+							await setFreeSupporter({ email, free: true });
+							return `${email} is now a Supporter for free.`;
+						}),
+				},
+	];
+	if (account.hasSignedIn) {
+		items.push({
+			label: "Sign out everywhere…",
+			onSelect: () => setDialog("signOut"),
+		});
+	}
+	if (!account.isAdmin) {
+		items.push(
+			account.isSuspended
+				? {
+						label: "Lift suspension",
+						onSelect: () =>
+							void run(async () => {
+								await setSuspended({ email, suspended: false });
+								return `${email} can sign in again.`;
+							}),
+					}
+				: {
+						label: "Suspend account…",
+						danger: true,
+						onSelect: () => setDialog("suspend"),
+					},
+			{
+				label: "Delete account…",
+				danger: true,
+				onSelect: () => setDialog("delete"),
+			},
+		);
+	}
+
+	const confirm = (work: Parameters<typeof run>[0]) => () => {
+		setDialog(null);
+		void run(work);
+	};
+	const onCancel = () => setDialog(null);
+	const dialogs = (
+		<>
+			{dialog === "link" ? (
+				<ConfirmDialog
+					title={
+						account.isInvitePending
+							? "Send the invite again?"
+							: "Send a password link?"
+					}
+					message={
+						account.isInvitePending
+							? `${email} hasn't chosen a password yet. They'll get the invite email again, with a new link that works for 7 days.`
+							: `${email} will get an email with a link to choose a new password. Their current password keeps working until they do.`
+					}
+					confirmLabel={account.isInvitePending ? "Send invite" : "Send link"}
+					onCancel={onCancel}
+					onConfirm={confirm(async () => {
+						const { emailSent } = await sendPasswordLink({ email });
+						if (!emailSent) {
+							return {
+								kind: "error",
+								text: "Email isn't set up, so nothing was sent.",
+							};
+						}
+						return account.isInvitePending
+							? `Sent the invite to ${email} again.`
+							: `Sent a password link to ${email}.`;
+					})}
+				/>
+			) : null}
+			{dialog === "removeFree" ? (
+				<ConfirmDialog
+					title="Remove free Supporter?"
+					message={
+						account.hasPaidSupporter
+							? `${email} also has a subscription, so they stay a Supporter through that.`
+							: `${email} goes back to the free plan. Their books all stay, but they can't add more while they're over its limit.`
+					}
+					confirmLabel="Remove"
+					onCancel={onCancel}
+					onConfirm={confirm(async () => {
+						await setFreeSupporter({ email, free: false });
+						return `Removed free Supporter from ${email}.`;
+					})}
+				/>
+			) : null}
+			{dialog === "signOut" ? (
+				<ConfirmDialog
+					title="Sign out everywhere?"
+					message={`${account.isAdmin ? "You" : email} will have to sign in again on every device${account.isAdmin ? ", this one included" : ""}. The password stays the same.`}
+					confirmLabel="Sign out"
+					onCancel={onCancel}
+					onConfirm={confirm(async () => {
+						await signOutEverywhere({ email });
+						return `Signed ${email} out everywhere.`;
+					})}
+				/>
+			) : null}
+			{dialog === "suspend" ? (
+				<ConfirmDialog
+					title="Suspend this account?"
+					message={`${email} is signed out and can't sign in, add books or sync until you lift it. Nothing is deleted.${
+						account.hasPaidSupporter
+							? " Their subscription keeps charging them, so cancel it in Polar too."
+							: ""
+					}`}
+					confirmLabel="Suspend"
+					danger
+					onCancel={onCancel}
+					onConfirm={confirm(async () => {
+						await setSuspended({ email, suspended: true });
+						return `Suspended ${email}.`;
+					})}
+				/>
+			) : null}
+			{dialog === "delete" ? (
+				<ConfirmDialog
+					title="Delete this account?"
+					message={`This permanently deletes ${email}, their ${plural(account.bookCount, "book")} and all reading progress. It can't be undone.${
+						account.hasPaidSupporter
+							? " Their subscription is not cancelled, so cancel it in Polar first."
+							: ""
+					}`}
+					confirmLabel="Delete account"
+					danger
+					requireText={email}
+					onCancel={onCancel}
+					onConfirm={confirm(async () => {
+						await deleteAccount({ email });
+						return `Deleted ${email}.`;
+					})}
+				/>
+			) : null}
+		</>
+	);
+	return { items, dialogs, isBusy };
+};
+
+export const AccountMenu = ({ account }: { account: AdminAccount }) => {
+	const { items, dialogs, isBusy } = useAccountActions(account);
+	const [isOpen, setIsOpen] = useState(false);
+	const ref = useRef<HTMLDivElement>(null);
+	useDismissable(ref, isOpen, () => setIsOpen(false));
+	return (
+		<div className="relative" ref={ref}>
+			<button
+				type="button"
+				className="icon-btn"
+				aria-expanded={isOpen}
+				disabled={isBusy}
+				onClick={() => setIsOpen((open) => !open)}
+			>
+				<span className="sr-only">Actions for {account.email}</span>
+				<Icon name="dots-vertical" />
+			</button>
+			{isOpen ? (
+				<div className="menu absolute top-full right-0 z-20 mt-1">
+					{items.map((item) => (
+						<button
+							key={item.label}
+							type="button"
+							className={`menu-item whitespace-nowrap ${item.danger ? "is-danger" : ""}`}
+							onClick={() => {
+								setIsOpen(false);
+								item.onSelect();
+							}}
+						>
+							{item.label}
+						</button>
+					))}
+				</div>
+			) : null}
+			{dialogs}
+		</div>
+	);
+};
+
+export const AccountButtons = ({ account }: { account: AdminAccount }) => {
+	const { items, dialogs, isBusy } = useAccountActions(account);
+	return (
+		<div className="flex flex-wrap gap-2">
+			{items.map((item) => (
+				<button
+					key={item.label}
+					type="button"
+					className={`btn text-xs ${item.danger ? "btn-danger" : "btn-ghost"}`}
+					disabled={isBusy}
+					onClick={item.onSelect}
+				>
+					{item.label}
+				</button>
+			))}
+			{dialogs}
+		</div>
+	);
+};

@@ -11,4 +11,11 @@ crons.daily(
 	internal.maintenance.sweepOrphanedObjects,
 );
 
+// Yesterday's reader count for the admin page's chart.
+crons.daily(
+	"count daily readers",
+	{ hourUTC: 0, minuteUTC: 1 },
+	internal.adminStats.recordYesterday,
+);
+
 export default crons;

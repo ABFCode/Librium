@@ -28,7 +28,7 @@ const signUp = async (page: Page, email: string) => {
 };
 
 const account = (page: Page, email: string) =>
-	page.getByRole("region", { name: "Accounts" }).locator("li", {
+	page.getByRole("region", { name: "Accounts" }).locator("tr", {
 		hasText: email,
 	});
 
@@ -98,6 +98,16 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		}),
 	);
 	await owner.reload();
+	const tab = (name: string) =>
+		owner
+			.getByRole("navigation", { name: "Admin" })
+			.getByRole("link", { name })
+			.click();
+	await expect(owner.getByText("Needs attention")).toBeVisible();
+	await expect(
+		owner.getByRole("slider", { name: "New accounts" }),
+	).toHaveAttribute("aria-valuetext", /[1-9]\d* accounts?$/);
+	await tab("Accounts");
 	await expect(account(owner, admin)).toContainText("You");
 	await expect(account(owner, reader)).toContainText("1 book");
 	const openMenu = (email: string) =>
@@ -127,15 +137,18 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		);
 		return (await response.json()).code;
 	};
+	await tab("Settings");
 	await owner.getByRole("button", { name: "Close sign-ups" }).click();
 	await expect(owner.getByRole("status")).toHaveText("Sign-ups are closed.");
 	expect(await trySignUp()).toBe("EMAIL_PASSWORD_SIGN_UP_DISABLED");
 
 	// Inviting still works while they are closed.
+	await tab("Accounts");
+	await owner.getByRole("button", { name: "Invite someone" }).click();
 	await owner.getByLabel("Their name").fill("Sam Lee");
 	await owner.getByLabel("Their email").fill(invited);
 	await owner.getByRole("button", { name: "Invite", exact: true }).click();
-	await expect(account(owner, invited)).toContainText("Hasn't signed in yet");
+	await expect(account(owner, invited)).toContainText("Never signed in");
 	await expect(account(owner, invited)).toContainText("Sam Lee");
 	await openMenu(invited);
 	await owner.getByRole("button", { name: "Send invite again…" }).click();
@@ -201,6 +214,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		0,
 	);
 
+	await tab("Settings");
 	await owner.getByRole("button", { name: "Open sign-ups" }).click();
 	await owner
 		.getByRole("dialog")
@@ -210,6 +224,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	expect(await trySignUp()).toBe("PASSWORD_TOO_SHORT");
 
 	// Search and filters narrow the list.
+	await tab("Accounts");
 	const search = owner.getByLabel("Search accounts");
 	await search.fill("sam LEE");
 	await expect(account(owner, invited)).toBeVisible();
@@ -254,6 +269,26 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await readerPage.waitForURL("**/library");
 	await expect(readerPage.getByText("Admin Fixture").first()).toBeVisible();
 	await owner.getByRole("button", { name: "Everyone" }).click();
+
+	// One account's own page: devices, and what was done to it.
+	await account(owner, reader).getByRole("link", { name: reader }).click();
+	await expect(
+		owner.getByRole("region", { name: "Signed in on" }),
+	).toContainText(/Chrome|Chromium/);
+	await expect(
+		owner.getByRole("region", { name: "What you did" }),
+	).toContainText(`You suspended ${reader}`);
+	await owner.getByRole("button", { name: "Sign out everywhere…" }).click();
+	await owner
+		.getByRole("dialog")
+		.getByRole("button", { name: "Sign out", exact: true })
+		.click();
+	await expect(owner.getByText("Not signed in anywhere.")).toBeVisible();
+	await tab("Activity");
+	await expect(
+		owner.getByText(`You signed ${reader} out everywhere`),
+	).toBeVisible();
+	await tab("Accounts");
 
 	// Deleting takes the exact address, then the account is really gone.
 	await openMenu(reader);
