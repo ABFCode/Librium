@@ -1,14 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
 
-const email = `e2e-offline-${Date.now()}@test.local`;
 const password = "e2e-password-123";
 const title = "Offline PWA Fixture";
 
-test("production PWA cold-starts the library and reader offline", async ({
-	page,
-	context,
-}) => {
+// Signs up, imports one book and waits until the service worker is in charge.
+// Returns the book's reader link.
+const prepareInstalledApp = async (page: Page, email: string) => {
 	await page.goto("/sign-up");
 	await page.getByPlaceholder("Name").fill("Offline Reader");
 	await page.getByPlaceholder("Email").fill(email);
@@ -46,6 +44,17 @@ test("production PWA cold-starts the library and reader offline", async ({
 	});
 	await page.reload();
 	await expect(card).toBeVisible({ timeout: 15_000 });
+	return readerHref as string;
+};
+
+test("production PWA cold-starts the library and reader offline", async ({
+	page,
+	context,
+}) => {
+	const readerHref = await prepareInstalledApp(
+		page,
+		`e2e-offline-${Date.now()}@test.local`,
+	);
 
 	// Eliminate the online document and its memory cache. A fresh page must be
 	// bootstrapped entirely by the production service worker and IndexedDB.
@@ -57,7 +66,7 @@ test("production PWA cold-starts the library and reader offline", async ({
 		offlinePage.locator(".book-card", { hasText: title }),
 	).toBeVisible({ timeout: 20_000 });
 
-	await offlinePage.goto(readerHref as string);
+	await offlinePage.goto(readerHref);
 	const reader = offlinePage.locator(".reader-content .reader-scroll");
 	await expect(reader).toContainText("Chapter one, paragraph 2", {
 		timeout: 20_000,
@@ -96,3 +105,79 @@ test("production PWA cold-starts the library and reader offline", async ({
 		},
 	);
 });
+
+// Wi-Fi that is connected but goes nowhere: navigator.onLine stays true while
+// every request to the backend fails. A failed session check is not a
+// sign-out, so the library must open instead of the sign-in page.
+for (const [name, isBlocked] of [
+	["every request fails", (url: URL) => ["3210", "3211"].includes(url.port)],
+	[
+		"only the token request fails",
+		(url: URL) => url.pathname.endsWith("/convex/token"),
+	],
+] as const) {
+	test(`library and reader open while online when ${name}`, async ({
+		page,
+		context,
+	}) => {
+		const readerHref = await prepareInstalledApp(
+			page,
+			`e2e-unreachable-${Date.now()}@test.local`,
+		);
+		await page.close();
+
+		let isDown = true;
+		let blocked = 0;
+		await context.route(isBlocked, (route) => {
+			if (!isDown) {
+				return route.continue();
+			}
+			blocked += 1;
+			return route.abort("connectionrefused");
+		});
+		let syncSignedIn = false;
+		await context.routeWebSocket(
+			(url) => url.port === "3210",
+			(ws) => {
+				if (isDown && isBlocked(new URL(ws.url()))) {
+					ws.close();
+					return;
+				}
+				const server = ws.connectToServer();
+				ws.onMessage((message) => {
+					const text = String(message);
+					if (text.includes('"Authenticate"') && text.includes('"User"')) {
+						syncSignedIn = true;
+					}
+					server.send(message);
+				});
+			},
+		);
+
+		const strandedPage = await context.newPage();
+		await strandedPage.goto("/library");
+		expect(await strandedPage.evaluate(() => navigator.onLine)).toBe(true);
+		const card = strandedPage.locator(".book-card", { hasText: title });
+		await expect(card).toBeVisible({ timeout: 20_000 });
+		// Session checks retry; a later failure must not redirect either.
+		await strandedPage.waitForTimeout(5_000);
+		await expect(card).toBeVisible();
+		expect(new URL(strandedPage.url()).pathname).toBe("/library");
+		expect(blocked).toBeGreaterThan(0);
+
+		await strandedPage.goto(readerHref);
+		const reader = strandedPage.locator(".reader-content .reader-scroll");
+		await expect(reader).toContainText("Chapter one, paragraph 2", {
+			timeout: 20_000,
+		});
+		expect(syncSignedIn).toBe(false);
+
+		// The connection recovers without an `online` or focus event. Sync must
+		// sign itself back in, without rebuilding the open book.
+		await reader.evaluate((node) => node.setAttribute("data-same-node", ""));
+		isDown = false;
+		await expect.poll(() => syncSignedIn, { timeout: 30_000 }).toBe(true);
+		await strandedPage.waitForTimeout(1_000);
+		await expect(reader).toHaveAttribute("data-same-node", "");
+	});
+}

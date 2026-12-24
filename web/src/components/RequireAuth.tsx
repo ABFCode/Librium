@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useConvexAuth } from "convex/react";
 import { useEffect, useState } from "react";
+import { authClient } from "../lib/auth-client";
 
 // Remembers that this device was signed in, so local-first content can render
 // while offline (Convex cannot confirm auth without a connection). Cleared on
@@ -14,6 +15,10 @@ const WAS_AUTHENTICATED_KEY = "librium:wasAuthenticated";
 // actually looks like: the Convex websocket retrying forever.
 const AUTH_GRACE_MS = 2500;
 
+// A failed session check is otherwise only repeated on tab focus or an
+// `online` event, and bad Wi-Fi fires neither when it recovers.
+const SESSION_RETRY_MS = 10_000;
+
 type RequireAuthProps = {
 	children: React.ReactNode;
 };
@@ -21,6 +26,11 @@ type RequireAuthProps = {
 export const RequireAuth = ({ children }: RequireAuthProps) => {
 	const navigate = useNavigate();
 	const { isAuthenticated, isLoading } = useConvexAuth();
+	const {
+		data: session,
+		error: sessionError,
+		refetch: refetchSession,
+	} = authClient.useSession();
 	const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
 	const wasAuthenticated =
 		typeof window !== "undefined" &&
@@ -28,8 +38,13 @@ export const RequireAuth = ({ children }: RequireAuthProps) => {
 
 	const [authWaitExpired, setAuthWaitExpired] = useState(false);
 	useEffect(() => {
+		// Never reset: a re-check goes back to loading, and must not swap the
+		// open book for the skeleton each time.
+		if (sessionError) {
+			setAuthWaitExpired(true);
+			return;
+		}
 		if (!isLoading) {
-			setAuthWaitExpired(false);
 			return;
 		}
 		const timeout = window.setTimeout(
@@ -37,7 +52,27 @@ export const RequireAuth = ({ children }: RequireAuthProps) => {
 			AUTH_GRACE_MS,
 		);
 		return () => window.clearTimeout(timeout);
-	}, [isLoading]);
+	}, [isLoading, sessionError]);
+
+	useEffect(() => {
+		if (!sessionError) {
+			return;
+		}
+		const timeout = window.setTimeout(
+			() => void refetchSession(),
+			SESSION_RETRY_MS,
+		);
+		return () => window.clearTimeout(timeout);
+	}, [sessionError, refetchSession]);
+
+	// Only the server saying "no session" is a sign-out. On Wi-Fi without
+	// internet, navigator.onLine is true and Convex reports a plain signed-out
+	// state when the session check fails, or when the check succeeds but the
+	// token request after it fails. LocalDatabaseBoundary applies the same rule.
+	const keepLocalAccess =
+		wasAuthenticated &&
+		(isOffline ||
+			(isLoading ? authWaitExpired : Boolean(sessionError || session)));
 
 	useEffect(() => {
 		if (isAuthenticated) {
@@ -46,22 +81,18 @@ export const RequireAuth = ({ children }: RequireAuthProps) => {
 	}, [isAuthenticated]);
 
 	useEffect(() => {
-		if (!isLoading && !isAuthenticated && !isOffline) {
+		if (!isLoading && !isAuthenticated && !isOffline && !keepLocalAccess) {
 			window.localStorage.removeItem(WAS_AUTHENTICATED_KEY);
 			navigate({ to: "/sign-in" });
 		}
-	}, [isAuthenticated, isLoading, navigate, isOffline]);
+	}, [isAuthenticated, isLoading, navigate, isOffline, keepLocalAccess]);
 
 	// Offline grace: if this device was previously signed in and auth cannot be
 	// confirmed (browser says offline, or the server is unreachable and auth is
 	// stuck resolving), render — content comes from IndexedDB and every
 	// Convex-dependent feature degrades gracefully. If auth later resolves to a
 	// real signed-out state while online, the effect above redirects.
-	if (
-		!isAuthenticated &&
-		wasAuthenticated &&
-		(isOffline || (isLoading && authWaitExpired))
-	) {
+	if (!isAuthenticated && keepLocalAccess) {
 		return <>{children}</>;
 	}
 

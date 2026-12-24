@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Wi-Fi without internet no longer sends you to the sign-in page.** Opening Librium on a connection that was up but going nowhere treated the failed session check as a sign-out and hid the books already on the device. The library and reader now open as they do offline. Sync resumes by itself once the connection works, without reloading the page or losing your place in the open book.
+
 ## 0.19.0 - 2026-12-23
 - **@abfcode/spine 0.15 → 0.16: missing text is back.** A correctness release of the parser. Text that was silently lost or run together is now read properly, and exporting no longer throws on books the writer used to choke on. Chapter counts and titles are unchanged. Every book re-parses once on next open, as on any parser upgrade.
 - **Saved places may shift slightly in some books.** About 1 book in 11 (33 of 356 local books) splits into slightly different blocks under the new parser. Places and bookmarks are not converted: the chapter is always right, but in an affected book one can land a paragraph off, and further in a few heavily reflowed books.
