@@ -11,7 +11,7 @@ export const QrCode = ({ text, label }: { text: string; label: string }) => {
 	return (
 		<svg
 			viewBox={`0 0 ${size} ${size}`}
-			className="h-44 w-44 rounded-[var(--radius-sm)] bg-white"
+			className="h-48 w-48 rounded-[var(--radius-md)] bg-white p-1"
 			shapeRendering="crispEdges"
 			role="img"
 			aria-label={label}
