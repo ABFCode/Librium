@@ -137,6 +137,11 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await owner.getByRole("button", { name: "Invite", exact: true }).click();
 	await expect(account(owner, invited)).toContainText("Hasn't signed in yet");
 	await expect(account(owner, invited)).toContainText("Sam Lee");
+	await openMenu(invited);
+	await owner.getByRole("button", { name: "Send invite again…" }).click();
+	await owner.getByRole("button", { name: "Send invite", exact: true }).click();
+	// Email isn't set up on this backend, and the page says so.
+	await expect(owner.getByRole("status")).toHaveText(/nothing was sent/);
 
 	// The emailed link works once. No mail is sent here, so read its token.
 	const [, token] =
@@ -171,6 +176,11 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await invitedPage.getByPlaceholder("Password").fill(password);
 	await invitedPage.getByRole("button", { name: "Sign in" }).click();
 	await invitedPage.waitForURL("**/library");
+	await openMenu(invited);
+	await expect(
+		owner.getByRole("button", { name: "Send password link…" }),
+	).toBeVisible();
+	await owner.keyboard.press("Escape");
 
 	// Free Supporter reaches the person's own storage page.
 	await openMenu(reader);

@@ -455,7 +455,9 @@ const AccountItem = ({
 							className="menu-item"
 							onClick={() => openDialog("link")}
 						>
-							Send password link…
+							{account.isInvitePending
+								? "Send invite again…"
+								: "Send password link…"}
 						</button>
 						{account.hasFreeSupporter ? (
 							<button
@@ -518,9 +520,17 @@ const AccountItem = ({
 			</div>
 			{dialog === "link" ? (
 				<ConfirmDialog
-					title="Send a password link?"
-					message={`${account.email} will get an email with a link to choose a new password. Their current password keeps working until they do.`}
-					confirmLabel="Send link"
+					title={
+						account.isInvitePending
+							? "Send the invite again?"
+							: "Send a password link?"
+					}
+					message={
+						account.isInvitePending
+							? `${account.email} hasn't chosen a password yet. They'll get the invite email again, with a new link that works for 7 days.`
+							: `${account.email} will get an email with a link to choose a new password. Their current password keeps working until they do.`
+					}
+					confirmLabel={account.isInvitePending ? "Send invite" : "Send link"}
 					onCancel={() => setDialog(null)}
 					onConfirm={() =>
 						void run(async () => {
@@ -530,7 +540,9 @@ const AccountItem = ({
 							return emailSent
 								? {
 										kind: "ok",
-										text: `Sent a password link to ${account.email}.`,
+										text: account.isInvitePending
+											? `Sent the invite to ${account.email} again.`
+											: `Sent a password link to ${account.email}.`,
 									}
 								: {
 										kind: "error",
