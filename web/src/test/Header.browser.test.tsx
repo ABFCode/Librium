@@ -44,19 +44,23 @@ describe("Header", () => {
 	});
 
 	it("shows auth actions when signed out", async () => {
+		signupEnabled = true;
 		const screen = await render(<Header />);
 
 		await expect.element(screen.getByText("Sign in")).toBeVisible();
 		await expect.element(screen.getByText("Sign up")).toBeVisible();
 	});
 
-	it("hides sign up when registration is closed", async () => {
-		signupEnabled = false;
-		const screen = await render(<Header />);
+	it.each([false, undefined])(
+		"hides sign up when registration is %s",
+		async (state) => {
+			signupEnabled = state;
+			const screen = await render(<Header />);
 
-		await expect.element(screen.getByText("Sign in")).toBeVisible();
-		expect(screen.container.textContent).not.toContain("Sign up");
-	});
+			await expect.element(screen.getByText("Sign in")).toBeVisible();
+			expect(screen.container.textContent).not.toContain("Sign up");
+		},
+	);
 
 	it("shows navigation and ensures viewer when signed in", async () => {
 		authState = { isAuthenticated: true };

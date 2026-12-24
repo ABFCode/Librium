@@ -192,7 +192,7 @@ function AddBooks() {
 						{isBusy
 							? "Open any that are ready. The rest keep coming while Librium stays open."
 							: lost === 0
-								? "They're in your library."
+								? `${added === 1 ? "It's" : "They're"} in your library.`
 								: `${plural(lost)} couldn't be added. The reason is under ${lost === 1 ? "it" : "each one"}.`}
 					</p>
 					<div className="scene-actions">

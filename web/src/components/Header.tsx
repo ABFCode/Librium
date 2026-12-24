@@ -16,7 +16,7 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 	const user = session?.user;
 	const { isAuthenticated } = useConvexAuth();
 	const ensureViewer = useMutation(api.users.ensureViewer);
-	// Hide the sign-up link when registration is closed on this instance.
+	// No sign-up link unless it is known to be open.
 	const signupEnabled = useQuery(api.config.signupEnabled);
 	const adminAccess = useQuery(
 		api.adminPanel.access,
@@ -78,7 +78,7 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 							>
 								Sign in
 							</Link>
-							{signupEnabled === false ? null : (
+							{signupEnabled ? (
 								<Link
 									className="seal is-small ml-2"
 									to="/sign-up"
@@ -86,7 +86,7 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 								>
 									Sign up
 								</Link>
-							)}
+							) : null}
 						</>
 					)}
 				</div>
