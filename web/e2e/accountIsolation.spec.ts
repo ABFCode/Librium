@@ -31,10 +31,13 @@ test("account switches isolate and preserve local libraries", async ({
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub(titleA)),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText(/Ready|Failed/, {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{
+			timeout: 30_000,
+		},
+	);
 	await page.goto("/library");
 	const cardA = page.locator(".book-card", { hasText: titleA });
 	await expect(cardA).toBeVisible({ timeout: 15_000 });
@@ -87,9 +90,7 @@ test("account switches isolate and preserve local libraries", async ({
 
 	await page.getByRole("button", { name: "Your account" }).click();
 	await page.getByRole("button", { name: "Sign out" }).click();
-	await page
-		.getByRole("link", { name: "Sign in" })
-		.waitFor({ timeout: 20_000 });
+	await page.waitForURL("**/sign-in", { timeout: 20_000 });
 	await page.goto("/sign-in");
 	await page.getByPlaceholder("Email").fill(emailA);
 	await page.getByPlaceholder("Password").fill(password);

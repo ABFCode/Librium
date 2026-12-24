@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { formatStorage } from "../../lib/quotaErrors";
 import { Icon } from "../Icon";
+import { Waiting } from "../Waiting";
 import { BarList, ColumnChart } from "./charts";
 import { overdueJobs } from "./Health";
 import { makeColumns, RANGES, type RangeKey, utcDate } from "./periods";
@@ -229,7 +230,7 @@ export const Overview = ({
 					}
 				>
 					{!actions ? (
-						<Quiet>Loading…</Quiet>
+						<Waiting label="Loading" />
 					) : actions.page.length === 0 ? (
 						<Quiet>Nothing yet.</Quiet>
 					) : (
@@ -359,7 +360,7 @@ const Attention = ({
 	return (
 		<Card title="Needs attention">
 			{!status || !isLoaded ? (
-				<Quiet>Checking…</Quiet>
+				<Waiting label="Loading" />
 			) : (
 				<div className="-mt-2 -mb-3 overflow-hidden">
 					<ul className="-mt-px grid text-sm md:grid-cols-2 md:gap-x-10">

@@ -29,10 +29,13 @@ test("opening Edit details moves focus into the dialog, not onto the hidden file
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub(title)),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText(/Ready|Failed/, {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{
+			timeout: 30_000,
+		},
+	);
 	await page.goto("/library");
 	const card = page.locator(".book-card", { hasText: title });
 	await expect(card).toBeVisible({ timeout: 15_000 });

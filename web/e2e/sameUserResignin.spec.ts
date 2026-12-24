@@ -35,19 +35,21 @@ test("same-account sign-out then sign-in (no reload) re-opens the library", asyn
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub(title)),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText(/Ready|Failed/, {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{
+			timeout: 30_000,
+		},
+	);
 	await page.goto("/library");
 	const card = page.locator(".book-card", { hasText: title });
 	await expect(card).toBeVisible({ timeout: 15_000 });
 
-	// Sign out, then reach the sign-in form via the header LINK (client-side
-	// navigation) — no page.goto, so the SPA is never reloaded.
+	// Signing out leads to the form by itself. No page.goto, so the page is
+	// never reloaded.
 	await page.getByRole("button", { name: "Your account" }).click();
 	await page.getByRole("button", { name: "Sign out" }).click();
-	await page.getByRole("link", { name: "Sign in" }).click();
 	await page.getByPlaceholder("Email").fill(email);
 	await page.getByPlaceholder("Password").fill(password);
 	await page.getByRole("button", { name: "Sign in" }).click();

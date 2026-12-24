@@ -9,6 +9,7 @@ import {
 	syncDeviceLabel,
 } from "../lib/syncDevice";
 import { Modal } from "./Modal";
+import { Waiting } from "./Waiting";
 
 type ReadingHistoryDialogProps = {
 	bookId: string;
@@ -205,12 +206,7 @@ export function ReadingHistoryDialog({
 						Sign in to view synchronized reading history.
 					</p>
 				) : recovery === undefined ? (
-					<div
-						role="status"
-						className="py-8 text-center text-sm text-[var(--muted)]"
-					>
-						Loading reading history…
-					</div>
+					<Waiting label="Loading reading history" className="py-4" />
 				) : !recovery.current ? (
 					<div className="surface-soft px-4 py-5 text-sm text-[var(--muted)]">
 						No synchronized reading position exists yet. History begins as you

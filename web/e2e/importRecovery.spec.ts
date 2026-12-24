@@ -39,10 +39,13 @@ test("failed cloud backup survives reload, retries, and deduplicates", async ({
 	await page
 		.locator('input[type="file"][accept*="epub"]')
 		.setInputFiles(fixtureFile());
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText("Failed", {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"failed",
+		{
+			timeout: 30_000,
+		},
+	);
 
 	await page.goto("/library");
 	await expect(page.locator(".book-card", { hasText: title })).toBeVisible({
@@ -77,10 +80,13 @@ test("failed cloud backup survives reload, retries, and deduplicates", async ({
 	await page
 		.locator('input[type="file"][accept*="epub"]')
 		.setInputFiles(fixtureFile());
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText("Ready", {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"done",
+		{
+			timeout: 30_000,
+		},
+	);
 	await page.goto("/library");
 	await expect(page.locator(".book-card", { hasText: title })).toHaveCount(1, {
 		timeout: 15_000,

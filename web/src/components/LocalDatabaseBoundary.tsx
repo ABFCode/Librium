@@ -77,11 +77,7 @@ export function LocalDatabaseBoundary({
 	// live Dexie binding. The effect switches synchronously, then this keyed
 	// subtree remounts every liveQuery on the correct database.
 	if (userId && mountedUserId !== userId) {
-		return (
-			<div className="min-h-screen px-6 py-10 text-sm text-[var(--muted)]">
-				Opening your local library…
-			</div>
-		);
+		return <div className="min-h-screen" aria-busy="true" />;
 	}
 
 	return <div key={mountedUserId ?? "signed-out"}>{children}</div>;

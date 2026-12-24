@@ -130,10 +130,13 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub(title)),
 	});
-	await deviceA.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(deviceA.locator(".queue-status")).toHaveText("Ready", {
-		timeout: 30_000,
-	});
+	await expect(deviceA.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"done",
+		{
+			timeout: 30_000,
+		},
+	);
 
 	const contextB = await browser.newContext();
 	const deviceB = await signInSecondDevice(contextB);

@@ -28,10 +28,13 @@ test("mobile reader has deterministic chrome and true chapter starts", async ({
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub()),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText(/Ready|Failed/, {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{
+			timeout: 30_000,
+		},
+	);
 
 	await page.goto("/library");
 	const card = page.locator(".book-card", { hasText: "E2E Fixture" });

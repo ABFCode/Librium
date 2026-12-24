@@ -4,6 +4,7 @@ import { api } from "../../../convex/_generated/api";
 import type { AdminAccount } from "../../../convex/adminPanel";
 import { formatStorage } from "../../lib/quotaErrors";
 import { Icon } from "../Icon";
+import { Waiting } from "../Waiting";
 import { AccountButtons, ChangeLimit } from "./accountActions";
 import { Notes } from "./Notes";
 import {
@@ -52,9 +53,11 @@ export const AccountDetail = ({
 				<Detail account={detail.account} detail={detail} limitsOn={limitsOn} />
 			) : (
 				<div className="surface mt-4 p-5">
-					<Quiet>
-						{detail ? "This account no longer exists." : "Loading…"}
-					</Quiet>
+					{detail ? (
+						<Quiet>This account no longer exists.</Quiet>
+					) : (
+						<Waiting label="Loading" />
+					)}
 				</div>
 			)}
 		</div>

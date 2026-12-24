@@ -6,6 +6,7 @@ import type { AdminAccount } from "../../../convex/adminPanel";
 import { formatStorage } from "../../lib/quotaErrors";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
+import { Waiting } from "../Waiting";
 import { ChangeLimit } from "./accountActions";
 import { utcDate } from "./periods";
 import { inUnit, type Size, SizeField, sizeInMb } from "./SizeField";
@@ -43,7 +44,7 @@ export const Storage = ({
 	if (!health || !status || !accounts.isLoaded) {
 		return (
 			<Card title="Storage">
-				<Quiet>Loading…</Quiet>
+				<Waiting label="Loading" />
 			</Card>
 		);
 	}

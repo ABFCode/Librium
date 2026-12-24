@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
+import { Waiting } from "../Waiting";
 import {
 	Card,
 	formatAgo,
-	Quiet,
 	type ServiceHealth,
 	type SiteStatus,
 	State,
@@ -45,7 +45,7 @@ export const Health = ({
 	if (!health) {
 		return (
 			<Card title="Is everything working?">
-				<Quiet>Checking…</Quiet>
+				<Waiting label="Loading" />
 			</Card>
 		);
 	}

@@ -63,6 +63,11 @@ export const PALETTES: Record<Sky, Palette> = {
 	},
 };
 
+// library: a walk, with books standing in front. adding: a lower walk under a
+// title. welcome: no walk, words in the middle. gate: words on the left and a
+// card on the right.
+export type View = "library" | "adding" | "welcome" | "gate";
+
 /** Below this width the page has its phone layout, as in mountains.css. */
 export const PHONE_WIDTH = 820;
 const PAGE_WIDTH = 1320;
@@ -162,15 +167,32 @@ export type Landscape = {
 	} | null;
 	temple: { x: number; y: number; scale: number };
 	walkerScale: number;
+	// Only where they have a piece of sky to themselves.
+	hasBirds: boolean;
+};
+
+// Wide page, phone. Placed where the words are not.
+const SUN_X: Record<View, [number, number]> = {
+	library: [0.68, 0.8],
+	adding: [0.68, 0.79],
+	welcome: [0.9, 0.8],
+	gate: [0.6, 0.8],
+};
+const SUN_Y: Record<View, [number | null, number]> = {
+	library: [null, 0.36],
+	adding: [0.42, 0.54],
+	welcome: [null, 0.61],
+	gate: [0.24, 0.61],
 };
 
 export const drawLandscape = (
 	width: number,
 	height: number,
 	palette: Palette,
-	hasTrail: boolean,
+	view: View,
 ): Landscape => {
 	const isPhone = width < PHONE_WIDTH;
+	const hasTrail = view === "library" || view === "adding";
 	const scale = Math.min(1, height / 600);
 	const curves = [
 		ridge(7, width, height * 0.8, 235 * scale, 1.3),
@@ -178,8 +200,8 @@ export const drawLandscape = (
 		ridge(
 			61,
 			width,
-			hasTrail ? height - (isPhone ? 192 : 196) : height * 0.8,
-			(isPhone ? 40 : 66) * scale,
+			view === "library" ? height - (isPhone ? 192 : 196) : height * 0.8,
+			view === "adding" ? 34 : (isPhone ? 40 : 66) * scale,
 			1.1,
 		),
 		ridge(101, width, height * 0.89, 34 * scale, 1),
@@ -207,7 +229,7 @@ export const drawLandscape = (
 		const size = next();
 		const isClear = hasTrail
 			? x > 0.47 && y > (isPhone ? height * 0.29 : 64)
-			: y < height * 0.2;
+			: y > 70 && y < height * 0.2;
 		if (isClear) {
 			stars.push({
 				x: x * width,
@@ -220,7 +242,7 @@ export const drawLandscape = (
 
 	const margin = isPhone ? 24 : Math.max(28, (width - PAGE_WIDTH) / 2) + 6;
 	// On a wide page the walk starts beside the button, not behind it.
-	const trailStart = isPhone ? margin : margin + 210;
+	const trailStart = isPhone || view === "adding" ? margin : margin + 210;
 	const trailCurve: Curve = (x) => curves[2](x) - 1;
 	const templeX = width - margin - (isPhone ? 8 : 20);
 	const trailEnd = width - margin - (isPhone ? 34 : 58);
@@ -237,8 +259,8 @@ export const drawLandscape = (
 
 	return {
 		sun: {
-			x: width * (isPhone ? 0.8 : hasTrail ? 0.68 : 0.9),
-			y: height * (isPhone ? (hasTrail ? 0.36 : 0.61) : palette.sunHeight),
+			x: width * SUN_X[view][isPhone ? 1 : 0],
+			y: height * (SUN_Y[view][isPhone ? 1 : 0] ?? palette.sunHeight),
 			radius: isPhone ? 46 : 74,
 		},
 		hills,
@@ -264,5 +286,6 @@ export const drawLandscape = (
 					scale: isPhone ? 0.8 : 1.25,
 				},
 		walkerScale: isPhone ? 1.1 : 1.35,
+		hasBirds: !isPhone && view !== "gate",
 	};
 };

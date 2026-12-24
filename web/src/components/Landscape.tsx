@@ -4,6 +4,7 @@ import {
 	drawLandscape,
 	PALETTES,
 	type Palette,
+	type View as SceneView,
 } from "../lib/landscape";
 import { useSky } from "../lib/sky";
 
@@ -27,16 +28,16 @@ const ANCHOR = {
 } as const;
 
 type LandscapeProps = {
-	// How far along the walk is, from 0 to 1. null: no walk, just the view.
-	progress: number | null;
+	// How far along the walk is, from 0 to 1, in a view that has one.
+	progress?: number;
+	view: SceneView;
 };
 
 /** Fills its parent with the mountains, and shows progress as a walk. */
-export const Landscape = ({ progress }: LandscapeProps) => {
+export const Landscape = ({ progress = 0, view }: LandscapeProps) => {
 	const ref = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ width: 0, height: 0 });
 	const palette = PALETTES[useSky()];
-	const hasTrail = progress !== null;
 
 	useLayoutEffect(() => {
 		const node = ref.current;
@@ -54,9 +55,9 @@ export const Landscape = ({ progress }: LandscapeProps) => {
 	const drawing = useMemo(
 		() =>
 			size.width > 0
-				? drawLandscape(size.width, size.height, palette, hasTrail)
+				? drawLandscape(size.width, size.height, palette, view)
 				: null,
-		[size, palette, hasTrail],
+		[size, palette, view],
 	);
 
 	return (
@@ -64,7 +65,7 @@ export const Landscape = ({ progress }: LandscapeProps) => {
 			{drawing ? (
 				<>
 					<View drawing={drawing} palette={palette} {...size} />
-					{progress !== null && drawing.trail ? (
+					{drawing.trail ? (
 						<Walk
 							drawing={drawing}
 							trail={drawing.trail}
@@ -163,7 +164,7 @@ const View = memo((props: ViewProps) => {
 				))}
 				<circle cx={sun.x} cy={sun.y} r={sun.radius * 4} fill="url(#glow)" />
 				<circle cx={sun.x} cy={sun.y} r={sun.radius} fill={palette.sun} />
-				{palette.isDark || sun.radius < 60 ? null : (
+				{palette.isDark || !drawing.hasBirds ? null : (
 					<g
 						fill="none"
 						stroke={palette.hills[2]}

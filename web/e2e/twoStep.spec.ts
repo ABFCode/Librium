@@ -53,10 +53,13 @@ test("two-step sign-in, from turning it on to losing the phone", async ({
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub("Two Step Fixture")),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText("Ready", {
-		timeout: 20_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"done",
+		{
+			timeout: 20_000,
+		},
+	);
 
 	const passwordStep = async () => {
 		await page.getByRole("button", { name: "Your account" }).click();

@@ -644,4 +644,32 @@
 	body[data-theme="paper"] .reader-pre {
 		background: color-mix(in srgb, var(--surface-2) 90%, white);
 	}
+
+	/* A chapter that takes a moment: a thin line on top, no words. */
+	.reader-busy {
+		position: absolute;
+		inset: 0 0 auto;
+		z-index: 10;
+		height: 2px;
+		overflow: hidden;
+		pointer-events: none;
+	}
+
+	.reader-busy::after {
+		content: "";
+		display: block;
+		width: 40%;
+		height: 100%;
+		background: var(--accent);
+		animation: reader-busy 1.1s ease-in-out infinite;
+	}
+}
+
+@keyframes reader-busy {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(250%);
+	}
 }

@@ -71,11 +71,16 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub("Admin Fixture")),
 	});
-	await readerPage.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(readerPage.locator(".queue-status")).toHaveText("Ready", {
-		timeout: 30_000,
-	});
-	await expect(readerPage.getByRole("link", { name: "Admin" })).toHaveCount(0);
+	await expect(readerPage.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"done",
+		{
+			timeout: 30_000,
+		},
+	);
+	await expect(
+		readerPage.getByRole("link", { name: "Admin", exact: true }),
+	).toHaveCount(0);
 	await readerPage.goto("/admin");
 	await expect(
 		readerPage.getByText("This page is only for the site owner."),
@@ -401,7 +406,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		owner.getByRole("columnheader", { name: "Last read" }),
 	).toHaveAttribute("aria-sort", "descending");
 	await expect(account(owner, invited)).toHaveCount(0);
-	await search.fill("");
+	await search.fill(reader);
 
 	// Deleting takes the exact address, then the account is really gone.
 	await openMenu(reader);
@@ -413,6 +418,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await dialog.getByRole("textbox").fill(reader);
 	await confirm.click();
 	await expect(owner.getByRole("status")).toHaveText(/^Deleted /);
+	await search.fill("");
 	await expectEveryoneOnce(everyone);
 	await expect(account(owner, reader)).toHaveCount(0);
 	await readerPage.context().clearCookies();

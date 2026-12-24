@@ -35,10 +35,13 @@ test("edge chapter-nav zones keep a dead gutter beside the text column", async (
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub(title)),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
-	await expect(page.locator(".queue-status")).toHaveText("Ready", {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		"done",
+		{
+			timeout: 30_000,
+		},
+	);
 	await page.goto("/library");
 	await page
 		.locator(".book-card", { hasText: title })

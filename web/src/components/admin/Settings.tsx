@@ -3,16 +3,17 @@ import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
+import { Waiting } from "../Waiting";
 import { Health } from "./Health";
 import { Switch } from "./Switch";
-import { Card, Quiet, type SiteStatus, State, useRun } from "./shared";
+import { Card, type SiteStatus, State, useRun } from "./shared";
 
 export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 	const health = useQuery(api.adminPanel.serviceHealth);
 	if (!status) {
 		return (
 			<Card title="Settings">
-				<Quiet>Loading…</Quiet>
+				<Waiting label="Loading" />
 			</Card>
 		);
 	}
@@ -98,7 +99,7 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 		{
 			name: "Two-step sign-in for you",
 			isDone: status.ownerHasTwoStep,
-			todo: "Your account can suspend and delete everyone, and only a password protects it. Turn it on in your library, under Account & storage.",
+			todo: "Your account can suspend and delete everyone, and only a password protects it. Turn it on under Account & storage, behind your initial.",
 		},
 		{
 			name: "Email",

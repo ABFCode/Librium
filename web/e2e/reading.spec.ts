@@ -42,12 +42,15 @@ test("sign up, import, read, restore, search", async ({ page }) => {
 		mimeType: "application/epub+zip",
 		buffer: Buffer.from(buildFixtureEpub()),
 	});
-	await page.getByRole("button", { name: /Import 1 book/ }).click();
 	// Local-first: "Failed" here means only the R2 backup failed (no
 	// credentials in this environment) — the book is still fully readable.
-	await expect(page.locator(".queue-status")).toHaveText(/Ready|Failed/, {
-		timeout: 30_000,
-	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{
+			timeout: 30_000,
+		},
+	);
 	expect(workerFallbacks).toEqual([]);
 
 	// ── Open and read ──────────────────────────────────────────────────────

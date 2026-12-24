@@ -83,30 +83,6 @@
 		white-space: nowrap;
 	}
 
-	.scene.is-empty {
-		min-height: 100vh;
-	}
-
-	.scene-welcome {
-		display: grid;
-		flex: 1;
-		align-content: center;
-		justify-items: center;
-		padding: 0 20px 26vh;
-		text-align: center;
-	}
-
-	.scene-welcome h1 {
-		font-size: clamp(38px, 5.6vw, 74px);
-		line-height: 1.04;
-	}
-
-	.scene-welcome p {
-		margin: 14px 0 28px;
-		font-size: 17.5px;
-		font-weight: 500;
-	}
-
 	.library-body {
 		display: grid;
 		grid-template-columns: 208px minmax(0, 1fr);
