@@ -60,7 +60,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	page: owner,
 	browser,
 }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(120_000);
 	const readerPage = await (await browser.newContext()).newPage();
 	readerPage.setDefaultTimeout(15_000);
 	await signUp(readerPage, reader);
@@ -209,6 +209,52 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(owner.getByRole("status")).toHaveText("Sign-ups are open.");
 	expect(await trySignUp()).toBe("PASSWORD_TOO_SHORT");
 
+	// Search and filters narrow the list.
+	const search = owner.getByLabel("Search accounts");
+	await search.fill("sam LEE");
+	await expect(account(owner, invited)).toBeVisible();
+	await expect(account(owner, reader)).toHaveCount(0);
+	await search.fill(reader.toUpperCase());
+	await expect(account(owner, reader)).toBeVisible();
+	const showSuspended = owner.getByRole("button", {
+		name: "Suspended",
+		exact: true,
+	});
+	await showSuspended.click();
+	await expect(owner.getByText("No accounts match.")).toBeVisible();
+	await owner.getByRole("button", { name: "Everyone" }).click();
+
+	// Suspending locks them out and keeps their books.
+	const signInAsReader = async () => {
+		await readerPage.getByPlaceholder("Email").fill(reader);
+		await readerPage.getByPlaceholder("Password").fill(password);
+		await readerPage.getByRole("button", { name: "Sign in" }).click();
+	};
+	await openMenu(reader);
+	await owner.getByRole("button", { name: "Suspend account…" }).click();
+	await owner
+		.getByRole("dialog")
+		.getByRole("button", { name: "Suspend", exact: true })
+		.click();
+	await expect(owner.getByRole("status")).toHaveText(`Suspended ${reader}.`);
+	await showSuspended.click();
+	await expect(account(owner, reader)).toBeVisible();
+	await readerPage.reload();
+	await readerPage.waitForURL("**/sign-in");
+	await signInAsReader();
+	await expect(
+		readerPage.getByText("This account is suspended."),
+	).toBeVisible();
+	await openMenu(reader);
+	await owner.getByRole("button", { name: "Lift suspension" }).click();
+	await expect(owner.getByRole("status")).toHaveText(
+		`${reader} can sign in again.`,
+	);
+	await signInAsReader();
+	await readerPage.waitForURL("**/library");
+	await expect(readerPage.getByText("Admin Fixture").first()).toBeVisible();
+	await owner.getByRole("button", { name: "Everyone" }).click();
+
 	// Deleting takes the exact address, then the account is really gone.
 	await openMenu(reader);
 	await owner.getByRole("button", { name: "Delete account…" }).click();
@@ -223,8 +269,6 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await readerPage.context().clearCookies();
 	await readerPage.evaluate(() => localStorage.clear());
 	await readerPage.goto("/sign-in");
-	await readerPage.getByPlaceholder("Email").fill(reader);
-	await readerPage.getByPlaceholder("Password").fill(password);
-	await readerPage.getByRole("button", { name: "Sign in" }).click();
+	await signInAsReader();
 	await expect(readerPage.getByText(/Invalid email or password/)).toBeVisible();
 });

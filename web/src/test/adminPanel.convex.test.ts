@@ -1,8 +1,10 @@
+import { createHmac } from "node:crypto";
 import betterAuthTest from "@convex-dev/better-auth/test";
+import resendTest from "@convex-dev/resend/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "../../convex/_generated/api";
-import { sendAuthEmail } from "../../convex/email";
+import { resend, sendAuthEmail } from "../../convex/email";
 import schema from "../../convex/schema";
 
 vi.mock("../../convex/email", async (original) => ({
@@ -20,6 +22,7 @@ const ADMIN = "owner@test.local";
 const setup = () => {
 	const t = convexTest(schema, modules);
 	betterAuthTest.register(t);
+	resendTest.register(t);
 	return t;
 };
 type T = ReturnType<typeof setup>;
@@ -64,6 +67,11 @@ const calls: Record<
 		who.mutation(api.adminPanel.setFreeSupporter, {
 			email: "bob@test.local",
 			free: true,
+		}),
+	setSuspended: (who) =>
+		who.mutation(api.adminPanel.setSuspended, {
+			email: "bob@test.local",
+			suspended: true,
 		}),
 	sendPasswordLink: (who) =>
 		who.action(api.adminPanel.sendPasswordLink, { email: "bob@test.local" }),
@@ -111,6 +119,9 @@ describe("who gets in", () => {
 		expect(
 			await t.run((ctx) => ctx.db.query("supporterGrants").collect()),
 		).toEqual([]);
+		expect(await t.run((ctx) => ctx.db.query("suspensions").collect())).toEqual(
+			[],
+		);
 	});
 
 	test("access tells the owner, an unconfirmed owner and strangers apart", async () => {
@@ -206,6 +217,227 @@ describe("accounts", () => {
 			as(t, ADMIN).action(api.adminPanel.inviteAccount, { email, name: "" });
 		await expect(invite("Bob@test.local")).rejects.toThrow(/already has/);
 		await expect(invite("not-an-email")).rejects.toThrow(/look like/);
+	});
+});
+
+describe("suspending", () => {
+	const email = "bob@test.local";
+	const suspend = (t: T, suspended: boolean, who = email) =>
+		as(t, ADMIN).mutation(api.adminPanel.setSuspended, {
+			email: who,
+			suspended,
+		});
+	const post = async (t: T, path: string, body: object, token?: string) =>
+		await t.fetch(`/api/auth${path}`, {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				origin: "http://localhost:3000",
+				...(token ? { authorization: `Bearer ${token}` } : {}),
+			},
+			body: JSON.stringify(body),
+		});
+	const sessions = async (t: T) =>
+		await t.run(async (ctx) => {
+			const { page: rows } = await ctx.runQuery(
+				components.betterAuth.adapter.findMany,
+				{ model: "session", paginationOpts: { numItems: 500, cursor: null } },
+			);
+			return rows as { userId: string }[];
+		});
+
+	test("ends every session, refuses new ones and writes, and lifting it undoes all of that", async () => {
+		vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
+		const t = setup();
+		await as(t, ADMIN).mutation(api.adminPanel.setSignupsOpen, { open: true });
+		const signUp = async (address: string) => {
+			const response = await post(t, "/sign-up/email", {
+				name: "x",
+				email: address,
+				password: "a-password",
+			});
+			return (await response.json()).user.id as string;
+		};
+		const signIn = async () => {
+			const response = await post(t, "/sign-in/email", {
+				email,
+				password: "a-password",
+			});
+			return { status: response.status, body: await response.json() };
+		};
+		const bobId = await signUp(email);
+		const eveId = await signUp("eve@test.local");
+		// More than one batch of sessions.
+		await t.run(async (ctx) => {
+			for (let i = 0; i < 230; i++) {
+				await ctx.runMutation(components.betterAuth.adapter.create, {
+					input: {
+						model: "session",
+						data: {
+							userId: bobId,
+							token: `t${i}`,
+							expiresAt: Date.now() + 1e9,
+							createdAt: 1,
+							updatedAt: 1,
+						},
+					},
+				});
+			}
+		});
+		const save = (subject: string) =>
+			t.withIdentity({ subject }).mutation(api.collections.createCollection, {
+				name: "Shelf",
+				clientKey: crypto.randomUUID(),
+			});
+		await save(bobId);
+
+		await suspend(t, true);
+		await suspend(t, true); // twice is harmless
+		expect((await sessions(t)).map((s) => s.userId)).toEqual([eveId]);
+		expect(await signIn()).toMatchObject({
+			status: 403,
+			body: { message: "This account is suspended." },
+		});
+		// A token from before the suspension: no writes, but the library must
+		// not look empty, or the device could take that for the truth.
+		await expect(save(bobId)).rejects.toThrow(/suspended/);
+		const bob = t.withIdentity({ subject: bobId });
+		expect(await bob.query(api.collections.listByUser)).toHaveLength(1);
+		await save(eveId);
+
+		await suspend(t, false);
+		expect((await signIn()).status).toBe(200);
+		await save(bobId);
+	});
+
+	test("a wrong password never reveals the suspension", async () => {
+		vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
+		const t = setup();
+		await as(t, ADMIN).mutation(api.adminPanel.setSignupsOpen, { open: true });
+		await post(t, "/sign-up/email", {
+			name: "x",
+			email,
+			password: "a-password",
+		});
+		await suspend(t, true);
+		const response = await post(t, "/sign-in/email", {
+			email,
+			password: "wrong-password",
+		});
+		expect(await response.text()).not.toMatch(/suspended/i);
+	});
+
+	test("never applies to the admin, and goes with the account", async () => {
+		const t = setup();
+		await addAuthUser(t, ADMIN);
+		await addAuthUser(t, email);
+		await expect(suspend(t, true, " Owner@test.local ")).rejects.toThrow(
+			/can't be suspended/,
+		);
+		await suspend(t, true);
+		await as(t, ADMIN).action(api.adminPanel.deleteAccount, { email });
+		expect(await t.run((ctx) => ctx.db.query("suspensions").collect())).toEqual(
+			[],
+		);
+	});
+});
+
+describe("what became of the last email", () => {
+	test("a bounce Resend reports shows on the account, until a newer email", async () => {
+		const t = setup();
+		const externalId = await addAuthUser(t, "typo@test.local");
+		const send = async (resendId: string) => {
+			const emailId = await t.run(async (ctx) => {
+				const id = await ctx.runMutation(
+					components.resend.lib.createManualEmail,
+					{ from: "a@test.local", to: "typo@test.local", subject: "x" },
+				);
+				await ctx.runMutation(components.resend.lib.updateManualEmail, {
+					emailId: id,
+					status: "sent",
+					resendId,
+				});
+				return id;
+			});
+			await t.mutation(internal.email.recordEmailInternal, {
+				externalId,
+				kind: "invite",
+				emailId,
+			});
+		};
+		const report = (type: string, resendId: string, extra: object = {}) =>
+			t.run((ctx) =>
+				ctx.runMutation(components.resend.lib.handleEmailEvent, {
+					event: {
+						type,
+						created_at: "2026-01-01T00:00:00Z",
+						data: {
+							email_id: resendId,
+							created_at: "2026-01-01T00:00:00Z",
+							from: "a@test.local",
+							to: ["typo@test.local"],
+							subject: "x",
+							...extra,
+						},
+					},
+				}),
+			);
+		const lastEmail = async () =>
+			(await as(t, ADMIN).query(api.adminPanel.listAccounts, page)).page[0]
+				.lastEmail;
+
+		expect(await lastEmail()).toBeNull();
+		await send("one");
+		expect(await lastEmail()).toMatchObject({
+			kind: "invite",
+			isDelivered: false,
+			problem: null,
+		});
+		await report("email.bounced", "one", {
+			bounce: {
+				message: "No such mailbox",
+				subType: "General",
+				type: "Permanent",
+			},
+		});
+		expect(await lastEmail()).toMatchObject({ problem: "bounced" });
+		await send("two");
+		await report("email.delivered", "two");
+		expect(await lastEmail()).toMatchObject({
+			isDelivered: true,
+			problem: null,
+		});
+		await report("email.complained", "two");
+		expect(await lastEmail()).toMatchObject({ problem: "spam" });
+	});
+
+	test("the report address is closed without a secret and refuses forged reports", async () => {
+		const t = setup();
+		const secret = "c2VjcmV0LXNlY3JldC1zZWNyZXQ=";
+		const report = async (key: string) => {
+			const body = "{}";
+			const timestamp = Math.floor(Date.now() / 1000).toString();
+			const signature = createHmac("sha256", Buffer.from(key, "base64"))
+				.update(`msg.${timestamp}.${body}`)
+				.digest("base64");
+			const response = await t.fetch("/resend-webhook", {
+				method: "POST",
+				headers: {
+					"svix-id": "msg",
+					"svix-timestamp": timestamp,
+					"svix-signature": `v1,${signature}`,
+				},
+				body,
+			});
+			return response.status;
+		};
+		vi.stubEnv("RESEND_WEBHOOK_SECRET", "");
+		expect(await report(secret)).toBe(404);
+		vi.stubEnv("RESEND_WEBHOOK_SECRET", `whsec_${secret}`);
+		// Read once when the backend starts, so set it by hand here.
+		resend.config.webhookSecret = `whsec_${secret}`;
+		expect(await report("Zm9yZ2VkLWZvcmdlZC1mb3JnZWQ=")).toBe(400);
+		expect(await report(secret)).toBe(201);
 	});
 });
 

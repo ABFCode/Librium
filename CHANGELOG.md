@@ -2,7 +2,10 @@
 
 ## Unreleased
 - **Send an invite again.** On the admin page, someone who was invited and hasn't chosen a password yet can get the invite email again with a new 7-day link, instead of a password reset email that lasts an hour.
-- **Deploy note:** Convex deploys **before** the web client.
+- **Find accounts on the admin page.** Search by email or name, show only invited, Supporter, suspended or email-problem accounts, and sort by newest, last read, most stored or email. The totals now cover every account without pressing "Show more".
+- **Suspend an account.** It signs the person out, and they can't sign in, add books or sync until you lift it. Nothing is deleted.
+- **See when an email didn't arrive.** An account shows if its last invite, password or confirmation email bounced, couldn't be sent or was marked as spam. Bounces and spam reports need a webhook set up in Resend (`web/docs/email-setup.md`).
+- **Deploy note:** Convex deploys **before** the web client. Two new tables, no changes to existing ones.
 
 ## 0.20.0 - 2026-12-24
 - **A deploy no longer leaves the site blank.** Just after a deploy, Cloudflare could answer a request for a new script with the app's HTML page, and our own cache rule kept that wrong answer for a year. That rule is gone, the built files moved to a new folder, and a missing file now answers "not found", which browsers and the installed app never mistake for a script. Unknown addresses show a proper 404 page.

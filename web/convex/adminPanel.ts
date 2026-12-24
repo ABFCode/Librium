@@ -14,6 +14,7 @@ import {
 	query,
 } from "./_generated/server";
 import { createAuth, siteUrl } from "./auth";
+import { findSuspension } from "./authHelpers";
 import { readSignupsOpen } from "./authPolicy";
 import {
 	findSupporterGrant,
@@ -21,7 +22,7 @@ import {
 	isBillingConfigured,
 	type Plan,
 } from "./billing";
-import { isEmailConfigured } from "./email";
+import { hasBounceReports, isEmailConfigured, lastEmailOf } from "./email";
 import { limitBytesForPlan, quotaEnforced } from "./quota";
 
 // Backend of the /admin page. These functions are PUBLIC endpoints that read
@@ -74,6 +75,7 @@ export const siteStatus = query({
 			emailConfirmationRequired:
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
 			emailConfigured: isEmailConfigured(),
+			bounceReportsOn: hasBounceReports(),
 		};
 	},
 });
@@ -137,6 +139,8 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		emailConfirmed: authUser.emailVerified,
 		createdAt: authUser.createdAt,
 		isAdmin: authUser.email.toLowerCase() === adminEmail(),
+		isSuspended: (await findSuspension(ctx, authUser._id)) !== null,
+		lastEmail: await lastEmailOf(ctx, authUser._id),
 	};
 	const user = await ctx.db
 		.query("users")
@@ -296,6 +300,53 @@ export const setFreeSupporter = mutation({
 });
 
 /** Email someone a link to choose a new password. */
+/**
+ * Lock someone out without deleting anything, or let them back in. It ends
+ * their sessions; auth.ts refuses new ones and requireViewerUserId refuses
+ * writes. A subscription keeps running, so cancel that in Polar.
+ */
+export const setSuspended = mutation({
+	args: { email: v.string(), suspended: v.boolean() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		const email = normalizeEmail(args.email);
+		if (email === adminEmail()) {
+			throw new ConvexError("The admin account can't be suspended.");
+		}
+		const user = await findAuthUser(ctx, email);
+		if (!user) {
+			throw new ConvexError("That account no longer exists.");
+		}
+		const existing = await findSuspension(ctx, user._id);
+		if (!args.suspended) {
+			if (existing) {
+				await ctx.db.delete("suspensions", existing._id);
+			}
+			return;
+		}
+		if (!existing) {
+			await ctx.db.insert("suspensions", {
+				externalId: user._id,
+				createdAt: Date.now(),
+			});
+		}
+		// Each round deletes what it reads, so always start from the top.
+		for (let isDone = false; !isDone; ) {
+			const result: { isDone: boolean } = await ctx.runMutation(
+				components.betterAuth.adapter.deleteMany,
+				{
+					input: {
+						model: "session",
+						where: [{ field: "userId", value: user._id }],
+					},
+					paginationOpts: { cursor: null, numItems: 100 },
+				},
+			);
+			isDone = result.isDone;
+		}
+	},
+});
+
 /**
  * Someone who was invited and never chose a password gets the invite again,
  * with a fresh week-long link. Everyone else gets a password reset.

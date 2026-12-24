@@ -14,6 +14,21 @@ skipped with a logged warning and every auth flow still works.
 3. Sender defaults to `Librium <hello@librium.dev>`; override with
    `EMAIL_FROM` if it ever changes.
 
+## Bounce reports
+
+The admin page shows when an email bounced, failed or was marked as spam, but
+Resend has to report it:
+
+1. Resend dashboard → Webhooks → Add webhook, with the URL
+   `https://<deployment>.convex.site/resend-webhook` and the events
+   `email.delivered`, `email.bounced`, `email.complained`, `email.failed` and
+   `email.delivery_delayed`.
+2. Copy its signing secret into `RESEND_WEBHOOK_SECRET` on the deployment
+   (Convex dashboard → Settings → Environment Variables).
+
+Without the secret the address answers 404 and the admin page says bounce
+reports are not set up.
+
 ## Flags
 
 - `REQUIRE_EMAIL_VERIFICATION=true` makes new signups verify before

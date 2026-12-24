@@ -247,9 +247,26 @@ const supporterGrants = defineTable({
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
+// Accounts suspended on the admin page. Same key as above.
+const suspensions = defineTable({
+	externalId: v.string(),
+	createdAt: v.number(),
+}).index("by_external_id", ["externalId"]);
+
+// The last auth email sent to each account. Whether it arrived is kept by the
+// Resend component, under emailId.
+const accountEmails = defineTable({
+	externalId: v.string(),
+	kind: v.union(v.literal("invite"), v.literal("reset"), v.literal("verify")),
+	emailId: v.string(),
+	createdAt: v.number(),
+}).index("by_external_id", ["externalId"]);
+
 export default defineSchema({
 	siteSettings,
 	supporterGrants,
+	suspensions,
+	accountEmails,
 	users,
 	books,
 	userBooks,
