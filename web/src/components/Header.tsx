@@ -58,6 +58,15 @@ export default function Header() {
 							>
 								Upload
 							</Link>
+							{showAdmin ? (
+								<Link
+									className="rounded-[var(--radius-sm)] px-2.5 py-1 transition hover:text-[var(--ink)]"
+									to="/admin"
+									activeProps={{ className: "text-[var(--ink)]" }}
+								>
+									Admin
+								</Link>
+							) : null}
 						</div>
 					) : null}
 				</div>
@@ -74,8 +83,13 @@ export default function Header() {
 					</button>
 					{user ? (
 						<>
+							{/* The links beside the logo are hidden on phones. */}
 							{showAdmin ? (
-								<Link className="btn btn-ghost text-xs" to="/admin">
+								<Link
+									className="px-2 py-1 text-sm font-medium text-[var(--muted-2)] md:hidden"
+									to="/admin"
+									activeProps={{ className: "text-[var(--ink)]" }}
+								>
 									Admin
 								</Link>
 							) : null}

@@ -281,7 +281,7 @@ export function LibraryToolbar({
 				<div className="relative" ref={collectionMenuRef}>
 					<button
 						type="button"
-						className={`chip ${collectionFilter !== null ? "is-active" : ""}`}
+						className={`chip inline-flex items-center whitespace-nowrap ${collectionFilter !== null ? "is-active" : ""}`}
 						onClick={() => setIsCollectionMenuOpen((prev) => !prev)}
 					>
 						<Icon name="folder" size={13} className="mr-1" />
