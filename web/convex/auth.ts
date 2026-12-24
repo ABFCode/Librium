@@ -36,11 +36,15 @@ const passwordLink = (token: string): string =>
 
 const INVITE_LINK_SECONDS = 7 * 24 * 60 * 60;
 
-// `invite` is only for adminPanel.ts: the same password link, worded as an
-// invitation and valid for a week instead of an hour.
+// The options are only for adminPanel.ts. `invite`: the same password link,
+// worded as an invitation and valid for a week instead of an hour.
+// `onLinkQueued`: Better Auth swallows a failed send, so success is reported.
 export const createAuth = (
 	ctx: GenericCtx<DataModel>,
-	{ invite }: { invite?: { name: string } } = {},
+	{
+		invite,
+		onLinkQueued,
+	}: { invite?: { name: string }; onLinkQueued?: () => void } = {},
 ) => {
 	return betterAuth({
 		...(authBaseUrl ? { baseURL: authBaseUrl } : {}),
@@ -59,20 +63,31 @@ export const createAuth = (
 			requireEmailVerification:
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
 			...(invite ? { resetPasswordTokenExpiresIn: INVITE_LINK_SECONDS } : {}),
+			revokeSessionsOnPasswordReset: true,
+			onPasswordReset: async ({ user }) => {
+				await requireActionCtx(ctx).runMutation(
+					internal.email.forgetPasswordLinksInternal,
+					{ externalId: user.id },
+				);
+			},
 			sendResetPassword: async ({ user, token }) => {
 				const url = passwordLink(token);
-				await sendAuthEmail(requireActionCtx(ctx), {
-					userId: user.id,
+				const isQueued = await sendAuthEmail(requireActionCtx(ctx), {
+					externalId: user.id,
 					kind: invite ? "invite" : "reset",
+					resetToken: token,
 					to: user.email,
 					...(invite ? inviteEmail(url, invite.name) : resetPasswordEmail(url)),
 				});
+				if (isQueued) {
+					onLinkQueued?.();
+				}
 			},
 		},
 		emailVerification: {
 			sendVerificationEmail: async ({ user, url }) => {
 				await sendAuthEmail(requireActionCtx(ctx), {
-					userId: user.id,
+					externalId: user.id,
 					kind: "verify",
 					to: user.email,
 					...verifyEmailEmail(url),
@@ -109,6 +124,22 @@ export const createAuth = (
 						);
 						if (isSuspended) {
 							throw new APIError("FORBIDDEN", { message: SUSPENDED_MESSAGE });
+						}
+					},
+					// A suspension can land between that check and the new session, and
+					// miss it. One of the two always sees the other.
+					after: async (session) => {
+						const actionCtx = requireActionCtx(ctx);
+						const externalId = session.userId;
+						const isSuspended: boolean = await actionCtx.runQuery(
+							internal.authHelpers.isSuspendedInternal,
+							{ externalId },
+						);
+						if (isSuspended) {
+							await actionCtx.runMutation(
+								internal.authHelpers.endSessionsInternal,
+								{ externalId },
+							);
 						}
 					},
 				},

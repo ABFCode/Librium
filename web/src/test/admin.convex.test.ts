@@ -1,14 +1,13 @@
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { r2 } from "../../convex/r2";
 import schema from "../../convex/schema";
 
-// Account deletion (privacy-page promise). deleteUserRowsInternal is the
-// transactional core; the wrapping action's R2/auth-component glue can't run
-// against the in-memory backend and is smoke-tested against a live dev
-// deployment instead. The property that matters here: EVERY row of the
-// target user goes, and NOTHING of anyone else's does.
+// Account deletion (privacy-page promise). The property that matters here:
+// EVERY row of the target user goes, and NOTHING of anyone else's does. How
+// access ends and the auth records go is in adminPanel.convex.test.ts.
 
 const modules = import.meta.glob("../../convex/**/*.{js,ts}");
 
@@ -99,20 +98,27 @@ const rowsFor = (t: ReturnType<typeof convexTest>, userId: Id<"users">) =>
 		};
 	});
 
-describe("admin.deleteUserRowsInternal", () => {
+describe("account deletion", () => {
 	test("deletes every row of the target user and nothing of anyone else's", async () => {
+		vi.useFakeTimers();
+		const deleteObject = vi
+			.spyOn(r2, "deleteObject")
+			.mockResolvedValue(undefined);
 		const t = convexTest(schema, modules);
 		const a = await seedUser(t, "alice");
 		const b = await seedUser(t, "bob");
 
-		const result = await t.mutation(internal.admin.deleteUserRowsInternal, {
-			email: "alice@test.local",
+		await t.mutation(internal.admin.eraseLibraryInternal, {
+			externalId: "auth-alice",
 		});
-		expect(result.authUserId).toBe("auth-alice");
-		expect(result.bookIds).toEqual([a.bookId]);
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		vi.useRealTimers();
+		expect(deleteObject.mock.calls.map(([, key]) => key)).toEqual([
+			`books/${a.bookId}/book.epub`,
+			`books/${a.bookId}/cover`,
+		]);
 
-		const alice = await rowsFor(t, a.userId);
-		expect(alice).toEqual({
+		expect(await rowsFor(t, a.userId)).toEqual({
 			user: null,
 			books: 0,
 			userBooks: 0,
@@ -122,25 +128,16 @@ describe("admin.deleteUserRowsInternal", () => {
 			collectionBooks: 0,
 			userSettings: 0,
 		});
-
-		const bob = await rowsFor(t, b.userId);
-		expect(bob.user?.email).toBe("bob@test.local");
-		expect(bob.books).toBe(1);
-		expect(bob.userBooks).toBe(1);
-		expect(bob.progressHistory).toBe(1);
-		expect(bob.bookmarks).toBe(1);
-		expect(bob.collections).toBe(1);
-		expect(bob.collectionBooks).toBe(1);
-		expect(bob.userSettings).toBe(1);
-	});
-
-	test("unknown email returns empty (the action decides not-found using auth records too)", async () => {
-		const t = convexTest(schema, modules);
-		await seedUser(t, "alice");
-		const result = await t.mutation(internal.admin.deleteUserRowsInternal, {
-			email: "nobody@test.local",
+		expect(await rowsFor(t, b.userId)).toMatchObject({
+			user: { email: "bob@test.local" },
+			books: 1,
+			userBooks: 1,
+			progressHistory: 1,
+			bookmarks: 1,
+			collections: 1,
+			collectionBooks: 1,
+			userSettings: 1,
 		});
-		expect(result).toEqual({ bookIds: [], authUserId: null });
 	});
 });
 

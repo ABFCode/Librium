@@ -1,4 +1,4 @@
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import {
@@ -74,7 +74,7 @@ export const Emails = ({
 								<span className="order-3 text-[var(--muted)] md:order-none">
 									{emailName(email)}
 								</span>
-								<span className="text-right md:text-left">
+								<span className="text-right md:text-left" title={email.reason}>
 									<EmailOutcome email={email} />
 								</span>
 								<span className="order-4 text-right text-xs text-[var(--muted-2)] md:order-none">

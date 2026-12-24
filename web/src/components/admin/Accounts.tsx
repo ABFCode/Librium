@@ -11,6 +11,8 @@ import {
 	Chips,
 	emailProblemText,
 	formatDate,
+	isInviteExpired,
+	isNearlyFull,
 	Meter,
 	plural,
 	realName,
@@ -26,6 +28,7 @@ const FILTERS: {
 }[] = [
 	{ key: "all", label: "Everyone", matches: () => true },
 	{ key: "invited", label: "Invited", matches: (a) => a.isInvitePending },
+	{ key: "expired", label: "Expired invites", matches: isInviteExpired },
 	{
 		key: "supporters",
 		label: "Supporters",
@@ -37,11 +40,8 @@ const FILTERS: {
 		label: "Email problems",
 		matches: (a) => Boolean(a.lastEmail?.isProblem),
 	},
-	{
-		key: "full",
-		label: "Nearly full",
-		matches: (a) => storedShare(a) >= 0.9,
-	},
+	{ key: "full", label: "Nearly full", matches: isNearlyFull },
+	{ key: "plan", label: "Plan unknown", matches: (a) => a.isBillingUnknown },
 ];
 
 // Each column's first click puts the most interesting end on top.
@@ -114,9 +114,11 @@ const exportAccounts = (accounts: AdminAccount[]) => {
 
 export const Accounts = ({
 	accounts: { all, isLoaded },
+	limitsOn,
 	show = "all",
 }: {
 	accounts: AccountList;
+	limitsOn: boolean;
 	show?: string;
 }) => {
 	const navigate = useNavigate();
@@ -182,7 +184,12 @@ export const Accounts = ({
 			<div className="mt-3">
 				<Chips
 					label="Show"
-					options={FILTERS}
+					options={FILTERS.filter(
+						(f) =>
+							f.key === filter.key ||
+							((f.key !== "full" || limitsOn) &&
+								(f.key !== "plan" || all.some(f.matches))),
+					)}
 					value={filter.key}
 					onChange={(key) =>
 						void navigate({
@@ -240,7 +247,11 @@ export const Accounts = ({
 					</thead>
 					<tbody>
 						{matching.slice(0, shownCount).map((account) => (
-							<AccountTableRow key={account.id} account={account} />
+							<AccountTableRow
+								key={account.id}
+								account={account}
+								limitsOn={limitsOn}
+							/>
 						))}
 					</tbody>
 				</table>
@@ -258,7 +269,13 @@ export const Accounts = ({
 	);
 };
 
-const AccountTableRow = ({ account }: { account: AdminAccount }) => {
+const AccountTableRow = ({
+	account,
+	limitsOn,
+}: {
+	account: AdminAccount;
+	limitsOn: boolean;
+}) => {
 	const problem = account.lastEmail && emailProblemText(account.lastEmail);
 	const lastRead = account.lastReadAt
 		? formatDate(account.lastReadAt)
@@ -266,7 +283,7 @@ const AccountTableRow = ({ account }: { account: AdminAccount }) => {
 			? "Never"
 			: "Never signed in";
 	const stored = account.usedBytes
-		? `${formatStorage(account.usedBytes)} of ${formatStorage(account.limitBytes)}`
+		? `${formatStorage(account.usedBytes)}${limitsOn ? ` of ${formatStorage(account.limitBytes)}` : ""}`
 		: "Nothing";
 	const cell = "hidden py-3 pr-4 align-top md:table-cell";
 	return (
@@ -296,7 +313,7 @@ const AccountTableRow = ({ account }: { account: AdminAccount }) => {
 			</td>
 			<td className={`${cell} w-44`}>
 				<div className="mb-1.5 whitespace-nowrap">{stored}</div>
-				<Meter share={storedShare(account)} />
+				{limitsOn ? <Meter share={storedShare(account)} /> : null}
 			</td>
 			<td className={`${cell} whitespace-nowrap`}>{lastRead}</td>
 			<td className={`${cell} whitespace-nowrap`}>

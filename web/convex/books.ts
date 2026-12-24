@@ -10,6 +10,7 @@ import {
 } from "./_generated/server";
 import {
 	getViewerUserId,
+	hasLiveSession,
 	requireBookOwner,
 	requireViewerUserId,
 } from "./authHelpers";
@@ -395,7 +396,10 @@ export const getEpubUrl = query({
 		bookId: v.id("books"),
 	},
 	handler: async (ctx, args) => {
-		const viewerId = await getViewerUserId(ctx);
+		// The link works for an hour, so don't hand one to an ended session.
+		const viewerId = (await hasLiveSession(ctx))
+			? await getViewerUserId(ctx)
+			: null;
 		if (!viewerId) {
 			return null;
 		}

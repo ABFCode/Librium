@@ -45,9 +45,10 @@ describe("axis", () => {
 });
 
 describe("activity feed", () => {
+	const account = (id: string, createdAt: number, wasInvited = false) =>
+		({ id, createdAt, wasInvited }) as AdminAccount;
+
 	it("mixes in people who joined by themselves, but not those invited", () => {
-		const account = (id: string, createdAt: number) =>
-			({ id, createdAt }) as AdminAccount;
 		const feed = buildFeed(
 			[
 				{
@@ -57,9 +58,16 @@ describe("activity feed", () => {
 					createdAt: 5,
 				} as never,
 			],
-			[account("sam", 5), account("eve", 9)],
+			[account("sam", 5, true), account("eve", 9)],
 		);
 		expect(feed.map((entry) => entry.accountId)).toEqual(["eve", "sam"]);
+		// Their invite scrolled out of the loaded part: still not "joined".
+		expect(buildFeed([], [account("sam", 5, true)])).toEqual([]);
+	});
+
+	it("holds back older sign-ups until the actions around them are loaded", () => {
+		const feed = buildFeed([], [account("eve", 9), account("old", 2)], 5);
+		expect(feed.map((entry) => entry.accountId)).toEqual(["eve"]);
 	});
 });
 

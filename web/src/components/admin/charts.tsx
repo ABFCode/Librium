@@ -48,11 +48,13 @@ export const ColumnChart = ({
 	title,
 	note,
 	columns,
+	isLoading,
 	formatValue,
 }: {
 	title: string;
 	note?: string;
 	columns: Column[];
+	isLoading: boolean;
 	formatValue: (value: number) => string;
 }) => {
 	const [isTable, setIsTable] = useState(false);
@@ -64,6 +66,17 @@ export const ColumnChart = ({
 	const shown = active === null ? null : columns[active];
 	const last = columns.length - 1;
 	const middle = Math.floor(last / 2);
+
+	// A half-loaded chart reads as a real one.
+	if (isLoading) {
+		return (
+			<Card title={title}>
+				<div className="h-48">
+					<Quiet>Loading…</Quiet>
+				</div>
+			</Card>
+		);
+	}
 
 	return (
 		<Card
@@ -150,7 +163,9 @@ export const ColumnChart = ({
 										className="flex h-full min-w-0 flex-1 items-end justify-center px-px"
 										onPointerEnter={() => setActive(index)}
 									>
-										{column.value ? (
+										{column.value === null ? (
+											<div className="h-full w-full bg-[var(--surface-2)]" />
+										) : column.value ? (
 											<div
 												className={`w-full max-w-6 rounded-t-[4px] bg-[var(--chart)] transition-opacity ${
 													active !== null && active !== index
@@ -204,16 +219,18 @@ export const BarList = ({
 	title,
 	rows,
 	empty,
+	isLoading,
 }: {
 	title: string;
+	isLoading: boolean;
 	rows: BarRow[];
 	empty: string;
 }) => {
 	const max = Math.max(...rows.map((row) => row.value), 0);
 	return (
 		<Card title={title}>
-			{max === 0 ? (
-				<Quiet>{empty}</Quiet>
+			{isLoading || max === 0 ? (
+				<Quiet>{isLoading ? "Loading…" : empty}</Quiet>
 			) : (
 				<ul className="space-y-3 text-sm">
 					{rows.map((row) => (

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
+import { countReader } from "./adminStats";
 import {
 	getViewerUserId,
 	requireBookOwner,
@@ -298,6 +299,7 @@ export const updateProgress = mutation({
 			progressDeviceKind: args.deviceKind,
 		};
 
+		await countReader(ctx, userId);
 		if (existing) {
 			const previousPoint = pointFromUserBook(existing, book.sectionCount);
 			const nextPoint = requestedPoint;

@@ -6,6 +6,10 @@
 - **Sign someone out everywhere** from the admin page, for a lost or shared device.
 - **Readers per day** starts counting with this version, as one plain number a day that doesn't say who read. The activity record keeps no address of a deleted account.
 - **The account list no longer repeats or skips someone** when an account is added or deleted while the admin page is open.
+- **Access ends when it should.** Signing out everywhere, suspending or deleting now stops a device from saving anything at once, not up to 15 minutes later, and the admin page stops answering an ended session. Choosing a new password signs out every other device and ends every older link.
+- **Deleting an account can't stop halfway or hit a size limit.** Access ends and the address is free at once, and the library goes in batches in the background. Sent emails, which hold an address and often a link, are now deleted after a week.
+- **Invites say what really happened** when the email couldn't be sent, and an address no email could reach no longer leaves an unusable account behind.
+- **Adding a book no longer counts as reading it** on the admin page, and readers per day is counted when someone reads instead of by a nightly job.
 - **Suspend an account.** It signs the person out, and they can't sign in, add books or sync until you lift it. Nothing is deleted.
 - **See when an email didn't arrive.** An account shows if its last invite, password or confirmation email bounced, couldn't be sent or was marked as spam. Bounces and spam reports need a webhook set up in Resend (`web/docs/email-setup.md`).
 - **Deploy note:** Convex deploys **before** the web client. Four new tables, no changes to existing ones.

@@ -180,7 +180,7 @@ hostage. All of it env-gated and currently in the sandbox era.
 - **Ops:** hello@librium.dev receives via Cloudflare Email Routing
   catch-all. Password reset + verification email via Resend
   (web/docs/email-setup.md). Account deletion is one command:
-  admin:deleteUserAccount. Daily cron: orphaned R2 object sweep. Sync
+  admin:deleteUserAccount or the admin page. Daily cron: orphaned R2 object sweep. Sync
   tombstones remain until device acknowledgements can prove compaction safe.
 
 - **Admin page** (/admin, `convex/adminPanel.ts`): sign-up switch, invites,

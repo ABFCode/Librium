@@ -1,7 +1,9 @@
 import { ConvexError, v } from "convex/values";
+import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
 	type ActionCtx,
+	internalMutation,
 	internalQuery,
 	type MutationCtx,
 	type QueryCtx,
@@ -87,24 +89,46 @@ export const findSuspension = async (
 
 export const SUSPENDED_MESSAGE = "This account is suspended.";
 
+/**
+ * Whether the session behind a token still exists. Convex accepts a token for
+ * up to 15 minutes after signing out, suspending or deleting ended its session.
+ * Every token the auth server signs names its session, so only the command line
+ * and tests can come without one.
+ */
+export const hasLiveSession = async (ctx: Ctx): Promise<boolean> => {
+	const identity = await ctx.auth.getUserIdentity();
+	if (!identity) {
+		return false;
+	}
+	if (typeof identity.sessionId !== "string") {
+		return true;
+	}
+	const session: unknown = await ctx.runQuery(
+		components.betterAuth.adapter.findOne,
+		{
+			model: "session",
+			where: [{ field: "_id", value: identity.sessionId }],
+			select: ["_id"],
+		},
+	);
+	return session !== null;
+};
+
 export const requireViewerUserId = async (ctx: Ctx) => {
+	// Writes stop the moment a session ends, before getViewerUserId could make
+	// a new row for a deleted account. Lists don't: a device must never take a
+	// refusal for "this library is empty".
+	if (canWrite(ctx) && !(await hasLiveSession(ctx))) {
+		throw new ConvexError("You're signed out. Sign in again.");
+	}
 	const userId = await getViewerUserId(ctx);
 	if (!userId) {
 		throw new Error("Unauthenticated");
 	}
-	// Suspending ends every session, but a token already handed out lasts up to
-	// 15 minutes. Writes stop at once. Reads don't: a device must never take a
-	// refusal for "this library is empty".
-	if (canWrite(ctx)) {
-		const user = await dbOf(ctx).get(userId);
-		if (user && (await findSuspension(ctx as MutationCtx, user.externalId))) {
-			throw new ConvexError(SUSPENDED_MESSAGE);
-		}
-	}
 	return userId;
 };
 
-// For auth.ts, which refuses to start a session.
+// For auth.ts, which refuses to start or keep a session.
 export const isSuspendedInternal = internalQuery({
 	args: { externalId: v.string() },
 	handler: async (ctx, args): Promise<boolean> =>
@@ -122,3 +146,27 @@ export const requireBookOwner = async (ctx: Ctx, bookId: Id<"books">) => {
 	}
 	return { viewerId, book };
 };
+
+export const endSessions = async (ctx: MutationCtx, authUserId: string) => {
+	// Each round deletes what it reads, so always start from the top.
+	for (let isDone = false; !isDone; ) {
+		const result: { isDone: boolean } = await ctx.runMutation(
+			components.betterAuth.adapter.deleteMany,
+			{
+				input: {
+					model: "session",
+					where: [{ field: "userId", value: authUserId }],
+				},
+				paginationOpts: { cursor: null, numItems: 100 },
+			},
+		);
+		isDone = result.isDone;
+	}
+};
+
+export const endSessionsInternal = internalMutation({
+	args: { externalId: v.string() },
+	handler: async (ctx, args) => {
+		await endSessions(ctx, args.externalId);
+	},
+});

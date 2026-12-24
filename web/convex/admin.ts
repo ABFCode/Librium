@@ -1,10 +1,10 @@
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
-import { internalAction, internalMutation } from "./_generated/server";
-import { findSuspension } from "./authHelpers";
+import { internalMutation, type MutationCtx } from "./_generated/server";
+import { endSessions, findSuspension } from "./authHelpers";
 import { findSupporterGrant } from "./billing";
 import { bookAssetKey } from "./books";
-import { accountEmails } from "./email";
+import { accountEmails, forgetPasswordLinks } from "./email";
 import { r2 } from "./r2";
 
 // Note: blobs live in R2 now; this clears Convex rows only. Orphaned R2
@@ -108,181 +108,165 @@ export const resetAllData = internalMutation({
 
 // ── Account deletion ─────────────────────────────────────────────────────
 // Fulfills the privacy-page promise ("email hello@librium.dev and it will
-// be done within 30 days") as ONE operator-run action instead of a hand
-// checklist across seven tables, a bucket, and the auth component:
+// be done within 30 days"), from the admin page or by hand:
 //
 //   npx convex run admin:deleteUserAccount \
 //     '{"email":"person@example.com","confirm":"DELETE"}' --prod
 //
+// The first transaction ends all access and frees the email address. The books
+// and reading data, too much for one transaction, then go in batches. Convex
+// runs each scheduled batch exactly once, so an interruption can't strand
+// anything. Everything is found by the auth user's id, never by address: a new
+// account can have the old address by the time the last batch runs.
+//
 // Deliberately NOT touched: the Polar customer. Polar is the merchant of
-// record and retains billing records for tax/legal compliance — cancel any
-// active subscription in the Polar dashboard first; their records are their
-// obligation. Internal-only (not callable from clients) plus a typed
-// confirm string against fat-fingered emails.
+// record and retains billing records for tax/legal compliance. Cancel any
+// active subscription in the Polar dashboard first. Emails already sent are
+// deleted within a week by a daily job (email.ts).
 
-/**
- * Delete every app-table row belonging to the user. Runs WITHOUT ownership
- * checks (there's no viewer identity in an admin context) — the caller is
- * the internal action below, keyed by exact email. Returns what the action
- * needs for the non-transactional cleanup (R2 objects, auth records).
- */
-export const deleteUserRowsInternal = internalMutation({
-	args: { email: v.string() },
+const eraseAuthRows = async (
+	ctx: MutationCtx,
+	model: "account" | "verification" | "user",
+	field: string,
+	value: string,
+) => {
+	for (let isDone = false; !isDone; ) {
+		// The adapter's argument types can't express a model chosen at runtime.
+		// The shapes are validated on the other side regardless.
+		const result: { isDone: boolean } = await ctx.runMutation(
+			components.betterAuth.adapter.deleteMany,
+			{
+				input: { model, where: [{ field, value }] },
+				paginationOpts: { cursor: null, numItems: 100 },
+			} as never,
+		);
+		isDone = result.isDone;
+	}
+};
+
+export const startAccountDeletion = async (
+	ctx: MutationCtx,
+	user: { _id: string; email: string },
+): Promise<void> => {
+	const externalId = user._id;
+	await endSessions(ctx, externalId);
+	await forgetPasswordLinks(ctx, externalId);
+	await eraseAuthRows(ctx, "account", "userId", externalId);
+	await eraseAuthRows(ctx, "verification", "identifier", user.email);
+	await eraseAuthRows(ctx, "user", "_id", externalId);
+
+	const grant = await findSupporterGrant(ctx, externalId);
+	if (grant) {
+		await ctx.db.delete("supporterGrants", grant._id);
+	}
+	const suspension = await findSuspension(ctx, externalId);
+	if (suspension) {
+		await ctx.db.delete("suspensions", suspension._id);
+	}
+	for (const email of await accountEmails(ctx, externalId).collect()) {
+		await ctx.db.delete("accountEmails", email._id);
+	}
+	await ctx.scheduler.runAfter(0, internal.admin.eraseLibraryInternal, {
+		externalId,
+	});
+};
+
+const ERASE_BOOKS = 50;
+const ERASE_ROWS = 500;
+
+/** One batch of an account's books and reading data. Reschedules until done. */
+export const eraseLibraryInternal = internalMutation({
+	args: { externalId: v.string() },
 	handler: async (ctx, args) => {
-		// users has no email index; the table is operator-scale, a scan is fine.
-		// A missing row is NOT an error: the app row is only created on the
-		// first mutation, so a signed-up-but-never-imported account has auth
-		// records and nothing else — the action still cleans those.
-		const users = await ctx.db.query("users").collect();
-		const user = users.find((u) => u.email === args.email);
+		const user = await ctx.db
+			.query("users")
+			.withIndex("by_external_id", (q) =>
+				q.eq("authProvider", "better-auth").eq("externalId", args.externalId),
+			)
+			.first();
 		if (!user) {
-			return { bookIds: [] as string[], authUserId: null };
+			return;
 		}
 		const userId = user._id;
+		const again = () =>
+			ctx.scheduler.runAfter(0, internal.admin.eraseLibraryInternal, args);
 
 		const books = await ctx.db
 			.query("books")
 			.withIndex("by_owner", (q) => q.eq("ownerId", userId))
-			.collect();
-		const bookIds = books.map((b) => b._id);
+			.take(ERASE_BOOKS);
 		for (const book of books) {
-			await ctx.db.delete(book._id);
+			// Derived keys, unconditionally: a book deleted mid-import may hold
+			// objects its row never recorded.
+			await r2.deleteObject(ctx, bookAssetKey(book._id, "epub"));
+			await r2.deleteObject(ctx, bookAssetKey(book._id, "cover"));
+			await ctx.db.delete("books", book._id);
 		}
-		// by_user_book's prefix is userId, so eq(userId) ranges the whole user.
-		for (const table of ["userBooks", "bookmarks"] as const) {
-			const rows = await ctx.db
-				.query(table)
-				.withIndex("by_user_book", (q) => q.eq("userId", userId))
-				.collect();
-			for (const row of rows) {
-				await ctx.db.delete(row._id);
-			}
+		if (books.length > 0) {
+			await again();
+			return;
 		}
-		const progressHistory = await ctx.db
-			.query("progressHistory")
-			.withIndex("by_user_book_recorded", (q) => q.eq("userId", userId))
-			.collect();
-		for (const checkpoint of progressHistory) {
-			await ctx.db.delete(checkpoint._id);
-		}
-		for (const table of ["collections", "collectionBooks"] as const) {
-			const rows = await ctx.db
-				.query(table)
-				.withIndex("by_user", (q) => q.eq("userId", userId))
-				.collect();
-			for (const row of rows) {
-				await ctx.db.delete(row._id);
-			}
-		}
-		const settings = await ctx.db
-			.query("userSettings")
-			.withIndex("by_user", (q) => q.eq("userId", userId))
-			.collect();
-		for (const row of settings) {
-			await ctx.db.delete(row._id);
-		}
-		await ctx.db.delete(userId);
 
-		return {
-			bookIds: bookIds as string[],
-			// Better Auth's user id — our externalId — keys its session/account
-			// rows; email keys its verification rows.
-			authUserId: user.externalId as string | null,
-		};
+		const { db } = ctx;
+		const nextRows = [
+			() =>
+				db
+					.query("userBooks")
+					.withIndex("by_user_book", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("progressHistory")
+					.withIndex("by_user_book_recorded", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("bookmarks")
+					.withIndex("by_user_book", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("collectionBooks")
+					.withIndex("by_user", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("collections")
+					.withIndex("by_user", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("userSettings")
+					.withIndex("by_user", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+		];
+		for (const next of nextRows) {
+			const rows = await next();
+			for (const row of rows) {
+				await db.delete(row._id);
+			}
+			if (rows.length > 0) {
+				await again();
+				return;
+			}
+		}
+		await db.delete("users", userId);
 	},
 });
 
-/** Separate from the rows above: an account can have this and no app row. */
-export const deleteAdminRowsInternal = internalMutation({
-	args: { externalId: v.string() },
-	handler: async (ctx, args) => {
-		const grant = await findSupporterGrant(ctx, args.externalId);
-		if (grant) {
-			await ctx.db.delete("supporterGrants", grant._id);
-		}
-		const suspension = await findSuspension(ctx, args.externalId);
-		if (suspension) {
-			await ctx.db.delete("suspensions", suspension._id);
-		}
-		for (const email of await accountEmails(ctx, args.externalId).collect()) {
-			await ctx.db.delete("accountEmails", email._id);
-		}
-	},
-});
-
-export const deleteUserAccount = internalAction({
+export const deleteUserAccount = internalMutation({
 	args: { email: v.string(), confirm: v.string() },
-	// Explicit annotations break the internal.admin self-reference cycle
-	// created by the mutation call below.
-	handler: async (
-		ctx,
-		args,
-	): Promise<{ deletedBooks: number; email: string }> => {
+	handler: async (ctx, args) => {
 		if (args.confirm !== "DELETE") {
 			throw new Error('Pass confirm: "DELETE" to delete an account.');
 		}
-		const {
-			bookIds,
-			authUserId: appAuthUserId,
-		}: { bookIds: string[]; authUserId: string | null } = await ctx.runMutation(
-			internal.admin.deleteUserRowsInternal,
-			{ email: args.email },
-		);
-		// The auth user can exist without an app row (signed up, never ran a
-		// mutation) — resolve it by email so those accounts are deletable too.
-		const authUser: { _id?: string } | null = await ctx.runQuery(
+		const user: { _id: string; email: string } | null = await ctx.runQuery(
 			components.betterAuth.adapter.findOne,
-			{
-				model: "user",
-				where: [{ field: "email", value: args.email }],
-			} as never,
+			{ model: "user", where: [{ field: "email", value: args.email }] },
 		);
-		if (bookIds.length === 0 && !appAuthUserId && !authUser) {
+		if (!user) {
 			throw new Error(`No user with email ${args.email}.`);
 		}
-		const authUserId = appAuthUserId ?? (authUser?._id as string | undefined);
-		// Blobs: derived keys, unconditionally — same rationale as deleteBook
-		// (a mid-import book may hold objects its row never recorded).
-		for (const bookId of bookIds) {
-			await r2.deleteObject(ctx, bookAssetKey(bookId, "epub"));
-			await r2.deleteObject(ctx, bookAssetKey(bookId, "cover"));
-		}
-		// Auth records: sessions/accounts key on userId, verification on the
-		// email, then the user row itself. deleteMany paginates; loop to done.
-		const deleteAuthRows = async (
-			model: string,
-			field: string,
-			value: string,
-		) => {
-			let cursor: string | null = null;
-			for (;;) {
-				// The adapter's arg types are generic over the component's own data
-				// model; the cross-component call site can't express that, so the
-				// args are cast (the shapes are validated server-side regardless).
-				const result: { isDone: boolean; continueCursor: string } =
-					await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
-						input: {
-							model,
-							where: [{ field, value }],
-						},
-						paginationOpts: { cursor, numItems: 100 },
-					} as never);
-				if (result.isDone) {
-					return;
-				}
-				cursor = result.continueCursor;
-			}
-		};
-		if (authUserId) {
-			await ctx.runMutation(internal.admin.deleteAdminRowsInternal, {
-				externalId: authUserId,
-			});
-			await deleteAuthRows("session", "userId", authUserId);
-			await deleteAuthRows("account", "userId", authUserId);
-		}
-		await deleteAuthRows("verification", "identifier", args.email);
-		await deleteAuthRows("user", "email", args.email);
-
-		return { deletedBooks: bookIds.length, email: args.email };
+		await startAccountDeletion(ctx, user);
 	},
 });
