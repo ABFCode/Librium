@@ -1,9 +1,10 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { formatStorage } from "../../lib/quotaErrors";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
+import { Health } from "./Health";
 import {
 	type AccountList,
 	Badge,
@@ -21,6 +22,7 @@ export const Settings = ({
 	status: SiteStatus | undefined;
 	accounts: AccountList;
 }) => {
+	const health = useQuery(api.adminPanel.serviceHealth);
 	if (!status) {
 		return (
 			<Card title="Settings">
@@ -35,6 +37,7 @@ export const Settings = ({
 				<Setup status={status} accounts={accounts} />
 			</div>
 			<div className="space-y-4">
+				<Health health={health} status={status} accounts={accounts} />
 				<Card title="Storage">
 					<dl className="divide-y divide-[var(--outline)] text-sm">
 						{[

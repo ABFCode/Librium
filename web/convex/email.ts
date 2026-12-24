@@ -8,7 +8,8 @@ import {
 	type MutationCtx,
 	type QueryCtx,
 } from "./_generated/server";
-import type { emailOutcome } from "./schema";
+import { finishJob } from "./adminStats";
+import { emailKind, type emailOutcome } from "./schema";
 
 // Outbound transactional email (Resend, via the official Convex component:
 // durable queue, exactly-once idempotency). Auth mail only — password
@@ -38,7 +39,7 @@ export const hasBounceReports = (): boolean =>
 
 const emailFields = {
 	externalId: v.string(),
-	kind: v.union(v.literal("invite"), v.literal("reset"), v.literal("verify")),
+	kind: emailKind,
 	resetToken: v.optional(v.string()),
 	to: v.string(),
 	subject: v.string(),
@@ -192,6 +193,7 @@ export const deleteOldEmails = internalMutation({
 		await ctx.runMutation(components.resend.lib.cleanupAbandonedEmails, {
 			olderThan,
 		});
+		await finishJob(ctx, "emails", "Deleted emails older than a week");
 	},
 });
 

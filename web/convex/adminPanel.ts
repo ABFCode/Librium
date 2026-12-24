@@ -22,13 +22,16 @@ import {
 	type PaidSubscription,
 	type Plan,
 	paidSubscription,
+	subscriptionHistory,
 } from "./billing";
 import {
 	accountEmails,
 	describeEmail,
 	hasBounceReports,
 	isEmailConfigured,
+	sendAuthEmail,
 } from "./email";
+import { testEmail } from "./emailTemplates";
 import { limitBytesForPlan, quotaEnforced } from "./quota";
 
 // Backend of the /admin page. These functions are PUBLIC endpoints that read
@@ -139,7 +142,8 @@ const hasPassword = async (
 	return account !== null;
 };
 
-const RECENT_MS = 92 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RECENT_MS = 92 * DAY_MS;
 
 const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 	const hasFreeSupporter = !!(await findSupporterGrant(ctx, authUser._id));
@@ -161,6 +165,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		.query("adminLog")
 		.withIndex("by_external_id", (q) => q.eq("externalId", authUser._id))
 		.first();
+	const suspension = await findSuspension(ctx, authUser._id);
 	const base = {
 		id: authUser._id,
 		email: authUser.email,
@@ -168,7 +173,8 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		emailConfirmed: authUser.emailVerified,
 		createdAt: authUser.createdAt,
 		isAdmin: authUser.email.toLowerCase() === adminEmail(),
-		isSuspended: (await findSuspension(ctx, authUser._id)) !== null,
+		isSuspended: suspension !== null,
+		suspendedReason: suspension?.reason ?? null,
 		lastEmail: lastEmail && (await describeEmail(ctx, lastEmail)),
 		wasInvited: firstAction?.action === "invited",
 	};
@@ -186,6 +192,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 			hasSignedIn: false,
 			isInvitePending: !(await hasPassword(ctx, authUser._id)),
 			bookCount: 0,
+			stuckUploads: 0,
 			recentBookTimes: [],
 			usedBytes: 0,
 			lastReadAt: null,
@@ -206,6 +213,11 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		hasSignedIn: true,
 		isInvitePending: false,
 		bookCount: books.length,
+		// Listed, but the file never made it to the cloud. A day is generous: a
+		// device that went offline mid-upload finishes when it's back.
+		stuckUploads: books.filter(
+			(book) => !book.epubKey && book.createdAt < Date.now() - DAY_MS,
+		).length,
 		// When the last three months' books were added, for the chart.
 		recentBookTimes: books
 			.map((book) => book.createdAt)
@@ -258,6 +270,27 @@ export const dailyReaders = query({
 			.withIndex("by_day", (q) => q.gt("day", Date.now() - RECENT_MS))
 			.collect();
 		return days.map(({ day, activeReaders }) => ({ day, activeReaders }));
+	},
+});
+
+/** What the bucket held each day, and when the daily jobs last finished. */
+export const serviceHealth = query({
+	args: {},
+	handler: async (ctx) => {
+		await requireAdmin(ctx);
+		const days = await ctx.db
+			.query("storageDays")
+			.withIndex("by_day", (q) => q.gt("day", Date.now() - RECENT_MS))
+			.collect();
+		const jobs = await ctx.db.query("jobRuns").collect();
+		return {
+			storage: days.map(({ day, bytes, files }) => ({ day, bytes, files })),
+			jobs: jobs.map(({ name, finishedAt, note }) => ({
+				name,
+				finishedAt,
+				note,
+			})),
+		};
 	},
 });
 
@@ -349,13 +382,23 @@ export const accountDetail = query({
 			paginationOpts: { numItems: 200, cursor: null },
 		});
 		const emails = await accountEmails(ctx, args.id).take(20);
+		const notes = await ctx.db
+			.query("accountNotes")
+			.withIndex("by_external_id", (q) => q.eq("externalId", args.id))
+			.order("desc")
+			.collect();
 		const entries = await ctx.db
 			.query("adminLog")
 			.withIndex("by_external_id", (q) => q.eq("externalId", args.id))
 			.order("desc")
 			.take(20);
 		return {
-			subscription: user ? await paidSubscription(ctx, user._id) : "none",
+			subscriptions: user ? await subscriptionHistory(ctx, user._id) : [],
+			notes: notes.map(({ _id, text, createdAt }) => ({
+				id: _id,
+				text,
+				createdAt,
+			})),
 			devices: sessions.page
 				.filter((session) => session.expiresAt > Date.now())
 				.map((session) => ({
@@ -508,7 +551,11 @@ export const setFreeSupporter = mutation({
  * so cancel that in Polar.
  */
 export const setSuspended = mutation({
-	args: { id: v.string(), suspended: v.boolean() },
+	args: {
+		id: v.string(),
+		suspended: v.boolean(),
+		reason: v.optional(v.string()),
+	},
 	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
 		await requireOtherAccount(ctx, args.id);
@@ -521,6 +568,7 @@ export const setSuspended = mutation({
 		} else {
 			await ctx.db.insert("suspensions", {
 				externalId: args.id,
+				reason: args.reason?.trim().slice(0, NOTE_LENGTH) || undefined,
 				createdAt: Date.now(),
 			});
 			await endSessions(ctx, args.id);
@@ -530,6 +578,36 @@ export const setSuspended = mutation({
 			args.suspended ? "suspended" : "unsuspended",
 			args.id,
 		);
+	},
+});
+
+const NOTE_LENGTH = 2000;
+
+/** Private notes, seen only here and deleted with the account. */
+export const addNote = mutation({
+	args: { id: v.string(), text: v.string() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		await requireAccount(ctx, args.id);
+		const text = args.text.trim().slice(0, NOTE_LENGTH);
+		if (!text) {
+			throw new ConvexError("Write something first.");
+		}
+		await ctx.db.insert("accountNotes", {
+			externalId: args.id,
+			text,
+			createdAt: Date.now(),
+		});
+	},
+});
+
+export const deleteNote = mutation({
+	args: { noteId: v.id("accountNotes") },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		if (await ctx.db.get("accountNotes", args.noteId)) {
+			await ctx.db.delete("accountNotes", args.noteId);
+		}
 	},
 });
 
@@ -598,6 +676,30 @@ export const sendConfirmation = action({
 			externalId: user._id,
 		});
 		return "sent";
+	},
+});
+
+/** The owner checks that email works before relying on it. */
+export const sendTestEmail = action({
+	args: {},
+	handler: async (ctx): Promise<LinkResult> => {
+		await requireAdmin(ctx);
+		const identity = await ctx.auth.getUserIdentity();
+		if (!identity?.email) {
+			throw new ConvexError("Your account has no email address.");
+		}
+		try {
+			const isQueued = await sendAuthEmail(ctx, {
+				externalId: identity.subject,
+				kind: "test",
+				to: identity.email,
+				...testEmail(`${siteUrl}/admin?tab=emails`),
+			});
+			return isQueued ? "sent" : "emailNotSetUp";
+		} catch (err) {
+			console.error("[librium] test email failed:", err);
+			return "failed";
+		}
 	},
 });
 

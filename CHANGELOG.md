@@ -12,9 +12,12 @@
 - **Deleting an account can't stop halfway or hit a size limit.** Access ends and the address is free at once, and the library goes in batches in the background. Sent emails, which hold an address and often a link, are now deleted after a week.
 - **Invites say what really happened** when the email couldn't be sent, and an address no email could reach no longer leaves an unusable account behind.
 - **Adding a book no longer counts as reading it** on the admin page, and readers per day is counted when someone reads instead of by a nightly job.
-- **Suspend an account.** It signs the person out, and they can't sign in, add books or sync until you lift it. Nothing is deleted.
+- **Suspend an account.** It signs the person out, and they can't sign in, add books or sync until you lift it. Nothing is deleted. You can note a reason.
+- **See whether everything is working.** Settings shows when the daily jobs last finished, stuck uploads and total file storage, and can send a test email. Overview charts file storage and says when a job stops or an upload got stuck.
+- **More on each account's page:** private notes, and every subscription they ever had, with the number to find them in the payment service.
+- **Do one thing to several accounts:** select them in the table to send invites or confirmations again, give free Supporter or suspend. Any that fail are named.
 - **See when an email didn't arrive.** An account shows if its last invite, password or confirmation email bounced, couldn't be sent or was marked as spam. Bounces and spam reports need a webhook set up in Resend (`web/docs/email-setup.md`).
-- **Deploy note:** Convex deploys **before** the web client. Four new tables, no changes to existing ones.
+- **Deploy note:** Convex deploys **before** the web client. Seven new tables, no changes to existing ones.
 
 ## 0.20.0 - 2026-12-24
 - **A deploy no longer leaves the site blank.** Just after a deploy, Cloudflare could answer a request for a new script with the app's HTML page, and our own cache rule kept that wrong answer for a year. That rule is gone, the built files moved to a new folder, and a missing file now answers "not found", which browsers and the installed app never mistake for a script. Unknown addresses show a proper 404 page.

@@ -271,6 +271,24 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(owner.getByText("No accounts match.")).toBeVisible();
 	await owner.getByRole("button", { name: "Everyone" }).click();
 
+	// Several at once, and the owner's own account is left out of a suspension.
+	await search.fill(String(stamp));
+	await owner.getByLabel("Select all shown").check();
+	await expect(owner.getByText("3 accounts selected")).toBeVisible();
+	await expect(
+		owner.getByRole("button", { name: "Suspend (2)" }),
+	).toBeVisible();
+	await owner.getByRole("button", { name: "Give free Supporter (3)" }).click();
+	await owner
+		.getByRole("dialog")
+		.getByRole("button", { name: "Give free Supporter" })
+		.click();
+	await expect(owner.getByRole("status")).toHaveText(
+		"Give free Supporter: done for 3 accounts.",
+	);
+	await expect(account(owner, invited)).toContainText("Free Supporter");
+	await search.fill(reader);
+
 	// Suspending locks them out and keeps their books.
 	const signInAsReader = async () => {
 		await readerPage.getByPlaceholder("Email").fill(reader);
@@ -279,8 +297,9 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	};
 	await openMenu(reader);
 	await owner.getByRole("button", { name: "Suspend account…" }).click();
-	await owner
-		.getByRole("dialog")
+	const suspendDialog = owner.getByRole("dialog");
+	await suspendDialog.getByLabel("Reason").fill("Sharing the login");
+	await suspendDialog
 		.getByRole("button", { name: "Suspend", exact: true })
 		.click();
 	await expect(owner.getByRole("status")).toHaveText(`Suspended ${reader}.`);
@@ -310,6 +329,11 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(
 		owner.getByRole("region", { name: "What you did" }),
 	).toContainText(`You suspended ${reader}`);
+	await owner.getByLabel("New note").fill("Asked about sync.");
+	await owner.getByRole("button", { name: "Add note" }).click();
+	await expect(
+		owner.getByRole("listitem").filter({ hasText: "Asked about sync." }),
+	).toBeVisible();
 	await owner.getByRole("button", { name: "Sign out everywhere…" }).click();
 	await owner
 		.getByRole("dialog")

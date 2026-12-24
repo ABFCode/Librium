@@ -1,7 +1,50 @@
+import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Note that a daily job got to its end. One that fails never gets here. */
+export const finishJob = async (
+	ctx: MutationCtx,
+	name: "files" | "emails",
+	note: string,
+): Promise<void> => {
+	const run = { name, note, finishedAt: Date.now() };
+	const last = await ctx.db
+		.query("jobRuns")
+		.withIndex("by_name", (q) => q.eq("name", name))
+		.first();
+	if (last) {
+		await ctx.db.replace("jobRuns", last._id, run);
+	} else {
+		await ctx.db.insert("jobRuns", run);
+	}
+};
+
+/** The end of the daily file sweep: what is left, and what it removed. */
+export const finishFileSweep = internalMutation({
+	args: { bytes: v.number(), files: v.number(), removed: v.number() },
+	handler: async (ctx, { bytes, files, removed }) => {
+		const day = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+		const today = await ctx.db
+			.query("storageDays")
+			.withIndex("by_day", (q) => q.eq("day", day))
+			.first();
+		if (today) {
+			await ctx.db.patch("storageDays", today._id, { bytes, files });
+		} else {
+			await ctx.db.insert("storageDays", { day, bytes, files });
+		}
+		await finishJob(
+			ctx,
+			"files",
+			removed === 0
+				? "No leftover files"
+				: `Removed ${removed} leftover ${removed === 1 ? "file" : "files"}`,
+		);
+	},
+});
 
 /**
  * Count a reader towards today (UTC), once a day, for the admin page's chart.

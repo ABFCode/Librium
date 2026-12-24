@@ -156,6 +156,42 @@ export const paidSubscription = async (
 	}
 };
 
+/**
+ * Every subscription this person ever had, newest first, for answering "I paid
+ * but it didn't work". Null when the lookup failed.
+ */
+export const subscriptionHistory = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+) => {
+	if (!isBillingConfigured()) {
+		return [];
+	}
+	try {
+		const all = await ctx.runQuery(
+			components.polar.lib.listAllUserSubscriptions,
+			{ userId },
+		);
+		return all
+			.map((sub) => ({
+				id: sub.id,
+				customerId: sub.customerId,
+				status: sub.status,
+				startedAt: sub.startedAt ?? sub.createdAt,
+				periodEndsAt: sub.currentPeriodEnd,
+				endedAt: sub.endedAt,
+				willCancel: sub.cancelAtPeriodEnd,
+				amountCents: sub.amount,
+				currency: sub.currency,
+				interval: sub.recurringInterval,
+			}))
+			.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+	} catch (err) {
+		console.warn("[librium] subscription history lookup failed:", err);
+		return null;
+	}
+};
+
 /** Frontend billing config: whether checkout is possible and for what. */
 export const getConfig = query({
 	args: {},

@@ -5,6 +5,7 @@ import type { AdminAccount } from "../../../convex/adminPanel";
 import { useDismissable } from "../../hooks/useDismissable";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
+import { Modal } from "../Modal";
 import { type Notice, plural, useRun } from "./shared";
 
 type Dialog =
@@ -169,16 +170,15 @@ const useAccountActions = (account: AdminAccount) => {
 				/>
 			) : null}
 			{dialog === "suspend" ? (
-				<ConfirmDialog
-					title="Suspend this account?"
+				<SuspendDialog
 					message={`${email} is signed out and can't sign in, add books or sync until you lift it. Nothing is deleted. ${billingWarning}`}
-					confirmLabel="Suspend"
-					danger
 					onCancel={onCancel}
-					onConfirm={confirm(async () => {
-						await setSuspended({ id, suspended: true });
-						return `Suspended ${email}.`;
-					})}
+					onConfirm={(reason) =>
+						confirm(async () => {
+							await setSuspended({ id, suspended: true, reason });
+							return `Suspended ${email}.`;
+						})()
+					}
 				/>
 			) : null}
 			{dialog === "delete" ? (
@@ -198,6 +198,52 @@ const useAccountActions = (account: AdminAccount) => {
 		</>
 	);
 	return { items, dialogs, isBusy };
+};
+
+const SuspendDialog = ({
+	message,
+	onCancel,
+	onConfirm,
+}: {
+	message: string;
+	onCancel: () => void;
+	onConfirm: (reason: string) => void;
+}) => {
+	const [reason, setReason] = useState("");
+	return (
+		<Modal
+			label="Suspend this account?"
+			onClose={onCancel}
+			panelClassName="surface w-full max-w-sm p-6"
+		>
+			<h2 className="text-xl">Suspend this account?</h2>
+			<p className="mt-2 text-sm text-[var(--muted)]">{message}</p>
+			<form
+				className="mt-4"
+				onSubmit={(event) => {
+					event.preventDefault();
+					onConfirm(reason);
+				}}
+			>
+				<input
+					className="input"
+					aria-label="Reason"
+					placeholder="Reason, for you only (optional)"
+					maxLength={2000}
+					value={reason}
+					onChange={(event) => setReason(event.target.value)}
+				/>
+				<div className="mt-4 flex justify-end gap-2">
+					<button type="button" className="btn btn-ghost" onClick={onCancel}>
+						Cancel
+					</button>
+					<button type="submit" className="btn btn-danger">
+						Suspend
+					</button>
+				</div>
+			</form>
+		</Modal>
+	);
 };
 
 export const AccountMenu = ({ account }: { account: AdminAccount }) => {

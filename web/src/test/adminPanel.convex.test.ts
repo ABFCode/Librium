@@ -1,9 +1,11 @@
 import { createHmac } from "node:crypto";
 import betterAuthTest from "@convex-dev/better-auth/test";
+import polarTest from "@convex-dev/polar/test";
 import resendTest from "@convex-dev/resend/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { resend } from "../../convex/email";
 import { r2 } from "../../convex/r2";
 import schema from "../../convex/schema";
@@ -106,7 +108,11 @@ const page = { paginationOpts: { numItems: 10, cursor: null } };
 
 const calls: Record<
 	string,
-	(who: ReturnType<typeof as> | T, id: string) => Promise<unknown>
+	(
+		who: ReturnType<typeof as> | T,
+		id: string,
+		noteId: Id<"accountNotes">,
+	) => Promise<unknown>
 > = {
 	siteStatus: (who) => who.query(api.adminPanel.siteStatus),
 	listAccounts: (who) => who.query(api.adminPanel.listAccounts, page),
@@ -129,6 +135,12 @@ const calls: Record<
 		who.mutation(api.adminPanel.setSuspended, { id, suspended: true }),
 	sendPasswordLink: (who, id) =>
 		who.action(api.adminPanel.sendPasswordLink, { id }),
+	serviceHealth: (who) => who.query(api.adminPanel.serviceHealth),
+	addNote: (who, id) =>
+		who.mutation(api.adminPanel.addNote, { id, text: "hello" }),
+	deleteNote: (who, _id, noteId) =>
+		who.mutation(api.adminPanel.deleteNote, { noteId }),
+	sendTestEmail: (who) => who.action(api.adminPanel.sendTestEmail, {}),
 	sendConfirmation: (who, id) =>
 		who.action(api.adminPanel.sendConfirmation, { id }),
 	deleteAccount: (who, id) =>
@@ -177,20 +189,38 @@ describe("who gets in", () => {
 	test.each(Object.keys(calls))("%s refuses everyone else", async (name) => {
 		const t = setup();
 		const id = await addAuthUser(t, "bob@test.local");
+		const noteId = await t.run((ctx) =>
+			ctx.db.insert("accountNotes", {
+				externalId: id,
+				text: "kept",
+				createdAt: 1,
+			}),
+		);
 		const refusal = /Only the site owner/;
-		await expect(calls[name](t, id)).rejects.toThrow(refusal);
-		await expect(calls[name](as(t, "bob@test.local"), id)).rejects.toThrow(
+		await expect(calls[name](t, id, noteId)).rejects.toThrow(refusal);
+		await expect(
+			calls[name](as(t, "bob@test.local"), id, noteId),
+		).rejects.toThrow(refusal);
+		// Right address, never confirmed.
+		await expect(calls[name](as(t, ADMIN, false), id, noteId)).rejects.toThrow(
 			refusal,
 		);
-		// Right address, never confirmed.
-		await expect(calls[name](as(t, ADMIN, false), id)).rejects.toThrow(refusal);
 		// No admin configured: nobody is one, whatever their address.
 		vi.stubEnv("ADMIN_EMAIL", "");
-		await expect(calls[name](as(t, ADMIN), id)).rejects.toThrow(refusal);
-		await expect(calls[name](as(t, ""), id)).rejects.toThrow(refusal);
+		await expect(calls[name](as(t, ADMIN), id, noteId)).rejects.toThrow(
+			refusal,
+		);
+		await expect(calls[name](as(t, ""), id, noteId)).rejects.toThrow(refusal);
 
 		// And nothing happened.
 		vi.stubEnv("ADMIN_EMAIL", ADMIN);
+		expect(
+			await t.run((ctx) => ctx.db.query("accountNotes").collect()),
+		).toMatchObject([{ text: "kept" }]);
+		for (const table of ["adminLog", "suspensions"] as const) {
+			expect(await t.run((ctx) => ctx.db.query(table).collect())).toEqual([]);
+		}
+		expect(sent).toEqual([]);
 		const { page: accounts } = await as(t, ADMIN).query(
 			api.adminPanel.listAccounts,
 			page,
@@ -920,5 +950,170 @@ describe("activity and devices", () => {
 			"Chrome on Windows",
 		]);
 		expect(JSON.stringify(await detail())).not.toMatch(/203\.0|Mozilla/);
+	});
+});
+
+describe("looking after accounts and the service", () => {
+	test("notes and a suspension's reason stay with the account, and go with it", async () => {
+		vi.useFakeTimers();
+		const t = setup();
+		const owner = as(t, ADMIN);
+		const id = await addAuthUser(t, "bob@test.local");
+		const notes = async () =>
+			(await owner.query(api.adminPanel.accountDetail, { id })).notes;
+		await owner.mutation(api.adminPanel.addNote, { id, text: "  Asked.  " });
+		await owner.mutation(api.adminPanel.addNote, { id, text: "Answered." });
+		await expect(
+			owner.mutation(api.adminPanel.addNote, { id, text: "  " }),
+		).rejects.toThrow(/Write something/);
+		const [answered, asked] = await notes();
+		expect([answered.text, asked.text]).toEqual(["Answered.", "Asked."]);
+		await owner.mutation(api.adminPanel.deleteNote, { noteId: asked.id });
+		await owner.mutation(api.adminPanel.deleteNote, { noteId: asked.id });
+		expect(await notes()).toHaveLength(1);
+
+		await owner.mutation(api.adminPanel.setSuspended, {
+			id,
+			suspended: true,
+			reason: "Sharing the login",
+		});
+		expect(await accountOf(t, "bob@test.local")).toMatchObject({
+			isSuspended: true,
+			suspendedReason: "Sharing the login",
+		});
+		await owner.mutation(api.adminPanel.deleteAccount, { id });
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		for (const table of ["accountNotes", "suspensions"] as const) {
+			expect(await t.run((ctx) => ctx.db.query(table).collect())).toEqual([]);
+		}
+	});
+
+	test("an upload counts as stuck after a day without its file", async () => {
+		const t = setup();
+		const { id, who } = await signedIn(t, "bob@test.local");
+		await who.mutation(api.users.ensureViewer);
+		await t.run(async (ctx) => {
+			const user = await ctx.db
+				.query("users")
+				.withIndex("by_external_id", (q) =>
+					q.eq("authProvider", "better-auth").eq("externalId", id),
+				)
+				.unique();
+			if (!user) throw new Error("no user");
+			const book = { ownerId: user._id, title: "x", updatedAt: 1 };
+			const old = Date.now() - 2 * DAY;
+			await ctx.db.insert("books", { ...book, createdAt: old });
+			await ctx.db.insert("books", { ...book, createdAt: Date.now() });
+			await ctx.db.insert("books", { ...book, createdAt: old, epubKey: "k" });
+		});
+		expect(await accountOf(t, "bob@test.local")).toMatchObject({
+			bookCount: 3,
+			stuckUploads: 1,
+		});
+	});
+
+	test("the daily jobs report when they finish, and the sweep measures storage", async () => {
+		const t = setup();
+		const health = () => as(t, ADMIN).query(api.adminPanel.serviceHealth);
+		expect(await health()).toEqual({ storage: [], jobs: [] });
+		const file = (key: string, size: number) => ({
+			key,
+			size,
+			lastModified: "2026-01-01T00:00:00Z",
+		});
+		vi.spyOn(r2, "listMetadata").mockImplementation((async (
+			_ctx: unknown,
+			_limit: number,
+			cursor: string | null,
+		) =>
+			cursor
+				? { page: [file("other/file", 7)], isDone: true, continueCursor: "" }
+				: {
+						page: [file("books/gone/book.epub", 100), file("backup", 5)],
+						isDone: false,
+						continueCursor: "2",
+					}) as never);
+		await t.action(internal.maintenance.sweepOrphanedObjects);
+		await t.action(internal.maintenance.sweepOrphanedObjects); // same day
+		await t.mutation(internal.email.deleteOldEmails);
+		const { storage, jobs } = await health();
+		expect(storage).toEqual([
+			{ day: Math.floor(Date.now() / DAY) * DAY, bytes: 12, files: 2 },
+		]);
+		expect(jobs).toMatchObject([
+			{ name: "files", note: "Removed 1 leftover file" },
+			{ name: "emails" },
+		]);
+	});
+
+	test("shows every subscription someone had, and owns up when it can't look", async () => {
+		vi.stubEnv("POLAR_ORGANIZATION_TOKEN", "test");
+		const t = setup();
+		const { id, who } = await signedIn(t, "bob@test.local");
+		const userId = await who.mutation(api.users.ensureViewer);
+		const history = async () =>
+			(await as(t, ADMIN).query(api.adminPanel.accountDetail, { id }))
+				.subscriptions;
+		expect(await history()).toBeNull();
+		expect(await accountOf(t, "bob@test.local")).toMatchObject({
+			isBillingUnknown: true,
+		});
+
+		polarTest.register(t);
+		expect(await history()).toEqual([]);
+		const subscribe = (
+			subscriptionId: string,
+			startedAt: string,
+			more: object,
+		) =>
+			t.run((ctx) =>
+				ctx.runMutation(components.polar.lib.createSubscription, {
+					subscription: {
+						id: subscriptionId,
+						customerId: "cus_1",
+						createdAt: startedAt,
+						startedAt,
+						modifiedAt: null,
+						amount: 2000,
+						currency: "usd",
+						recurringInterval: "year",
+						status: "active",
+						currentPeriodStart: startedAt,
+						currentPeriodEnd: "2099-01-01T00:00:00Z",
+						cancelAtPeriodEnd: false,
+						endedAt: null,
+						productId: "prod_1",
+						checkoutId: null,
+						metadata: {},
+						...more,
+					},
+				} as never),
+			);
+		await t.run((ctx) =>
+			ctx.runMutation(components.polar.lib.insertCustomer, {
+				id: "cus_1",
+				userId,
+			}),
+		);
+		await subscribe("old", "2025-01-01T00:00:00Z", {
+			status: "canceled",
+			endedAt: "2026-01-01T00:00:00Z",
+		});
+		await subscribe("new", "2026-02-01T00:00:00Z", {});
+		expect(await history()).toMatchObject([
+			{ id: "new", status: "active", customerId: "cus_1", amountCents: 2000 },
+			{ id: "old", status: "canceled" },
+		]);
+	});
+
+	test("the owner can send themselves a test email", async () => {
+		const t = setup();
+		const send = () => as(t, ADMIN).action(api.adminPanel.sendTestEmail, {});
+		expect(await send()).toBe("sent");
+		expect(sent).toMatchObject([
+			{ to: ADMIN, subject: "Librium can send email" },
+		]);
+		vi.mocked(resend.sendEmail).mockRejectedValueOnce(new Error("down"));
+		expect(await send()).toBe("failed");
 	});
 });

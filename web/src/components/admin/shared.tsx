@@ -28,6 +28,8 @@ export type AdminSearch = {
 
 export type AccountList = { all: AdminAccount[]; isLoaded: boolean };
 export type SiteStatus = (typeof api.adminPanel.siteStatus)["_returnType"];
+export type ServiceHealth =
+	(typeof api.adminPanel.serviceHealth)["_returnType"];
 export type AdminEmail =
 	(typeof api.adminPanel.listEmails)["_returnType"]["page"][number];
 export type AdminAction =
@@ -61,7 +63,7 @@ export const NoticeContext = createContext<(notice: Notice | null) => void>(
 	() => {},
 );
 
-const errorText = (err: unknown): string =>
+export const errorText = (err: unknown): string =>
 	err instanceof ConvexError && typeof err.data === "string"
 		? err.data
 		: "Something went wrong. Nothing may have changed, so check and try again.";
@@ -224,6 +226,7 @@ const EMAIL_NAMES = {
 	invite: "Invite",
 	reset: "Password link",
 	verify: "Email confirmation",
+	test: "Test",
 };
 
 export const emailName = (email: AdminEmail): string => EMAIL_NAMES[email.kind];
