@@ -66,7 +66,7 @@ export const createAuth = (
 			revokeSessionsOnPasswordReset: true,
 			onPasswordReset: async ({ user }) => {
 				await requireActionCtx(ctx).runMutation(
-					internal.email.forgetPasswordLinksInternal,
+					internal.email.passwordChosenInternal,
 					{ externalId: user.id },
 				);
 			},
@@ -85,13 +85,21 @@ export const createAuth = (
 			},
 		},
 		emailVerification: {
-			sendVerificationEmail: async ({ user, url }) => {
-				await sendAuthEmail(requireActionCtx(ctx), {
+			// Also while it isn't required, so that few accounts are left to
+			// confirm when it becomes required.
+			sendOnSignUp: true,
+			expiresIn: 24 * 60 * 60,
+			sendVerificationEmail: async ({ user, token }) => {
+				const url = `${siteUrl}/confirm-email?token=${encodeURIComponent(token)}`;
+				const isQueued = await sendAuthEmail(requireActionCtx(ctx), {
 					externalId: user.id,
 					kind: "verify",
 					to: user.email,
 					...verifyEmailEmail(url),
 				});
+				if (isQueued) {
+					onLinkQueued?.();
+				}
 			},
 		},
 		// Throttle auth endpoints on deployed instances. `storage: "database"`
@@ -110,6 +118,7 @@ export const createAuth = (
 				// Each request emails someone. Tight cap so the endpoint can't be
 				// used to flood a victim's inbox (or burn the Resend quota).
 				"/request-password-reset": { window: 60, max: 5 },
+				"/send-verification-email": { window: 60, max: 5 },
 			},
 		},
 		databaseHooks: {

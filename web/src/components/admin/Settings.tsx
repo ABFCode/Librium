@@ -4,9 +4,23 @@ import { api } from "../../../convex/_generated/api";
 import { formatStorage } from "../../lib/quotaErrors";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
-import { Badge, Card, Quiet, type SiteStatus, useRun } from "./shared";
+import {
+	type AccountList,
+	Badge,
+	Card,
+	plural,
+	Quiet,
+	type SiteStatus,
+	useRun,
+} from "./shared";
 
-export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
+export const Settings = ({
+	status,
+	accounts,
+}: {
+	status: SiteStatus | undefined;
+	accounts: AccountList;
+}) => {
 	if (!status) {
 		return (
 			<Card title="Settings">
@@ -18,7 +32,7 @@ export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 		<div className="grid items-start gap-4 md:grid-cols-2">
 			<div className="space-y-4">
 				<SignUps status={status} />
-				<Setup status={status} />
+				<Setup status={status} accounts={accounts} />
 			</div>
 			<div className="space-y-4">
 				<Card title="Storage">
@@ -79,7 +93,14 @@ export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 	);
 };
 
-const Setup = ({ status }: { status: SiteStatus }) => {
+const Setup = ({
+	status,
+	accounts,
+}: {
+	status: SiteStatus;
+	accounts: AccountList;
+}) => {
+	const unconfirmed = accounts.all.filter((a) => !a.emailConfirmed).length;
 	const steps: { name: string; isDone: boolean; todo: string }[] = [
 		{
 			name: "Email",
@@ -94,7 +115,11 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 		{
 			name: "Email confirmation",
 			isDone: status.emailConfirmationRequired,
-			todo: "Not required yet, so people can sign up with an address that isn't theirs.",
+			todo: `Not required yet, so people can sign up with an address that isn't theirs. Set REQUIRE_EMAIL_VERIFICATION to true in Convex.${
+				accounts.isLoaded && unconfirmed
+					? ` ${plural(unconfirmed, "account")} would have to confirm at their next sign-in.`
+					: ""
+			}`,
 		},
 		{
 			name: "Storage limits",

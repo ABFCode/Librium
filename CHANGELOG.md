@@ -6,6 +6,8 @@
 - **Sign someone out everywhere** from the admin page, for a lost or shared device.
 - **Readers per day** starts counting with this version, as one plain number a day that doesn't say who read. The activity record keeps no address of a deleted account.
 - **The account list no longer repeats or skips someone** when an account is added or deleted while the admin page is open.
+- **Confirming an email address works from start to finish.** New people get a link when they sign up and see a "Check your email" page if confirming is required. The link opens a page on librium.dev that says it worked, or offers a new one. Signing in with an unconfirmed address offers the link again instead of a dead end, and choosing a password through an emailed link confirms the address too. The admin page lists unconfirmed accounts and can send the email again.
+- **Only a confirmed address can subscribe**, because the payment service finds customers by address.
 - **Access ends when it should.** Signing out everywhere, suspending or deleting now stops a device from saving anything at once, not up to 15 minutes later, and the admin page stops answering an ended session. Choosing a new password signs out every other device and ends every older link.
 - **Deleting an account can't stop halfway or hit a size limit.** Access ends and the address is free at once, and the library goes in batches in the background. Sent emails, which hold an address and often a link, are now deleted after a week.
 - **Invites say what really happened** when the email couldn't be sent, and an address no email could reach no longer leaves an unusable account behind.

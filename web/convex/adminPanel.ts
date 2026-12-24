@@ -571,6 +571,36 @@ export const sendPasswordLink = action({
 	},
 });
 
+/** Email someone the link that confirms their address again. */
+export const sendConfirmation = action({
+	args: { id: v.string() },
+	handler: async (ctx, args): Promise<LinkResult> => {
+		await requireAdmin(ctx);
+		const user = await requireAccount(ctx, args.id);
+		if (user.emailVerified) {
+			throw new ConvexError("That address is already confirmed.");
+		}
+		let isQueued = false;
+		try {
+			await createAuth(ctx, {
+				onLinkQueued: () => {
+					isQueued = true;
+				},
+			}).api.sendVerificationEmail({ body: { email: user.email } });
+		} catch (err) {
+			console.error("[librium] confirmation email failed:", err);
+		}
+		if (!isQueued) {
+			return isEmailConfigured() ? "failed" : "emailNotSetUp";
+		}
+		await ctx.runMutation(internal.adminLog.logInternal, {
+			action: "confirmationSent",
+			externalId: user._id,
+		});
+		return "sent";
+	},
+});
+
 /** Access ends at once. Books and reading data follow in the background. */
 export const deleteAccount = mutation({
 	args: { id: v.string() },

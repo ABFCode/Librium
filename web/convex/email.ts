@@ -145,10 +145,18 @@ export const forgetPasswordLinks = async (
 	}
 };
 
-export const forgetPasswordLinksInternal = internalMutation({
+/** The link that got them here was emailed, so the address is theirs. */
+export const passwordChosenInternal = internalMutation({
 	args: { externalId: v.string() },
 	handler: async (ctx, args) => {
 		await forgetPasswordLinks(ctx, args.externalId);
+		await ctx.runMutation(components.betterAuth.adapter.updateOne, {
+			input: {
+				model: "user",
+				where: [{ field: "_id", value: args.externalId }],
+				update: { emailVerified: true },
+			},
+		});
 	},
 });
 

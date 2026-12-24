@@ -2,6 +2,7 @@
 # exists, anything not listed here and not a file answers "not found".
 # src/test/pagesRouting.test.ts fails if a route is missing.
 /admin / 200
+/confirm-email / 200
 /forgot-password / 200
 /import / 200
 /library / 200

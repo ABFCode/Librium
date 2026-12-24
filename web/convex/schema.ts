@@ -289,6 +289,7 @@ const adminLog = defineTable({
 		v.literal("invited"),
 		v.literal("inviteResent"),
 		v.literal("passwordLinkSent"),
+		v.literal("confirmationSent"),
 		v.literal("suspended"),
 		v.literal("unsuspended"),
 		v.literal("supporterGiven"),

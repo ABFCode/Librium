@@ -9,6 +9,7 @@ import { authClient } from "../../lib/auth-client";
 import { Icon } from "../Icon";
 import { Modal } from "../Modal";
 import { RequireAuth } from "../RequireAuth";
+import { SendConfirmation } from "../SendConfirmation";
 import { AccountDetail } from "./AccountDetail";
 import { Accounts } from "./Accounts";
 import { Activity } from "./Activity";
@@ -59,41 +60,17 @@ const AdminGate = ({ search }: { search: AdminSearch }) => {
 
 const ConfirmEmail = () => {
 	const { data: session } = authClient.useSession();
-	const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">(
-		"idle",
-	);
-	const send = async () => {
-		if (!session) {
-			return;
-		}
-		setState("sending");
-		const result = await authClient
-			.sendVerificationEmail({
-				email: session.user.email,
-				callbackURL: `${window.location.origin}/admin`,
-			})
-			.catch(() => ({ error: true }));
-		setState(result.error ? "failed" : "sent");
-	};
 	return (
 		<Message>
 			<h1 className="text-xl text-[var(--ink)]">Confirm your email first</h1>
-			<p className="mt-2">
-				The admin page only opens for a confirmed address. We'll send you a link
-				that brings you back here.
+			<p className="mt-2 mb-5">
+				The admin page only opens for a confirmed address. Open the link we send
+				you, then come back here.
 			</p>
-			<button
-				type="button"
-				className="btn btn-primary mt-5"
-				disabled={state === "sending" || state === "sent"}
-				onClick={() => void send()}
-			>
-				{state === "sent" ? "Link sent" : "Send the link"}
-			</button>
-			<p className="mt-3" role="status">
-				{state === "sent" ? "Check your inbox, then open the link." : null}
-				{state === "failed" ? "That didn't send. Try again." : null}
-			</p>
+			<SendConfirmation
+				email={session?.user.email ?? ""}
+				label="Send the link"
+			/>
 		</Message>
 	);
 };
@@ -189,7 +166,9 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 					<Emails accounts={accounts} status={siteStatus} />
 				) : null}
 				{tab === "activity" ? <Activity accounts={accounts} /> : null}
-				{tab === "settings" ? <Settings status={siteStatus} /> : null}
+				{tab === "settings" ? (
+					<Settings accounts={accounts} status={siteStatus} />
+				) : null}
 			</div>
 			<div className="pointer-events-none fixed inset-x-4 bottom-6 z-[60] flex justify-center">
 				<div

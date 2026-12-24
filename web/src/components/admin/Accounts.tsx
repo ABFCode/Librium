@@ -30,6 +30,11 @@ const FILTERS: {
 	{ key: "invited", label: "Invited", matches: (a) => a.isInvitePending },
 	{ key: "expired", label: "Expired invites", matches: isInviteExpired },
 	{
+		key: "unconfirmed",
+		label: "Email not confirmed",
+		matches: (a) => !a.emailConfirmed,
+	},
+	{
 		key: "supporters",
 		label: "Supporters",
 		matches: (a) => a.plan === "supporter",
@@ -293,9 +298,14 @@ const AccountTableRow = ({
 					<AccountLink account={account} className="font-medium" />
 					<AccountBadges account={account} />
 				</div>
-				{realName(account) ? (
+				{realName(account) || !account.emailConfirmed ? (
 					<div className="mt-0.5 text-xs text-[var(--muted)]">
-						{realName(account)}
+						{[
+							realName(account),
+							account.emailConfirmed ? null : "Email not confirmed",
+						]
+							.filter(Boolean)
+							.join(" · ")}
 					</div>
 				) : null}
 				{problem ? (

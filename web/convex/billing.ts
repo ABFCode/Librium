@@ -1,4 +1,5 @@
 import { Polar } from "@convex-dev/polar";
+import { ConvexError } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { DataModel, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
@@ -62,6 +63,17 @@ export const viewerBillingInfo = internalQuery({
 		}
 		const userId = await requireViewerUserId(ctx);
 		const user = await ctx.db.get(userId);
+		// Polar finds customers by address, so an unconfirmed one could be
+		// someone else's, subscription and receipts included.
+		const authUser: { emailVerified: boolean } | null =
+			user &&
+			(await ctx.runQuery(components.betterAuth.adapter.findOne, {
+				model: "user",
+				where: [{ field: "_id", value: user.externalId }],
+			}));
+		if (!authUser?.emailVerified) {
+			throw new ConvexError("Confirm your email address before subscribing.");
+		}
 		const email = user?.email ?? (await ctx.auth.getUserIdentity())?.email;
 		if (!email) {
 			throw new Error(
