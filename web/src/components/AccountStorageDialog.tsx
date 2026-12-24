@@ -1,9 +1,11 @@
 import { CheckoutLink, CustomerPortalLink } from "@convex-dev/polar/react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { authClient } from "../lib/auth-client";
 import { formatStorage } from "../lib/quotaErrors";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
+import { SendConfirmation } from "./SendConfirmation";
 
 type AccountStorageDialogProps = {
 	onClose: () => void;
@@ -30,6 +32,7 @@ export const AccountStorageDialog = ({
 }: AccountStorageDialogProps) => {
 	const storage = useQuery(api.quota.getStorage);
 	const billing = useQuery(api.billing.getConfig);
+	const user = authClient.useSession().data?.user;
 
 	const isSupporter = storage?.plan === "supporter";
 	const used = storage?.usedBytes ?? null;
@@ -160,6 +163,14 @@ export const AccountStorageDialog = ({
 							Billing and cancellation are handled by Polar. Cancelling doesn't
 							remove your books.
 						</p>
+					</>
+				) : checkoutReady && user && !user.emailVerified ? (
+					<>
+						<p className="mb-3 text-sm text-[var(--muted)]">
+							Confirm your email address to become a supporter. We'll send a
+							link to <span className="break-all">{user.email}</span>.
+						</p>
+						<SendConfirmation email={user.email} label="Send the link" />
 					</>
 				) : checkoutReady && billing?.supporterProductId ? (
 					<>

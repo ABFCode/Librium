@@ -290,6 +290,7 @@ const Attention = ({
 	const spam = count(isSpam);
 	const lostEmails = count((a) => Boolean(a.lastEmail?.isProblem)) - spam;
 	const staleInvites = count(isInviteExpired);
+	const unconfirmed = count((a) => !a.emailConfirmed);
 	const nearlyFull = status?.storageLimitsOn ? count(isNearlyFull) : 0;
 	const unknownPlans = count((a) => a.isBillingUnknown);
 	const items: { text: string; search: AdminSearch }[] = [];
@@ -309,6 +310,12 @@ const Attention = ({
 		items.push({
 			text: `${plural(spam, "account")} marked our last email as spam`,
 			search: { tab: "accounts", show: "email" },
+		});
+	}
+	if (status?.emailConfirmationRequired && unconfirmed) {
+		items.push({
+			text: `${plural(unconfirmed, "account")} can't sign in before confirming their email`,
+			search: { tab: "accounts", show: "unconfirmed" },
 		});
 	}
 	if (staleInvites) {

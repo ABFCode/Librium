@@ -4,6 +4,7 @@ import { render } from "vitest-browser-react";
 import { AccountStorageDialog } from "../components/AccountStorageDialog";
 
 const state = vi.hoisted(() => ({
+	emailVerified: true,
 	storage: null as unknown,
 	billing: null as unknown,
 }));
@@ -24,6 +25,17 @@ vi.mock("convex/react", async () => {
 		},
 	};
 });
+
+vi.mock("../lib/auth-client", () => ({
+	authClient: {
+		useSession: () => ({
+			data: {
+				user: { email: "me@test.local", emailVerified: state.emailVerified },
+			},
+		}),
+		sendVerificationEmail: vi.fn(async () => ({ error: null })),
+	},
+}));
 
 // Polar's real components need a live ConvexProvider (they resolve their own
 // convex/react instance, past this file's mock). The dialog's job is choosing
@@ -52,6 +64,7 @@ const baseStorage = {
 
 describe("AccountStorageDialog", () => {
 	beforeEach(() => {
+		state.emailVerified = true;
 		state.storage = null;
 		state.billing = null;
 	});
@@ -131,5 +144,16 @@ describe("AccountStorageDialog", () => {
 		await render(<AccountStorageDialog onClose={onClose} />);
 		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("asks for a confirmed email before offering checkout", async () => {
+		state.emailVerified = false;
+		state.storage = { ...baseStorage };
+		state.billing = { configured: true, supporterProductId: "p", price: null };
+		const screen = await render(<AccountStorageDialog onClose={() => {}} />);
+		await expect.element(screen.getByText(/Confirm your email/)).toBeVisible();
+		expect(screen.getByText("Become a supporter").query()).toBeNull();
+		await screen.getByRole("button", { name: "Send the link" }).click();
+		await expect.element(screen.getByText(/Check your inbox/)).toBeVisible();
 	});
 });

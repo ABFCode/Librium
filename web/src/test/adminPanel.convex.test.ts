@@ -94,13 +94,11 @@ const accountOf = async (t: T, email: string) => {
 type Mail = { to: string; subject: string; text: string };
 let sent: Mail[] = [];
 /** The link in the last email, which must be the only one in it. */
-const lastToken = () => {
+const lastToken = (page = "reset-password") => {
 	const links = sent[sent.length - 1].text.match(/https?:\S+/g) ?? [];
 	expect(links).toHaveLength(1);
 	const link = new URL(links[0] ?? "");
-	expect(link.origin + link.pathname).toBe(
-		"http://localhost:3000/reset-password",
-	);
+	expect(link.origin + link.pathname).toBe(`http://localhost:3000/${page}`);
 	return link.searchParams.get("token");
 };
 
@@ -131,6 +129,8 @@ const calls: Record<
 		who.mutation(api.adminPanel.setSuspended, { id, suspended: true }),
 	sendPasswordLink: (who, id) =>
 		who.action(api.adminPanel.sendPasswordLink, { id }),
+	sendConfirmation: (who, id) =>
+		who.action(api.adminPanel.sendConfirmation, { id }),
 	deleteAccount: (who, id) =>
 		who.mutation(api.adminPanel.deleteAccount, { id }),
 };
@@ -648,6 +648,67 @@ describe("password links", () => {
 			id,
 		});
 		expect(detail.devices).toEqual([]);
+	});
+});
+
+describe("confirming an email address", () => {
+	const email = "sam@test.local";
+	const password = "a-password";
+	const signUp = async (t: T) => {
+		await as(t, ADMIN).mutation(api.adminPanel.setSignupsOpen, { open: true });
+		return await post(t, "/sign-up/email", { name: "Sam", email, password });
+	};
+	const signIn = (t: T) => post(t, "/sign-in/email", { email, password });
+	const confirm = async (t: T, token: string | null) =>
+		(await t.fetch(`/api/auth/verify-email?token=${token}`)).status;
+
+	test("is asked for at sign-up, and unlocks signing in when required", async () => {
+		vi.stubEnv("REQUIRE_EMAIL_VERIFICATION", "true");
+		const t = setup();
+		expect((await signUp(t)).body.token).toBeNull();
+		expect(sent.map((mail) => mail.subject)).toEqual([
+			"Confirm your Librium email",
+		]);
+		const first = lastToken("confirm-email");
+		expect((await signIn(t)).body.code).toBe("EMAIL_NOT_VERIFIED");
+
+		// The first link runs out, so the owner sends another.
+		vi.useFakeTimers({ now: Date.now() + 2 * DAY, toFake: ["Date"] });
+		expect(await confirm(t, first)).toBe(401);
+		const { id, emailConfirmed } = await accountOf(t, email);
+		expect(emailConfirmed).toBe(false);
+		const resend = () =>
+			as(t, ADMIN).action(api.adminPanel.sendConfirmation, { id });
+		expect(await resend()).toBe("sent");
+		expect(await confirm(t, lastToken("confirm-email"))).toBe(200);
+		expect((await signIn(t)).status).toBe(200);
+		await expect(resend()).rejects.toThrow(/already confirmed/);
+	});
+
+	test("choosing a password through an emailed link confirms it too", async () => {
+		const t = setup();
+		expect((await signUp(t)).body.token).toBeTruthy();
+		const { id } = await accountOf(t, email);
+		await as(t, ADMIN).action(api.adminPanel.sendPasswordLink, { id });
+		await post(t, "/reset-password", {
+			token: lastToken(),
+			newPassword: "another-password",
+		});
+		expect((await accountOf(t, email)).emailConfirmed).toBe(true);
+	});
+
+	test("comes before paying, which finds customers by address", async () => {
+		const t = setup();
+		const { body } = await signUp(t);
+		const sam = t.withIdentity({ subject: body.user.id, email });
+		await sam.mutation(api.users.ensureViewer);
+		await expect(sam.query(internal.billing.viewerBillingInfo)).rejects.toThrow(
+			/Confirm your email/,
+		);
+		await confirm(t, lastToken("confirm-email"));
+		expect(await sam.query(internal.billing.viewerBillingInfo)).toMatchObject({
+			email,
+		});
 	});
 });
 

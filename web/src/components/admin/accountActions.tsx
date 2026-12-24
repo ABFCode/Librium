@@ -5,15 +5,25 @@ import type { AdminAccount } from "../../../convex/adminPanel";
 import { useDismissable } from "../../hooks/useDismissable";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
-import { plural, useRun } from "./shared";
+import { type Notice, plural, useRun } from "./shared";
 
-type Dialog = "link" | "delete" | "removeFree" | "suspend" | "signOut";
+type Dialog =
+	"link" | "confirmEmail" | "delete" | "removeFree" | "suspend" | "signOut";
 
 type Item = { label: string; danger?: boolean; onSelect: () => void };
+
+const notSent = (result: "failed" | "emailNotSetUp"): Notice => ({
+	kind: "error",
+	text:
+		result === "failed"
+			? "The email couldn't be sent. Try again in a minute."
+			: "Email isn't set up, so nothing was sent.",
+});
 
 /** Everything that can be done to one account, with its confirmations. */
 const useAccountActions = (account: AdminAccount) => {
 	const sendPasswordLink = useAction(api.adminPanel.sendPasswordLink);
+	const sendConfirmation = useAction(api.adminPanel.sendConfirmation);
 	const deleteAccount = useMutation(api.adminPanel.deleteAccount);
 	const setFreeSupporter = useMutation(api.adminPanel.setFreeSupporter);
 	const setSuspended = useMutation(api.adminPanel.setSuspended);
@@ -43,6 +53,12 @@ const useAccountActions = (account: AdminAccount) => {
 						}),
 				},
 	];
+	if (!account.emailConfirmed) {
+		items.unshift({
+			label: "Send confirmation email…",
+			onSelect: () => setDialog("confirmEmail"),
+		});
+	}
 	if (!account.isInvitePending) {
 		items.push({
 			label: "Sign out everywhere…",
@@ -102,17 +118,25 @@ const useAccountActions = (account: AdminAccount) => {
 					onConfirm={confirm(async () => {
 						const result = await sendPasswordLink({ id });
 						if (result !== "sent") {
-							return {
-								kind: "error",
-								text:
-									result === "failed"
-										? "The email couldn't be sent. Try again in a minute."
-										: "Email isn't set up, so nothing was sent.",
-							};
+							return notSent(result);
 						}
 						return account.isInvitePending
 							? `Sent the invite to ${email} again.`
 							: `Sent a password link to ${email}.`;
+					})}
+				/>
+			) : null}
+			{dialog === "confirmEmail" ? (
+				<ConfirmDialog
+					title="Send the confirmation email?"
+					message={`${email} will get a link that confirms the address is theirs. It works for a day.`}
+					confirmLabel="Send email"
+					onCancel={onCancel}
+					onConfirm={confirm(async () => {
+						const result = await sendConfirmation({ id });
+						return result === "sent"
+							? `Sent a confirmation email to ${email}.`
+							: notSent(result);
 					})}
 				/>
 			) : null}

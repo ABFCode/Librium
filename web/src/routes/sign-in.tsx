@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { SendConfirmation } from "../components/SendConfirmation";
 import { authClient } from "../lib/auth-client";
 
 export const Route = createFileRoute("/sign-in")({
@@ -12,9 +13,11 @@ function SignIn() {
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
+	const [isUnconfirmed, setIsUnconfirmed] = useState(false);
 
 	const submit = async () => {
 		setError(null);
+		setIsUnconfirmed(false);
 		setIsLoading(true);
 		try {
 			const result = await authClient.signIn.email({
@@ -23,7 +26,12 @@ function SignIn() {
 				fetchOptions: { throw: false },
 			});
 			if (result?.error) {
-				setError(result.error.message || "Unable to sign in");
+				setIsUnconfirmed(result.error.code === "EMAIL_NOT_VERIFIED");
+				setError(
+					result.error.code === "EMAIL_NOT_VERIFIED"
+						? "Confirm your email first. We sent you a link when you signed up."
+						: result.error.message || "Unable to sign in",
+				);
 				return;
 			}
 			navigate({ to: "/library" });
@@ -84,8 +92,11 @@ function SignIn() {
 						{isLoading ? "Signing in…" : "Sign in"}
 					</button>
 					{error ? (
-						<p className="text-sm text-[var(--danger)]">{error}</p>
+						<p className="text-sm text-[var(--danger)]" role="alert">
+							{error}
+						</p>
 					) : null}
+					{isUnconfirmed ? <SendConfirmation email={email} /> : null}
 					<p className="text-xs text-[var(--muted-2)]">
 						<Link className="underline" to="/forgot-password">
 							Forgot password?

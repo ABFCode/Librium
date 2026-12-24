@@ -264,6 +264,7 @@ const ACTION_TEXT: Record<AdminAction["action"], [string, string]> = {
 	invited: ["You invited", ""],
 	inviteResent: ["You sent", "the invite again"],
 	passwordLinkSent: ["You sent", "a password link"],
+	confirmationSent: ["You sent", "a link to confirm their email"],
 	suspended: ["You suspended", ""],
 	unsuspended: ["You lifted the suspension of", ""],
 	supporterGiven: ["You gave", "Supporter for free"],

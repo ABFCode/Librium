@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../convex/_generated/api";
+import { SendConfirmation } from "../components/SendConfirmation";
 import { authClient } from "../lib/auth-client";
 
 export const Route = createFileRoute("/sign-up")({
@@ -17,6 +18,7 @@ function SignUp() {
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
+	const [isConfirming, setIsConfirming] = useState(false);
 
 	const submit = async () => {
 		setError(null);
@@ -37,6 +39,11 @@ function SignUp() {
 				setError(message);
 				return;
 			}
+			// No session yet: their email has to be confirmed first.
+			if (!result.data?.token) {
+				setIsConfirming(true);
+				return;
+			}
 			navigate({ to: "/library" });
 		} catch (err) {
 			const message =
@@ -54,7 +61,31 @@ function SignUp() {
 	return (
 		<div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-6 py-12">
 			<div className="surface w-full max-w-sm p-8">
-				{signupEnabled === false ? (
+				{isConfirming ? (
+					<>
+						<h1 className="text-2xl">Check your email</h1>
+						<p className="mt-2 text-sm text-[var(--muted)]">
+							We sent a link to{" "}
+							<span className="break-all text-[var(--ink)]">{email}</span>. Open
+							it to confirm the address, then sign in.
+						</p>
+						<div className="mt-5">
+							<SendConfirmation email={email} />
+						</div>
+						<p className="mt-3 text-xs text-[var(--muted-2)]">
+							Already had an account with this email? Then no link comes, and
+							you can{" "}
+							<Link className="underline" to="/sign-in">
+								sign in
+							</Link>{" "}
+							or{" "}
+							<Link className="underline" to="/forgot-password">
+								reset your password
+							</Link>
+							.
+						</p>
+					</>
+				) : signupEnabled === false ? (
 					<>
 						<h1 className="text-2xl">Registration is closed</h1>
 						<p className="mt-2 text-sm text-[var(--muted)]">

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
@@ -338,4 +339,57 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await readerPage.goto("/sign-in");
 	await signInAsReader();
 	await expect(readerPage.getByText(/Invalid email or password/)).toBeVisible();
+});
+
+// Here because the setting applies to the whole backend, like sign-ups above.
+test("a new person confirms their email before they can sign in", async ({
+	page,
+}) => {
+	const email = `e2e-confirm-${stamp}@test.local`;
+	const secret = convex("env", "get", "BETTER_AUTH_SECRET").toString().trim();
+	convex("env", "set", "REQUIRE_EMAIL_VERIFICATION", "true");
+	try {
+		await page.goto("/sign-up");
+		await page.getByPlaceholder("Name").fill("Someone");
+		await page.getByPlaceholder("Email").fill(email);
+		await page.getByPlaceholder("Password").fill(password);
+		await page.getByRole("button", { name: "Create account" }).click();
+		await expect(
+			page.getByRole("heading", { name: "Check your email" }),
+		).toBeVisible();
+		await page.getByRole("link", { name: "sign in", exact: true }).click();
+		const signIn = async () => {
+			await page.getByPlaceholder("Email").fill(email);
+			await page.getByPlaceholder("Password").fill(password);
+			await page.getByRole("button", { name: "Sign in" }).click();
+		};
+		await signIn();
+		await expect(page.getByText(/Confirm your email first/)).toBeVisible();
+		await page.getByRole("button", { name: "Send the link again" }).click();
+		await expect(page.getByText(/Check your inbox/)).toBeVisible();
+
+		await page.goto("/confirm-email?token=not-a-real-one");
+		await expect(page.getByText("This link no longer works")).toBeVisible();
+
+		// No mail is sent here, so make the token the email would have carried.
+		const part = (value: object) =>
+			Buffer.from(JSON.stringify(value)).toString("base64url");
+		const now = Math.floor(Date.now() / 1000);
+		const unsigned = `${part({ alg: "HS256" })}.${part({ email, iat: now, exp: now + 600 })}`;
+		const signature = createHmac("sha256", secret)
+			.update(unsigned)
+			.digest("base64url");
+		await page.goto(`/confirm-email?token=${unsigned}.${signature}`);
+		await expect(
+			page.getByRole("heading", { name: "Email confirmed" }),
+		).toBeVisible();
+		await page
+			.locator(".surface")
+			.getByRole("link", { name: "Sign in" })
+			.click();
+		await signIn();
+		await page.waitForURL("**/library");
+	} finally {
+		convex("env", "remove", "REQUIRE_EMAIL_VERIFICATION");
+	}
 });

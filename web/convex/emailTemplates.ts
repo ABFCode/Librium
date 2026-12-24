@@ -81,7 +81,8 @@ export const verifyEmailEmail = (url: string) =>
 		intro: "Confirm that this email address belongs to your Librium account.",
 		button: "Confirm email",
 		url,
-		footer: "If you didn't create a Librium account, ignore this email.",
+		footer:
+			"The link works for a day. If you didn't create a Librium account, ignore this email.",
 	});
 
 /**
