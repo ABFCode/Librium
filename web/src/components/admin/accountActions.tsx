@@ -11,7 +11,12 @@ import { type Notice, plural, useRun } from "./shared";
 type Dialog =
 	"link" | "confirmEmail" | "delete" | "removeFree" | "suspend" | "signOut";
 
-type Item = { label: string; danger?: boolean; onSelect: () => void };
+type Item = {
+	label: string;
+	danger?: boolean;
+	isDrastic?: boolean;
+	onSelect: () => void;
+};
 
 const notSent = (result: "failed" | "emailNotSetUp"): Notice => ({
 	kind: "error",
@@ -71,6 +76,7 @@ const useAccountActions = (account: AdminAccount) => {
 			account.isSuspended
 				? {
 						label: "Lift suspension",
+						isDrastic: true,
 						onSelect: () =>
 							void run(async () => {
 								await setSuspended({ id, suspended: false });
@@ -80,11 +86,13 @@ const useAccountActions = (account: AdminAccount) => {
 				: {
 						label: "Suspend account…",
 						danger: true,
+						isDrastic: true,
 						onSelect: () => setDialog("suspend"),
 					},
 			{
 				label: "Delete account…",
 				danger: true,
+				isDrastic: true,
 				onSelect: () => setDialog("delete"),
 			},
 		);
@@ -290,21 +298,30 @@ export const AccountMenu = ({ account }: { account: AdminAccount }) => {
 	);
 };
 
-export const AccountButtons = ({ account }: { account: AdminAccount }) => {
+/** On the account's page, what locks someone out is kept apart from the rest. */
+export const AccountButtons = ({
+	account,
+	kind,
+}: {
+	account: AdminAccount;
+	kind: "helpful" | "drastic";
+}) => {
 	const { items, dialogs, isBusy } = useAccountActions(account);
 	return (
 		<div className="flex flex-wrap gap-2">
-			{items.map((item) => (
-				<button
-					key={item.label}
-					type="button"
-					className={`btn text-xs ${item.danger ? "btn-danger" : "btn-ghost"}`}
-					disabled={isBusy}
-					onClick={item.onSelect}
-				>
-					{item.label}
-				</button>
-			))}
+			{items
+				.filter((item) => Boolean(item.isDrastic) === (kind === "drastic"))
+				.map((item) => (
+					<button
+						key={item.label}
+						type="button"
+						className={`btn text-xs ${item.danger ? "btn-danger" : "btn-ghost"}`}
+						disabled={isBusy}
+						onClick={item.onSelect}
+					>
+						{item.label}
+					</button>
+				))}
 			{dialogs}
 		</div>
 	);

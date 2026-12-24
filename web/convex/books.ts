@@ -21,6 +21,7 @@ import {
 	quotaEnforced,
 } from "./quota";
 import { r2 } from "./r2";
+import { changeUsage } from "./usage";
 
 const metadataSchema = v.object({
 	title: v.string(),
@@ -103,6 +104,10 @@ export const registerImport = mutation({
 			createdAt: now,
 			updatedAt: now,
 		});
+		await changeUsage(ctx, userId, null, {
+			createdAt: now,
+			fileSize: args.fileSize,
+		});
 		await ctx.db.insert("userBooks", {
 			userId,
 			bookId,
@@ -165,7 +170,7 @@ export const attachFiles = mutation({
 				message: "Please reload Librium to finish this import.",
 			});
 		}
-		await requireBookOwner(ctx, args.bookId);
+		const { viewerId, book } = await requireBookOwner(ctx, args.bookId);
 		// Bind the keys to this book's own prefix. Without this an owner could
 		// attach another book's key (books/{otherId}/…) and then read that
 		// object via getEpubUrl/getCoverUrls, which only re-check row ownership.
@@ -186,6 +191,12 @@ export const attachFiles = mutation({
 				: {}),
 			updatedAt: now,
 		});
+		if (args.epubKey) {
+			await changeUsage(ctx, viewerId, book, {
+				...book,
+				epubKey: args.epubKey,
+			});
+		}
 		// Server time of the cover attach — the client stamps its local blob
 		// with this (not its own clock) so staleness comparisons stay on one
 		// clock.
@@ -276,6 +287,10 @@ export const attachVerified = internalMutation({
 					epubKey: undefined,
 					updatedAt: now,
 				});
+				await changeUsage(ctx, viewerId, book, {
+					...book,
+					epubKey: undefined,
+				});
 			}
 			return {
 				ok: false,
@@ -291,6 +306,11 @@ export const attachVerified = internalMutation({
 			// source file's name as provenance.)
 			fileSize: args.verifiedSize,
 			updatedAt: now,
+		});
+		await changeUsage(ctx, viewerId, book, {
+			...book,
+			epubKey: bookAssetKey(args.bookId, "epub"),
+			fileSize: args.verifiedSize,
 		});
 		return { ok: true, coverStamp: null };
 	},
@@ -437,7 +457,7 @@ export const deleteBookData = internalMutation({
 		bookId: v.id("books"),
 	},
 	handler: async (ctx, args) => {
-		const { book } = await requireBookOwner(ctx, args.bookId);
+		const { viewerId, book } = await requireBookOwner(ctx, args.bookId);
 		const userBooks = await ctx.db
 			.query("userBooks")
 			.withIndex("by_book", (q) => q.eq("bookId", args.bookId))
@@ -469,6 +489,7 @@ export const deleteBookData = internalMutation({
 			await ctx.db.delete(membership._id);
 		}
 		await ctx.db.delete(args.bookId);
+		await changeUsage(ctx, viewerId, book, null);
 		return { epubKey: book.epubKey, coverKey: book.coverKey };
 	},
 });

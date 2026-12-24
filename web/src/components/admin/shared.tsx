@@ -24,14 +24,21 @@ export type AdminSearch = {
 	show?: string;
 	// Accounts: the one account to show.
 	account?: string;
+	// Accounts: what is searched for and how it is sorted. Kept while looking at
+	// one account, so going back finds the same list.
+	q?: string;
+	sort?: string;
+	reverse?: boolean;
 };
 
 export type AccountList = { all: AdminAccount[]; isLoaded: boolean };
 export type SiteStatus = (typeof api.adminPanel.siteStatus)["_returnType"];
 export type ServiceHealth =
 	(typeof api.adminPanel.serviceHealth)["_returnType"];
-export type AdminEmail =
-	(typeof api.adminPanel.listEmails)["_returnType"]["page"][number];
+export type AdminEmail = Omit<
+	(typeof api.adminPanel.listEmails)["_returnType"]["page"][number],
+	"email"
+>;
 export type AdminAction =
 	(typeof api.adminPanel.listActions)["_returnType"]["page"][number];
 
@@ -154,14 +161,17 @@ export const AccountBadges = ({ account }: { account: AdminAccount }) => (
 export const AccountLink = ({
 	account,
 	className = "",
+	from,
 }: {
-	account: AdminAccount;
+	account: Pick<AdminAccount, "id" | "email">;
 	className?: string;
+	// The list to come back to.
+	from?: AdminSearch;
 }) => (
 	<Link
 		to="/admin"
-		search={{ tab: "accounts", account: account.id }}
-		className={`break-all hover:underline ${className}`}
+		search={{ ...from, tab: "accounts", account: account.id }}
+		className={`[overflow-wrap:anywhere] hover:underline ${className}`}
 	>
 		{account.email}
 	</Link>
@@ -262,98 +272,84 @@ export const emailProblemText = (email: AdminEmail): string | null => {
 	}
 };
 
-// Every entry reads as a sentence with the account in it.
-const ACTION_TEXT: Record<AdminAction["action"], [string, string]> = {
-	invited: ["You invited", ""],
-	inviteResent: ["You sent", "the invite again"],
-	passwordLinkSent: ["You sent", "a password link"],
-	confirmationSent: ["You sent", "a link to confirm their email"],
-	suspended: ["You suspended", ""],
-	unsuspended: ["You lifted the suspension of", ""],
-	supporterGiven: ["You gave", "Supporter for free"],
-	supporterRemoved: ["You removed free Supporter from", ""],
-	signedOut: ["You signed", "out everywhere"],
-	deleted: ["You deleted an account", ""],
-	signupsOpened: ["You opened sign-ups", ""],
-	signupsClosed: ["You closed sign-ups", ""],
+// As a sentence with the account in the middle, and on its own page without.
+const ACTION_TEXT: Record<AdminAction["action"], [string, string, string]> = {
+	joined: ["", "joined", "Joined"],
+	invited: ["You invited", "", "Invited"],
+	inviteResent: ["You sent", "the invite again", "Sent the invite again"],
+	passwordLinkSent: ["You sent", "a password link", "Sent a password link"],
+	confirmationSent: [
+		"You sent",
+		"a link to confirm their email",
+		"Sent a link to confirm their email",
+	],
+	suspended: ["You suspended", "", "Suspended"],
+	unsuspended: ["You lifted the suspension of", "", "Lifted the suspension"],
+	supporterGiven: ["You gave", "Supporter for free", "Gave free Supporter"],
+	supporterRemoved: [
+		"You removed free Supporter from",
+		"",
+		"Removed free Supporter",
+	],
+	signedOut: ["You signed", "out everywhere", "Signed out everywhere"],
+	deleted: ["You deleted an account", "", ""],
+	signupsOpened: ["You opened sign-ups", "", ""],
+	signupsClosed: ["You closed sign-ups", "", ""],
 };
 
-export type FeedEntry = {
-	id: string;
-	time: number;
-	before: string;
-	after: string;
-	accountId?: string;
-};
+export const Feed = ({ entries }: { entries: AdminAction[] }) => (
+	<ul className="divide-y divide-[var(--outline)] text-sm">
+		{entries.map((entry) => {
+			const [before, after] = ACTION_TEXT[entry.action];
+			return (
+				<FeedRow key={entry.id} time={entry.createdAt}>
+					{before}{" "}
+					{entry.externalId ? (
+						entry.email ? (
+							<AccountLink
+								account={{ id: entry.externalId, email: entry.email }}
+								className="font-medium"
+							/>
+						) : (
+							<span className="text-[var(--muted-2)]">a deleted account</span>
+						)
+					) : null}{" "}
+					{after}
+				</FeedRow>
+			);
+		})}
+	</ul>
+);
 
-export const actionEntry = (entry: AdminAction): FeedEntry => ({
-	id: entry.id,
-	time: entry.createdAt,
-	before: ACTION_TEXT[entry.action][0],
-	after: ACTION_TEXT[entry.action][1],
-	accountId: entry.externalId,
-});
-
-/**
- * What was done here plus everyone who signed up themselves, newest first.
- * `since` is how far back the actions go, so that older sign-ups don't pile up
- * under actions that haven't been loaded yet.
- */
-export const buildFeed = (
-	actions: AdminAction[],
-	accounts: AdminAccount[],
-	since = 0,
-): FeedEntry[] =>
-	[
-		...actions.map(actionEntry),
-		...accounts
-			.filter((account) => !account.wasInvited && account.createdAt >= since)
-			.map((account) => ({
-				id: `joined-${account.id}`,
-				time: account.createdAt,
-				before: "",
-				after: "joined",
-				accountId: account.id,
-			})),
-	].sort((a, b) => b.time - a.time);
-
-export const Feed = ({
+/** The same, on the account's own page, which already says whose it is. */
+export const AccountFeed = ({
 	entries,
-	accounts,
 }: {
-	entries: FeedEntry[];
-	accounts: AccountList;
-}) => {
-	const byId = new Map(accounts.all.map((account) => [account.id, account]));
-	return (
-		<ul className="divide-y divide-[var(--outline)] text-sm">
-			{entries.map((entry) => {
-				const account = entry.accountId ? byId.get(entry.accountId) : undefined;
-				return (
-					<li
-						key={entry.id}
-						className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5"
-					>
-						<span className="min-w-0">
-							{entry.before}{" "}
-							{account ? (
-								<AccountLink account={account} className="font-medium" />
-							) : entry.accountId ? (
-								<span className="text-[var(--muted-2)]">
-									{accounts.isLoaded ? "a deleted account" : "…"}
-								</span>
-							) : null}{" "}
-							{entry.after}
-						</span>
-						<time
-							className="shrink-0 text-xs text-[var(--muted-2)]"
-							dateTime={new Date(entry.time).toISOString()}
-						>
-							{formatDateTime(entry.time)}
-						</time>
-					</li>
-				);
-			})}
-		</ul>
-	);
-};
+	entries: Omit<AdminAction, "email">[];
+}) => (
+	<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
+		{entries.map((entry) => (
+			<FeedRow key={entry.id} time={entry.createdAt}>
+				{ACTION_TEXT[entry.action][2]}
+			</FeedRow>
+		))}
+	</ul>
+);
+
+const FeedRow = ({
+	time,
+	children,
+}: {
+	time: number;
+	children: React.ReactNode;
+}) => (
+	<li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
+		<span className="min-w-0">{children}</span>
+		<time
+			className="shrink-0 text-xs text-[var(--muted-2)]"
+			dateTime={new Date(time).toISOString()}
+		>
+			{formatDateTime(time)}
+		</time>
+	</li>
+);

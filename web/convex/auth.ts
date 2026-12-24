@@ -122,6 +122,17 @@ export const createAuth = (
 			},
 		},
 		databaseHooks: {
+			user: {
+				create: {
+					// Only sign-ups come through here. Invites make the user directly.
+					after: async (user) => {
+						await requireActionCtx(ctx).runMutation(
+							internal.adminLog.logInternal,
+							{ action: "joined", externalId: user.id },
+						);
+					},
+				},
+			},
 			session: {
 				create: {
 					// Every way in starts a session, so this is the one place to check.

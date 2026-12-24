@@ -54,7 +54,10 @@ const books = defineTable({
 	updatedAt: v.number(),
 })
 	.index("by_owner", ["ownerId", "updatedAt"])
-	.index("by_owner_hash", ["ownerId", "contentHash"]);
+	.index("by_owner_hash", ["ownerId", "contentHash"])
+	// Books whose file isn't in the cloud have no epubKey.
+	.index("by_owner_key", ["ownerId", "epubKey", "createdAt"])
+	.index("by_key", ["epubKey", "createdAt"]);
 
 const userBooks = defineTable({
 	userId: v.id("users"),
@@ -291,10 +294,11 @@ const accountEmails = defineTable({
 	.index("by_external_id", ["externalId"])
 	.index("by_outcome", ["outcome"]);
 
-// What was done on the admin page. Accounts are stored by id only, so a
+// What was done on the admin page, and who signed up. Accounts are stored by id only, so a
 // deleted account leaves no address behind.
 const adminLog = defineTable({
 	action: v.union(
+		v.literal("joined"),
 		v.literal("invited"),
 		v.literal("inviteResent"),
 		v.literal("passwordLinkSent"),
@@ -310,7 +314,9 @@ const adminLog = defineTable({
 	),
 	externalId: v.optional(v.string()),
 	createdAt: v.number(),
-}).index("by_external_id", ["externalId"]);
+})
+	.index("by_external_id", ["externalId"])
+	.index("by_created", ["createdAt"]);
 
 // One row per UTC day someone read, for the admin page's chart. A plain count:
 // nothing here says who read. See adminStats.ts.
@@ -341,8 +347,18 @@ const accountNotes = defineTable({
 	createdAt: v.number(),
 }).index("by_external_id", ["externalId"]);
 
+// Running totals per account. See usage.ts.
+const accountUsage = defineTable({
+	userId: v.id("users"),
+	books: v.number(),
+	bytes: v.number(),
+	// How many of the books they still have were added on each recent day (UTC).
+	addedDays: v.array(v.object({ day: v.number(), count: v.number() })),
+}).index("by_user", ["userId"]);
+
 export default defineSchema({
 	siteSettings,
+	accountUsage,
 	storageDays,
 	jobRuns,
 	accountNotes,

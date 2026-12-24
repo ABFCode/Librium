@@ -1,27 +1,23 @@
 import { usePaginatedQuery } from "convex-helpers/react";
 import { api } from "../../../convex/_generated/api";
-import { type AccountList, buildFeed, Card, Feed, Quiet } from "./shared";
+import { Card, Feed, Quiet } from "./shared";
 
 const PAGE_SIZE = 50;
 
-export const Activity = ({ accounts }: { accounts: AccountList }) => {
+export const Activity = () => {
 	const { results, status, loadMore } = usePaginatedQuery(
 		api.adminPanel.listActions,
 		{},
 		{ initialNumItems: PAGE_SIZE },
 	);
-	const isAll = status === "Exhausted";
-	const feed = buildFeed(
-		results,
-		accounts.all,
-		isAll ? 0 : results[results.length - 1]?.createdAt,
-	);
 	return (
 		<Card title="Activity">
-			{status === "LoadingFirstPage" || !accounts.isLoaded ? (
+			{status === "LoadingFirstPage" ? (
 				<Quiet>Loading…</Quiet>
+			) : results.length === 0 ? (
+				<Quiet>Nothing yet.</Quiet>
 			) : (
-				<Feed entries={feed} accounts={accounts} />
+				<Feed entries={results} />
 			)}
 			{status === "CanLoadMore" || status === "LoadingMore" ? (
 				<button

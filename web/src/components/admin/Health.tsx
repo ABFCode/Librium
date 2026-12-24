@@ -1,8 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { formatStorage } from "../../lib/quotaErrors";
 import {
-	type AccountList,
 	Badge,
 	Card,
 	DAY_MS,
@@ -38,15 +38,13 @@ export const overdueJobs = (health: ServiceHealth): string[] =>
 export const Health = ({
 	health,
 	status,
-	accounts,
 }: {
 	health: ServiceHealth | undefined;
 	status: SiteStatus;
-	accounts: AccountList;
 }) => {
 	const sendTestEmail = useAction(api.adminPanel.sendTestEmail);
 	const { run, isBusy } = useRun();
-	if (!health || !accounts.isLoaded) {
+	if (!health) {
 		return (
 			<Card title="Is everything working?">
 				<Quiet>Checking…</Quiet>
@@ -54,9 +52,9 @@ export const Health = ({
 		);
 	}
 	const overdue = overdueJobs(health);
-	const stuck = accounts.all.reduce((sum, a) => sum + a.stuckUploads, 0);
+	const stuck = health.stuckUploads;
 	const latest = health.storage[health.storage.length - 1];
-	const backedUp = accounts.all.reduce((sum, a) => sum + a.usedBytes, 0);
+
 	return (
 		<Card
 			title="Is everything working?"
@@ -90,7 +88,17 @@ export const Health = ({
 					<div className="flex items-center justify-between gap-4">
 						<span>Uploads</span>
 						<Badge tone={stuck ? "danger" : "ok"}>
-							{stuck ? `${stuck} stuck` : "None stuck"}
+							{stuck ? (
+								<Link
+									to="/admin"
+									search={{ tab: "accounts", show: "stuck" }}
+									className="hover:underline"
+								>
+									{stuck >= 100 ? "100 or more" : stuck} stuck
+								</Link>
+							) : (
+								"None stuck"
+							)}
 						</Badge>
 					</div>
 					<p className="mt-1 text-xs text-[var(--muted-2)]">
@@ -106,7 +114,7 @@ export const Health = ({
 					</div>
 					<p className="mt-1 text-xs text-[var(--muted-2)]">
 						{latest
-							? `${latest.files.toLocaleString()} files on ${new Date(latest.day + DAY_MS / 2).toLocaleDateString()}. Books take ${formatStorage(backedUp)} now, the rest is mostly covers.`
+							? `${latest.files.toLocaleString()} files on ${new Date(latest.day + DAY_MS / 2).toLocaleDateString()}. Covers included.`
 							: "Measured every morning, covers included."}
 					</p>
 				</li>

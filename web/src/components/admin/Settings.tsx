@@ -5,23 +5,9 @@ import { formatStorage } from "../../lib/quotaErrors";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
 import { Health } from "./Health";
-import {
-	type AccountList,
-	Badge,
-	Card,
-	plural,
-	Quiet,
-	type SiteStatus,
-	useRun,
-} from "./shared";
+import { Badge, Card, Quiet, type SiteStatus, useRun } from "./shared";
 
-export const Settings = ({
-	status,
-	accounts,
-}: {
-	status: SiteStatus | undefined;
-	accounts: AccountList;
-}) => {
+export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 	const health = useQuery(api.adminPanel.serviceHealth);
 	if (!status) {
 		return (
@@ -34,10 +20,10 @@ export const Settings = ({
 		<div className="grid items-start gap-4 md:grid-cols-2">
 			<div className="space-y-4">
 				<SignUps status={status} />
-				<Setup status={status} accounts={accounts} />
+				<Setup status={status} />
 			</div>
 			<div className="space-y-4">
-				<Health health={health} status={status} accounts={accounts} />
+				<Health health={health} status={status} />
 				<Card title="Storage">
 					<dl className="divide-y divide-[var(--outline)] text-sm">
 						{[
@@ -55,25 +41,11 @@ export const Settings = ({
 				<Card title="Where the rest lives">
 					<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
 						{[
-							[
-								"Convex",
-								"Database, logs and secrets",
-								"https://dashboard.convex.dev",
-							],
-							["Resend", "Email", "https://resend.com/emails"],
-							[
-								"Polar",
-								"Payments",
-								["live", "incomplete"].includes(status.payments)
-									? "https://polar.sh/dashboard"
-									: "https://sandbox.polar.sh/dashboard",
-							],
-							[
-								"Cloudflare",
-								"Website and book files",
-								"https://dash.cloudflare.com",
-							],
-						].map(([name, what, href]) => (
+							PLACES.convex,
+							PLACES.resend,
+							polarPlace(status),
+							PLACES.cloudflare,
+						].map(({ name, what, href }) => (
 							<li key={name}>
 								<a
 									href={href}
@@ -96,38 +68,64 @@ export const Settings = ({
 	);
 };
 
-const Setup = ({
-	status,
-	accounts,
-}: {
-	status: SiteStatus;
-	accounts: AccountList;
-}) => {
-	const unconfirmed = accounts.all.filter((a) => !a.emailConfirmed).length;
-	const steps: { name: string; isDone: boolean; todo: string }[] = [
+type Place = { name: string; what: string; href: string };
+
+const PLACES = {
+	convex: {
+		name: "Convex",
+		what: "Database, logs and secrets",
+		href: "https://dashboard.convex.dev",
+	},
+	resend: {
+		name: "Resend",
+		what: "Email",
+		href: "https://resend.com/webhooks",
+	},
+	cloudflare: {
+		name: "Cloudflare",
+		what: "Website and book files",
+		href: "https://dash.cloudflare.com",
+	},
+};
+
+const polarPlace = (status: SiteStatus): Place => ({
+	name: "Polar",
+	what: "Payments",
+	href: ["live", "incomplete"].includes(status.payments)
+		? "https://polar.sh/dashboard"
+		: "https://sandbox.polar.sh/dashboard",
+});
+
+const Setup = ({ status }: { status: SiteStatus }) => {
+	const steps: {
+		name: string;
+		isDone: boolean;
+		todo: string;
+		where: Place;
+	}[] = [
 		{
 			name: "Email",
 			isDone: status.emailConfigured,
 			todo: "Set RESEND_API_KEY in Convex. Without it nobody can be invited or reset a password.",
+			where: PLACES.convex,
 		},
 		{
 			name: "Bounce reports",
 			isDone: status.bounceReportsOn,
 			todo: "Add a webhook in Resend and put its secret in Convex as RESEND_WEBHOOK_SECRET. Then you see which emails never arrived.",
+			where: PLACES.resend,
 		},
 		{
 			name: "Email confirmation",
 			isDone: status.emailConfirmationRequired,
-			todo: `Not required yet, so people can sign up with an address that isn't theirs. Set REQUIRE_EMAIL_VERIFICATION to true in Convex.${
-				accounts.isLoaded && unconfirmed
-					? ` ${plural(unconfirmed, "account")} would have to confirm at their next sign-in.`
-					: ""
-			}`,
+			todo: "Not required yet, so people can sign up with an address that isn't theirs. Set REQUIRE_EMAIL_VERIFICATION to true in Convex. Anyone unconfirmed then has to confirm at their next sign-in.",
+			where: PLACES.convex,
 		},
 		{
 			name: "Storage limits",
 			isDone: status.storageLimitsOn,
-			todo: "Off, so one account can fill the storage you pay for.",
+			todo: "Off, so one account can fill the storage you pay for. Set QUOTA_ENFORCED to 1 in Convex.",
+			where: PLACES.convex,
 		},
 		{
 			name: "Payments",
@@ -136,6 +134,7 @@ const Setup = ({
 				status.payments === "test"
 					? "In test mode, so nobody can really pay for more storage."
 					: `Not finished, so nobody can pay for more storage. Convex still needs ${status.missingBillingSettings.join(", ")}.`,
+			where: polarPlace(status),
 		},
 	];
 	const left = steps.filter((step) => !step.isDone).length;
@@ -158,7 +157,17 @@ const Setup = ({
 							</Badge>
 						</div>
 						{step.isDone ? null : (
-							<p className="mt-1 text-xs text-[var(--muted-2)]">{step.todo}</p>
+							<p className="mt-1 text-xs text-[var(--muted-2)]">
+								{step.todo}{" "}
+								<a
+									href={step.where.href}
+									target="_blank"
+									rel="noreferrer"
+									className="whitespace-nowrap text-[var(--accent)] hover:underline"
+								>
+									Open {step.where.name}
+								</a>
+							</p>
 						)}
 					</li>
 				))}

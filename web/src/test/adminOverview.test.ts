@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AdminAccount } from "../../convex/adminPanel";
 import { axisTicks } from "../components/admin/charts";
 import { makeColumns } from "../components/admin/Overview";
-import { buildFeed } from "../components/admin/shared";
 import { toCsv } from "../lib/csv";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -42,33 +40,6 @@ describe("axis", () => {
 			expect(new Set(ticks).size).toBe(ticks.length);
 		},
 	);
-});
-
-describe("activity feed", () => {
-	const account = (id: string, createdAt: number, wasInvited = false) =>
-		({ id, createdAt, wasInvited }) as AdminAccount;
-
-	it("mixes in people who joined by themselves, but not those invited", () => {
-		const feed = buildFeed(
-			[
-				{
-					id: "1",
-					action: "invited",
-					externalId: "sam",
-					createdAt: 5,
-				} as never,
-			],
-			[account("sam", 5, true), account("eve", 9)],
-		);
-		expect(feed.map((entry) => entry.accountId)).toEqual(["eve", "sam"]);
-		// Their invite scrolled out of the loaded part: still not "joined".
-		expect(buildFeed([], [account("sam", 5, true)])).toEqual([]);
-	});
-
-	it("holds back older sign-ups until the actions around them are loaded", () => {
-		const feed = buildFeed([], [account("eve", 9), account("old", 2)], 5);
-		expect(feed.map((entry) => entry.accountId)).toEqual(["eve"]);
-	});
 });
 
 describe("spreadsheet export", () => {
