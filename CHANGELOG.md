@@ -1,24 +1,18 @@
 # Changelog
 
-## Unreleased
-- **Send an invite again.** On the admin page, someone who was invited and hasn't chosen a password yet can get the invite email again with a new 7-day link, instead of a password reset email that lasts an hour.
-- **The admin page is now a dashboard with tabs.** *Overview* has key numbers, charts of new accounts, readers per day and books added over 7 days, 30 days or 3 months, who read when, who stores the most, and a list of things that need attention. *Accounts* is a sortable table with search, filters and a spreadsheet export, and each account has its own page with usage, signed-in devices, emails and what was done to it. *Emails* lists every email and what became of it. *Activity* records what was done on the page and who joined. *Settings* has the sign-up switch and a checklist for opening to the public.
-- **Sign someone out everywhere** from the admin page, for a lost or shared device.
-- **Readers per day** starts counting with this version, as one plain number a day that doesn't say who read. The activity record keeps no address of a deleted account.
-- **The account list no longer repeats or skips someone** when an account is added or deleted while the admin page is open.
-- **Confirming an email address works from start to finish.** New people get a link when they sign up and see a "Check your email" page if confirming is required. The link opens a page on librium.dev that says it worked, or offers a new one. Signing in with an unconfirmed address offers the link again instead of a dead end, and choosing a password through an emailed link confirms the address too. The admin page lists unconfirmed accounts and can send the email again.
+## 0.21.0 - 2026-12-24
+- **The admin page is now a dashboard with tabs.** *Overview* has key numbers, charts over 7 days, 30 days or 3 months (new accounts, readers per day, books added, file storage), who read when, who stores the most, and what needs attention. *Accounts* is a sortable table with search, filters and a spreadsheet export. *Emails* lists every email and what became of it. *Activity* records what was done and who joined. *Settings* has the sign-up switch and a checklist for opening to the public.
+- **Every account has its own page** with usage, signed-in devices, emails, subscriptions, history and private notes.
+- **Suspend an account**, with a reason if you like. The person is signed out and can't sign in, add books or sync until you lift it. Nothing is deleted. You can also sign someone out everywhere, for a lost or shared device.
+- **Do one thing to several accounts:** select them to send invites or confirmations again, give free Supporter or suspend. Any that fail are named.
+- **See whether everything is working.** Settings shows when the daily jobs last finished and any stuck uploads, and can send a test email. Accounts show if an email bounced, couldn't be sent or was marked as spam. Bounces and spam reports need a webhook set up in Resend (`web/docs/email-setup.md`).
+- **Confirming an email address works from start to finish.** New people get a link when they sign up, and see a "Check your email" page if confirming is required. The link opens a page on librium.dev that says it worked, or offers a new one. Signing in with an unconfirmed address offers the link again instead of a dead end, and choosing a password through an emailed link confirms the address too.
 - **Only a confirmed address can subscribe**, because the payment service finds customers by address.
-- **The admin page is quicker.** It keeps running totals instead of reading everyone's whole library, and loads accounts only on the tabs that need them. An account's page, emails, activity and settings open without waiting for the full list. Your search, filter and sorting stay in the address, so going back finds the same list.
+- **Invites can be sent again** with a new 7-day link, say what really happened when the email couldn't be sent, and no longer leave an unusable account behind for an address no email could reach.
+- **Access ends when it should.** Signing out everywhere, suspending or deleting stops a device from saving anything at once, not up to 15 minutes later. Choosing a new password signs out every other device and ends every older link.
+- **Deleting an account can't stop halfway or hit a size limit.** Access ends and the address is free at once, and the library goes in batches in the background.
+- **Less is kept.** Sent emails, which hold an address and often a link, are deleted after a week. The activity record keeps no address of a deleted account, and readers per day is one plain number that doesn't say who read.
 - **Small text is easier to read** in the paper theme.
-- **Access ends when it should.** Signing out everywhere, suspending or deleting now stops a device from saving anything at once, not up to 15 minutes later, and the admin page stops answering an ended session. Choosing a new password signs out every other device and ends every older link.
-- **Deleting an account can't stop halfway or hit a size limit.** Access ends and the address is free at once, and the library goes in batches in the background. Sent emails, which hold an address and often a link, are now deleted after a week.
-- **Invites say what really happened** when the email couldn't be sent, and an address no email could reach no longer leaves an unusable account behind.
-- **Adding a book no longer counts as reading it** on the admin page, and readers per day is counted when someone reads instead of by a nightly job.
-- **Suspend an account.** It signs the person out, and they can't sign in, add books or sync until you lift it. Nothing is deleted. You can note a reason.
-- **See whether everything is working.** Settings shows when the daily jobs last finished, stuck uploads and total file storage, and can send a test email. Overview charts file storage and says when a job stops or an upload got stuck.
-- **More on each account's page:** private notes, and every subscription they ever had, with the number to find them in the payment service.
-- **Do one thing to several accounts:** select them in the table to send invites or confirmations again, give free Supporter or suspend. Any that fail are named.
-- **See when an email didn't arrive.** An account shows if its last invite, password or confirmation email bounced, couldn't be sent or was marked as spam. Bounces and spam reports need a webhook set up in Resend (`web/docs/email-setup.md`).
 - **Deploy note:** Convex deploys **before** the web client. Eight new tables, new indexes on books and reading progress. Afterwards run `usage:recountAll` and `adminLog:backfillJoined` once.
 
 ## 0.20.0 - 2026-12-24
