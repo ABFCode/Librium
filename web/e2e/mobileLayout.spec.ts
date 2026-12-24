@@ -42,28 +42,13 @@ test("library controls stay reachable at supported touch widths", async ({
 			.toBe(true);
 	}
 
-	// Coarse-pointer controls meet the 44px touch-target floor even though the
-	// visual chip itself stays compact for mouse users.
-	const chip = page.locator(".chip").first();
-	await expect(chip).toBeVisible();
-	expect(
-		await chip.evaluate((node) => node.getBoundingClientRect().height),
-	).toBeGreaterThanOrEqual(44);
-
 	await page.setViewportSize({ width: 320, height: 800 });
-	await page.getByRole("button", { name: "Library actions" }).click();
-	await expectInsideViewport(page.locator(".library-actions-menu"));
+	await page.getByRole("button", { name: "Your account" }).click();
+	await expectInsideViewport(page.locator(".account-menu"));
 	await expect(
-		page.getByRole("button", { name: "Account & storage…" }),
+		page.getByRole("button", { name: "Account & storage" }),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Library actions" }).click();
-
-	await page.getByRole("button", { name: "Collection", exact: true }).click();
-	await expectInsideViewport(page.locator(".library-collection-menu"));
-	await expect(
-		page.getByRole("button", { name: "Manage collections…" }),
-	).toBeVisible();
-	await page.getByRole("button", { name: "Collection", exact: true }).click();
+	await page.keyboard.press("Escape");
 
 	await page.goto("/import");
 	await page.locator('input[type="file"][accept*="epub"]').setInputFiles({
@@ -78,6 +63,20 @@ test("library controls stay reachable at supported touch widths", async ({
 	await page.goto("/library");
 	const card = page.locator(".book-card", { hasText: "Mobile Menu Fixture" });
 	await expect(card).toBeVisible({ timeout: 15_000 });
+	// Coarse-pointer controls meet the 44px touch-target floor.
+	for (const name of ["Select", /^Sort by/, /^Reading/]) {
+		const button = page.getByRole("button", { name, exact: true });
+		expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+	}
+	await page.getByRole("button", { name: /^Sort by/ }).click();
+	await expectInsideViewport(page.locator(".library-sort-menu"));
+	await page.keyboard.press("Escape");
+	await expect
+		.poll(() =>
+			page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+		)
+		.toBe(true);
+
 	await card.getByRole("button", { name: "Open menu" }).click();
 	await expectInsideViewport(page.locator(".book-menu"));
 	await expect(page.getByRole("button", { name: "Delete book" })).toBeVisible();

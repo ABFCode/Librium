@@ -26,8 +26,7 @@ const formatPrice = (price: {
 	return price.interval ? `${amount}/${price.interval}` : amount;
 };
 
-// Cloud storage + supporter panel (library toolbar → account button, or the
-// ⋯ menu). Reads are live Convex queries, so a checkout completing in
+// Cloud storage + supporter panel, from the menu behind your initial. Reads are live Convex queries, so a checkout completing in
 // another tab flips the plan here without a reload.
 export const AccountStorageDialog = ({
 	onClose,

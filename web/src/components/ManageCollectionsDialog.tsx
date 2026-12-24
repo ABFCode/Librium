@@ -7,6 +7,7 @@ type ManageCollectionsDialogProps = {
 	collections: LocalCollection[];
 	// Books per collection, for the count line and delete copy.
 	countByCollection: Map<string, number>;
+	onCreate: (name: string) => void;
 	onRename: (collectionKey: string, name: string) => void;
 	// Parent routes this through its confirm dialog before deleting.
 	onDelete: (collectionKey: string, name: string) => void;
@@ -16,12 +17,14 @@ type ManageCollectionsDialogProps = {
 export const ManageCollectionsDialog = ({
 	collections,
 	countByCollection,
+	onCreate,
 	onRename,
 	onDelete,
 	onClose,
 }: ManageCollectionsDialogProps) => {
 	const [editingKey, setEditingKey] = useState<string | null>(null);
 	const [editName, setEditName] = useState("");
+	const [newName, setNewName] = useState("");
 
 	const commitRename = (collectionKey: string) => {
 		const name = editName.trim();
@@ -42,10 +45,36 @@ export const ManageCollectionsDialog = ({
 			panelClassName="surface w-full max-w-sm p-6"
 		>
 			<h2 className="text-xl">Collections</h2>
-			<div className="mt-4 flex max-h-72 flex-col gap-1 overflow-auto">
+			<form
+				className="mt-4 flex gap-2"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (newName.trim()) {
+						onCreate(newName.trim());
+						setNewName("");
+					}
+				}}
+			>
+				<input
+					className="input h-10 min-w-0 flex-1 text-sm"
+					data-autofocus=""
+					aria-label="Name of a new collection"
+					placeholder="New collection…"
+					value={newName}
+					onChange={(event) => setNewName(event.target.value)}
+				/>
+				<button
+					type="submit"
+					className="btn btn-ghost"
+					disabled={!newName.trim()}
+				>
+					Create
+				</button>
+			</form>
+			<div className="mt-3 flex max-h-72 flex-col gap-1 overflow-auto">
 				{collections.length === 0 ? (
-					<p className="text-sm text-[var(--muted-2)]">
-						No collections yet. Create one from a book's menu.
+					<p className="px-2 text-sm text-[var(--muted-2)]">
+						Then use a book's menu to put it in.
 					</p>
 				) : (
 					collections.map((collection) => (

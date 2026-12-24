@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import { useCollectionSync } from "../hooks/useCollectionSync";
 import { useDismissable } from "../hooks/useDismissable";
 import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
+import { usePersistedState } from "../hooks/usePersistedState";
 import { useStatusSync } from "../hooks/useStatusSync";
 import { authClient } from "../lib/auth-client";
 import {
@@ -20,16 +21,26 @@ import { bookProgress } from "../lib/progress";
 import { seedBookFromR2 } from "../lib/seedBook";
 import { groupBySeries } from "../lib/series";
 import {
+	collectionShelf,
+	isShelf,
+	type LibrarySort,
+	type Shelf,
+	SORTS,
+	shelfCollection,
+} from "../lib/shelves";
+import {
 	effectiveStatus,
 	type ReadingStatus,
 	STATUS_OPTIONS,
+	statusLabel,
 } from "../lib/status";
-import { AccountStorageDialog } from "./AccountStorageDialog";
-import { BookCard, type LibraryBook } from "./BookCard";
+import { BookCard, BookRow, type LibraryBook } from "./BookCard";
 import { CollectionPickerDialog } from "./CollectionPickerDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { type EditableBook, EditBookDialog } from "./EditBookDialog";
-import { type LibrarySort, LibraryToolbar } from "./LibraryToolbar";
+import { LibraryScene, type SceneBook } from "./LibraryScene";
+import { LibraryShelves } from "./LibraryShelves";
+import { LibraryToolbar } from "./LibraryToolbar";
 import { ManageCollectionsDialog } from "./ManageCollectionsDialog";
 import { ReadingHistoryDialog } from "./ReadingHistoryDialog";
 import { RequireAuth } from "./RequireAuth";
@@ -38,6 +49,14 @@ import { RequireAuth } from "./RequireAuth";
 // covers the moment between a fresh import's local write and the reactive
 // remote list catching up.
 const PURGE_GRACE_MS = 60_000;
+
+// As many as stand side by side on a wide page.
+const MAX_SCENE_BOOKS = 12;
+
+const isSort = (value: string | null): value is LibrarySort =>
+	value !== null && value in SORTS;
+const isView = (value: string | null): value is "covers" | "list" =>
+	value === "covers" || value === "list";
 
 export function Library() {
 	const libraryDb = db;
@@ -114,41 +133,6 @@ export function Library() {
 		}
 		return set;
 	}, [localBooks]);
-
-	// Local storage usage. The estimate is origin-wide, so prefer the
-	// IndexedDB portion when the browser breaks it down (Chrome) — the
-	// total also counts service-worker caches and anything else ever
-	// stored on this origin.
-	const [storageUsage, setStorageUsage] = useState<number | null>(null);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the shelf changes, not on every render of the sampler closure
-	useEffect(() => {
-		let cancelled = false;
-		if (typeof navigator === "undefined" || !navigator.storage?.estimate) {
-			return;
-		}
-		const sample = () => {
-			void navigator.storage.estimate().then((est) => {
-				const detailed = (est as { usageDetails?: { indexedDB?: number } })
-					.usageDetails?.indexedDB;
-				const usage = detailed ?? est.usage;
-				if (!cancelled && typeof usage === "number") {
-					setStorageUsage(usage);
-				}
-			});
-		};
-		// Sample twice: an immediate estimate reads pre-compaction numbers right
-		// after bulk deletes; a delayed second pass catches the settled value.
-		const first = window.setTimeout(sample, 500);
-		const second = window.setTimeout(sample, 4000);
-		return () => {
-			cancelled = true;
-			window.clearTimeout(first);
-			window.clearTimeout(second);
-		};
-		// Re-measure only when the shelf actually changes — measuring on every
-		// IndexedDB write makes the figure visibly jitter. (The deps are the
-		// re-measure triggers, not captures — see biome-ignore above.)
-	}, [downloadedIds.size, books?.length]);
 
 	// Bulk operations (global; per-book actions live in each card's menu).
 	const [bulkStatus, setBulkStatus] = useState<string | null>(null);
@@ -283,12 +267,6 @@ export function Library() {
 		return true;
 	};
 
-	const handleDownloadAll = () => downloadBooks(books ?? []);
-	const handleRemoveAllDownloads = () =>
-		removeDownloadsFor(books ?? [], "Clear downloads");
-	const handleDeleteAllBooks = () =>
-		deleteBooks(books ?? [], "Delete all books");
-
 	// Durability escape hatch: pull raw EPUBs back out of R2 (egress is
 	// free). Sequential to keep the browser's multi-download prompt tame.
 	const exportBooks = async (list: LibraryBook[]) => {
@@ -310,8 +288,6 @@ export function Library() {
 		}
 		setBulkStatus(null);
 	};
-
-	const handleExportAll = () => exportBooks(books ?? []);
 
 	// ── Selection bulk actions ─────────────────────────────────────────────────
 	const selectedBooks = () =>
@@ -358,26 +334,46 @@ export function Library() {
 	const [localCoverUrls, setLocalCoverUrls] = useState<Record<string, string>>(
 		{},
 	);
+	// Kept while the picture is the same: a new URL for each write to the
+	// database would make every cover on the page blink.
+	const coverCache = useRef(new Map<string, { key: string; url: string }>());
 	useEffect(() => {
 		if (!localBooks) {
 			return;
 		}
-		const created: string[] = [];
+		const cache = coverCache.current;
 		const urls: Record<string, string> = {};
-		for (const b of localBooks) {
-			if (b.coverBlob) {
-				const url = URL.createObjectURL(b.coverBlob);
-				urls[b.bookId] = url;
-				created.push(url);
+		for (const { bookId, coverBlob, coverVersion } of localBooks) {
+			if (!coverBlob) {
+				continue;
+			}
+			const key = `${coverVersion ?? 0}:${coverBlob.size}`;
+			const cached = cache.get(bookId);
+			if (cached?.key !== key) {
+				if (cached) {
+					URL.revokeObjectURL(cached.url);
+				}
+				cache.set(bookId, { key, url: URL.createObjectURL(coverBlob) });
+			}
+			urls[bookId] = cache.get(bookId)?.url ?? "";
+		}
+		for (const [bookId, { url }] of cache) {
+			if (!urls[bookId]) {
+				URL.revokeObjectURL(url);
+				cache.delete(bookId);
 			}
 		}
 		setLocalCoverUrls(urls);
+	}, [localBooks]);
+	useEffect(() => {
+		const cache = coverCache.current;
 		return () => {
-			for (const url of created) {
+			for (const { url } of cache.values()) {
 				URL.revokeObjectURL(url);
 			}
+			cache.clear();
 		};
-	}, [localBooks]);
+	}, []);
 
 	const missingCoverIds = useMemo(
 		() => (books ?? []).map((b) => b._id).filter((id) => !localCoverUrls[id]),
@@ -551,83 +547,19 @@ export function Library() {
 		};
 	}, [remoteCoverUrls, remoteBooks]);
 	const [query, setQuery] = useState("");
-	const [sortBy, setSortBy] = useState<LibrarySort>("recent");
+	const [sortBy, setSortBy] = usePersistedState<LibrarySort>(
+		"library:order",
+		"added",
+		isSort,
+	);
+	const [view, setView] = usePersistedState("library:view", "covers", isView);
+	const [shelf, setShelf] = usePersistedState<Shelf>(
+		"library:shelf",
+		"all",
+		isShelf,
+	);
 	const [error, setError] = useState<string | null>(null);
 	const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
-	useEffect(() => {
-		if (typeof window === "undefined") {
-			return;
-		}
-		const saved = window.localStorage.getItem("library:sort");
-		if (
-			saved === "recent" ||
-			saved === "title" ||
-			saved === "author" ||
-			saved === "progress" ||
-			saved === "series"
-		) {
-			setSortBy(saved);
-		}
-	}, []);
-
-	useEffect(() => {
-		if (typeof window === "undefined") {
-			return;
-		}
-		window.localStorage.setItem("library:sort", sortBy);
-	}, [sortBy]);
-
-	// Shelf filters: status tab, active collection, downloaded-only. Persisted
-	// together (the sort chip has its own key for back-compat).
-	const [shelfStatus, setShelfStatus] = useState<"all" | ReadingStatus>("all");
-	const [collectionFilter, setCollectionFilter] = useState<string | null>(null);
-	const [downloadedOnly, setDownloadedOnly] = useState(false);
-
-	useEffect(() => {
-		if (typeof window === "undefined") {
-			return;
-		}
-		try {
-			const raw = window.localStorage.getItem("library:filters");
-			if (!raw) {
-				return;
-			}
-			const saved = JSON.parse(raw) as {
-				status?: string;
-				collectionKey?: string | null;
-				downloadedOnly?: boolean;
-			};
-			if (
-				saved.status === "all" ||
-				STATUS_OPTIONS.some((option) => option.key === saved.status)
-			) {
-				setShelfStatus(saved.status as "all" | ReadingStatus);
-			}
-			if (typeof saved.collectionKey === "string") {
-				setCollectionFilter(saved.collectionKey);
-			}
-			if (typeof saved.downloadedOnly === "boolean") {
-				setDownloadedOnly(saved.downloadedOnly);
-			}
-		} catch {
-			// Malformed saved state — defaults win.
-		}
-	}, []);
-
-	useEffect(() => {
-		if (typeof window === "undefined") {
-			return;
-		}
-		window.localStorage.setItem(
-			"library:filters",
-			JSON.stringify({
-				status: shelfStatus,
-				collectionKey: collectionFilter,
-				downloadedOnly,
-			}),
-		);
-	}, [shelfStatus, collectionFilter, downloadedOnly]);
 
 	// Local-first explicit reading status (LWW sync).
 	const { statusByBookId, setStatus } = useStatusSync({ canQuery });
@@ -646,7 +578,6 @@ export function Library() {
 	// bulk select); null = closed.
 	const [pickerBookIds, setPickerBookIds] = useState<string[] | null>(null);
 	const [isManageOpen, setIsManageOpen] = useState(false);
-	const [isAccountOpen, setIsAccountOpen] = useState(false);
 	const [historyBookId, setHistoryBookId] = useState<string | null>(null);
 	const historyBook = historyBookId
 		? (books?.find((book) => book._id === historyBookId) ?? null)
@@ -689,7 +620,6 @@ export function Library() {
 				pickerBookIds !== null ||
 				editingBookId !== null ||
 				isManageOpen ||
-				isAccountOpen ||
 				historyBookId !== null;
 			if (event.key === "Escape" && !overlayOpen) {
 				exitSelection();
@@ -703,7 +633,6 @@ export function Library() {
 		pickerBookIds,
 		editingBookId,
 		isManageOpen,
-		isAccountOpen,
 		historyBookId,
 		exitSelection,
 	]);
@@ -718,25 +647,30 @@ export function Library() {
 		return map;
 	}, [membershipsByBook]);
 
-	// A filter pointing at a collection that no longer exists (deleted here or
-	// elsewhere) silently resets — an empty ghost shelf would look like a bug.
+	// A shelf for a collection that no longer exists (deleted here or elsewhere)
+	// falls back to all books: an empty ghost shelf would look like a bug.
+	const shelfCollectionKey = shelfCollection(shelf);
 	useEffect(() => {
 		if (
-			collectionFilter !== null &&
+			shelfCollectionKey !== null &&
 			collections !== undefined &&
-			!collections.some((c) => c.clientKey === collectionFilter)
+			!collections.some((c) => c.clientKey === shelfCollectionKey)
 		) {
-			setCollectionFilter(null);
+			setShelf("all");
 		}
-	}, [collectionFilter, collections]);
+	}, [shelfCollectionKey, collections, setShelf]);
 
 	const progressByBookId = useMemo(() => {
-		const map = new Map<string, { progress: number; updatedAt?: number }>();
+		const map = new Map<
+			string,
+			{ progress: number; sectionIndex: number; lastReadAt: number | null }
+		>();
 		if (progressEntries) {
 			for (const entry of progressEntries) {
 				map.set(entry.bookId, {
 					progress: entry.progress,
-					updatedAt: entry.updatedAt,
+					sectionIndex: entry.lastSectionIndex,
+					lastReadAt: entry.lastReadAt ?? null,
 				});
 			}
 			return map;
@@ -752,7 +686,8 @@ export function Library() {
 					// Completed chapters + fraction of the current one — mirrors
 					// userBooks.listByUser.
 					progress: bookProgress(p.sectionIndex, p.sectionFraction ?? 0, total),
-					updatedAt: p.editedAt,
+					sectionIndex: p.sectionIndex,
+					lastReadAt: p.editedAt,
 				});
 			}
 		}
@@ -770,68 +705,95 @@ export function Library() {
 		return map;
 	}, [recentEntries]);
 
+	const byRecent = useCallback(
+		(a: LibraryBook, b: LibraryBook) => {
+			const aRank = recentOrder.get(a._id);
+			const bRank = recentOrder.get(b._id);
+			if (aRank !== undefined && bRank !== undefined) {
+				return aRank - bRank;
+			}
+			if (aRank !== undefined) {
+				return -1;
+			}
+			if (bRank !== undefined) {
+				return 1;
+			}
+			return (
+				(b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0)
+			);
+		},
+		[recentOrder],
+	);
+
+	const statusOf = useCallback(
+		(bookId: string): ReadingStatus =>
+			effectiveStatus(
+				statusByBookId.get(bookId) ?? null,
+				progressByBookId.get(bookId)?.progress ?? 0,
+			),
+		[statusByBookId, progressByBookId],
+	);
+
+	const shelfCounts = useMemo(() => {
+		if (!books) {
+			return undefined;
+		}
+		const counts = new Map<Shelf, number>([["all", books.length]]);
+		const add = (key: Shelf) => counts.set(key, (counts.get(key) ?? 0) + 1);
+		for (const book of books) {
+			add(statusOf(book._id));
+			if (downloadedIds.has(book._id)) {
+				add("device");
+			}
+			for (const key of membershipsByBook.get(book._id) ?? []) {
+				add(collectionShelf(key));
+			}
+		}
+		return counts;
+	}, [books, statusOf, downloadedIds, membershipsByBook]);
+
+	const search = query.trim().toLowerCase();
 	const filteredBooks = useMemo(() => {
 		if (!books) {
 			return [];
 		}
-		let next = books;
-		if (query.trim()) {
-			const lower = query.toLowerCase();
-			next = next.filter(
+		// A search looks through everything, whichever shelf is open.
+		if (search) {
+			return books.filter(
 				(book) =>
-					book.title.toLowerCase().includes(lower) ||
-					(book.author ?? "").toLowerCase().includes(lower),
+					book.title.toLowerCase().includes(search) ||
+					(book.author ?? "").toLowerCase().includes(search),
 			);
 		}
-		if (shelfStatus !== "all") {
-			next = next.filter(
-				(book) =>
-					effectiveStatus(
-						statusByBookId.get(book._id) ?? null,
-						progressByBookId.get(book._id)?.progress ?? 0,
-					) === shelfStatus,
-			);
+		if (shelf === "all") {
+			return books;
 		}
-		if (collectionFilter !== null) {
-			next = next.filter((book) =>
-				membershipsByBook.get(book._id)?.has(collectionFilter),
-			);
+		if (shelf === "device") {
+			return books.filter((book) => downloadedIds.has(book._id));
 		}
-		if (downloadedOnly) {
-			next = next.filter((book) => downloadedIds.has(book._id));
-		}
-		return next;
+		return shelfCollectionKey !== null
+			? books.filter((book) =>
+					membershipsByBook.get(book._id)?.has(shelfCollectionKey),
+				)
+			: books.filter((book) => statusOf(book._id) === shelf);
 	}, [
 		books,
-		query,
-		shelfStatus,
-		statusByBookId,
-		progressByBookId,
-		collectionFilter,
+		search,
+		shelf,
+		shelfCollectionKey,
+		statusOf,
 		membershipsByBook,
-		downloadedOnly,
 		downloadedIds,
 	]);
 
 	const sortedBooks = useMemo(() => {
 		const next = [...filteredBooks];
 		if (sortBy === "recent") {
-			next.sort((a, b) => {
-				const aRank = recentOrder.get(a._id);
-				const bRank = recentOrder.get(b._id);
-				if (aRank !== undefined && bRank !== undefined) {
-					return aRank - bRank;
-				}
-				if (aRank !== undefined) {
-					return -1;
-				}
-				if (bRank !== undefined) {
-					return 1;
-				}
-				return (
-					(b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0)
-				);
-			});
+			next.sort(byRecent);
+		} else if (sortBy === "added") {
+			next.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+		} else if (sortBy === "length") {
+			next.sort((a, b) => (b.sectionCount ?? 0) - (a.sectionCount ?? 0));
 		} else if (sortBy === "title" || sortBy === "series") {
 			// Series mode groups after sorting; title order is the stable base for
 			// the standalone tail.
@@ -846,7 +808,36 @@ export function Library() {
 			});
 		}
 		return next;
-	}, [filteredBooks, progressByBookId, recentOrder, sortBy]);
+	}, [filteredBooks, progressByBookId, byRecent, sortBy]);
+
+	// What to go on with: the books being read, or else some to begin.
+	const sceneBooks = useMemo((): SceneBook[] | undefined => {
+		// Before the progress is known, every book looks unread.
+		if (!books || (canQuery && !progressEntries && !localProgress)) {
+			return undefined;
+		}
+		const on = (status: ReadingStatus) =>
+			books.filter((book) => statusOf(book._id) === status);
+		const reading = on("reading").sort(byRecent);
+		const next = reading.length
+			? reading
+			: on("want").sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+		return (next.length ? next : [...books].sort(byRecent))
+			.slice(0, MAX_SCENE_BOOKS)
+			.map((book) => ({
+				book,
+				progress: progressByBookId.get(book._id)?.progress ?? 0,
+				sectionIndex: progressByBookId.get(book._id)?.sectionIndex ?? 0,
+			}));
+	}, [
+		books,
+		canQuery,
+		progressEntries,
+		localProgress,
+		statusOf,
+		byRecent,
+		progressByBookId,
+	]);
 
 	const handleDelete = useCallback(
 		async (bookId: string) => {
@@ -917,14 +908,16 @@ export function Library() {
 		[convex],
 	);
 
-	const renderCard = (book: LibraryBook) => {
-		const progress = progressByBookId.get(book._id);
+	const renderBook = (book: LibraryBook) => {
+		const Item = view === "list" ? BookRow : BookCard;
+		const entry = progressByBookId.get(book._id);
 		return (
-			<BookCard
+			<Item
 				key={book._id}
 				book={book}
-				coverUrl={coverUrls?.[book._id]}
-				progressPercent={progress ? Math.round(progress.progress * 100) : null}
+				coverUrl={coverUrls?.[book._id] ?? undefined}
+				progress={entry?.progress ?? 0}
+				lastReadAt={entry?.lastReadAt ?? null}
 				isDownloaded={downloadedIds.has(book._id)}
 				isDownloading={downloadingId === book._id}
 				isSelecting={isSelecting}
@@ -944,9 +937,39 @@ export function Library() {
 			/>
 		);
 	};
+	const renderBooks = (list: LibraryBook[]) =>
+		view === "list" ? (
+			<table className="book-table">
+				<thead>
+					<tr>
+						<th className="book-row-cover" />
+						<th>Title</th>
+						<th>Progress</th>
+						<th className="book-row-extra">Chapters</th>
+						<th className="book-row-extra">Last read</th>
+						<th className="book-row-menu">
+							<span className="sr-only">Menu</span>
+						</th>
+					</tr>
+				</thead>
+				<tbody>{list.map(renderBook)}</tbody>
+			</table>
+		) : (
+			<div className="book-grid">{list.map(renderBook)}</div>
+		);
+	const shelfName = search
+		? "Found"
+		: shelf === "all"
+			? "All books"
+			: shelf === "device"
+				? "On this device"
+				: shelfCollectionKey !== null
+					? (collections?.find((c) => c.clientKey === shelfCollectionKey)
+							?.name ?? "Collection")
+					: statusLabel(shelf as ReadingStatus);
 
 	return (
-		<RequireAuth>
+		<RequireAuth fallback={<LibraryPlaceholder />}>
 			{confirmRequest ? (
 				<ConfirmDialog
 					title={confirmRequest.title}
@@ -986,6 +1009,7 @@ export function Library() {
 				<ManageCollectionsDialog
 					collections={collections ?? []}
 					countByCollection={countByCollection}
+					onCreate={(name) => void createCollection(name)}
 					onRename={(key, name) => void renameCollection(key, name)}
 					onDelete={(key, name) => {
 						// Close Manage before confirming: both use `fixed inset-0 z-50`,
@@ -1007,9 +1031,6 @@ export function Library() {
 					onClose={() => setIsManageOpen(false)}
 				/>
 			) : null}
-			{isAccountOpen ? (
-				<AccountStorageDialog onClose={() => setIsAccountOpen(false)} />
-			) : null}
 			{historyBook ? (
 				<ReadingHistoryDialog
 					bookId={historyBook._id}
@@ -1018,225 +1039,209 @@ export function Library() {
 					onClose={() => setHistoryBookId(null)}
 				/>
 			) : null}
-			<div className="min-h-screen px-6 pb-16 pt-8">
-				<div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-					<LibraryToolbar
-						bookCount={books ? books.length : null}
-						downloadedCount={downloadedIds.size}
-						storageUsage={storageUsage}
-						query={query}
-						onQueryChange={setQuery}
-						sortBy={sortBy}
-						onSortByChange={setSortBy}
-						isSelecting={isSelecting}
-						onToggleSelecting={() =>
-							isSelecting ? exitSelection() : setIsSelecting(true)
-						}
-						bulkStatus={bulkStatus}
-						onDownloadAll={() => void handleDownloadAll()}
-						onRemoveAllDownloads={() => void handleRemoveAllDownloads()}
-						onExportAll={() => void handleExportAll()}
-						onDeleteAllBooks={() => void handleDeleteAllBooks()}
-						shelfStatus={shelfStatus}
-						onShelfStatusChange={setShelfStatus}
-						downloadedOnly={downloadedOnly}
-						onToggleDownloadedOnly={() => setDownloadedOnly((prev) => !prev)}
-						collectionFilter={collectionFilter}
-						onCollectionFilterChange={setCollectionFilter}
-						collections={collections ?? []}
-						countByCollection={countByCollection}
-						onManageCollections={() => setIsManageOpen(true)}
-						onOpenAccount={() => setIsAccountOpen(true)}
-					/>
-					{pendingUploadSync.pendingCount > 0 ? (
-						<div className="surface-soft flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-							<div className="min-w-0 flex-1">
-								<div className="font-medium text-[var(--ink)]">
-									{pendingUploadSync.isRetrying
-										? "Backing up your library…"
-										: `${pendingUploadSync.pendingCount} book${pendingUploadSync.pendingCount === 1 ? "" : "s"} readable here — cloud backup pending`}
-								</div>
-								{pendingUploadSync.lastError ? (
-									<div className="mt-0.5 truncate text-xs text-[var(--danger)]">
-										{pendingUploadSync.lastError}
-									</div>
-								) : null}
-							</div>
-							<button
-								type="button"
-								className="btn btn-ghost text-xs"
-								disabled={pendingUploadSync.isRetrying}
-								onClick={() => void pendingUploadSync.retryAll()}
-							>
-								Retry backup
-							</button>
-						</div>
-					) : null}
-					{isSelecting ? (
-						<div className="surface-soft flex flex-wrap items-center gap-2 px-3 py-2">
-							<span className="text-sm text-[var(--muted)]">
-								{selectedIds.size} selected
-							</span>
-							<button
-								type="button"
-								className="chip"
-								// Only the currently visible (filtered) books — selecting
-								// invisible books would let a bulk action silently hit rows
-								// the user can't see or deselect.
-								onClick={() =>
-									setSelectedIds(new Set(filteredBooks.map((b) => b._id)))
+			<div className="library">
+				<LibraryScene books={sceneBooks} coverUrls={coverUrls} />
+				{books?.length === 0 ? null : (
+					<div className="library-body page-width">
+						<LibraryShelves
+							shelf={search ? null : shelf}
+							onShelfChange={(next) => {
+								setQuery("");
+								setShelf(next);
+							}}
+							counts={shelfCounts}
+							collections={collections ?? []}
+							onEditCollections={() => setIsManageOpen(true)}
+						/>
+						<main className="min-w-0">
+							<LibraryToolbar
+								title={shelfName}
+								query={query}
+								onQueryChange={setQuery}
+								sort={sortBy}
+								onSortChange={setSortBy}
+								view={view}
+								onViewChange={setView}
+								isSelecting={isSelecting}
+								onToggleSelecting={() =>
+									isSelecting ? exitSelection() : setIsSelecting(true)
 								}
-							>
-								Select all
-							</button>
-							<div className="ml-auto flex flex-wrap items-center gap-2">
-								<div className="relative" ref={markMenuRef}>
+							/>
+							{pendingUploadSync.pendingCount > 0 ? (
+								<div className="library-note">
+									<div className="min-w-0 flex-1">
+										<div className="font-medium">
+											{pendingUploadSync.isRetrying
+												? "Backing up your library…"
+												: `${pendingUploadSync.pendingCount} book${pendingUploadSync.pendingCount === 1 ? "" : "s"} not backed up yet. You can read ${pendingUploadSync.pendingCount === 1 ? "it" : "them"} on this device.`}
+										</div>
+										{pendingUploadSync.lastError ? (
+											<div className="mt-0.5 truncate text-xs text-[var(--danger)]">
+												{pendingUploadSync.lastError}
+											</div>
+										) : null}
+									</div>
 									<button
 										type="button"
 										className="btn btn-ghost text-xs"
-										disabled={selectedIds.size === 0}
-										onClick={() => setIsMarkMenuOpen((prev) => !prev)}
+										disabled={pendingUploadSync.isRetrying}
+										onClick={() => void pendingUploadSync.retryAll()}
 									>
-										Mark as…
+										Retry backup
 									</button>
-									{isMarkMenuOpen ? (
-										<div className="menu absolute left-0 top-9 z-20">
-											{STATUS_OPTIONS.map((option) => (
-												<button
-													type="button"
-													key={option.key}
-													className="menu-item"
-													onClick={() => {
-														setIsMarkMenuOpen(false);
-														for (const id of selectedIds) {
-															void setStatus(id, option.key);
-														}
-													}}
-												>
-													{option.label}
-												</button>
-											))}
-											<button
-												type="button"
-												className="menu-item"
-												onClick={() => {
-													setIsMarkMenuOpen(false);
-													for (const id of selectedIds) {
-														void setStatus(id, null);
-													}
-												}}
-											>
-												Automatic
-											</button>
-										</div>
-									) : null}
 								</div>
-								<button
-									type="button"
-									className="btn btn-ghost text-xs"
-									disabled={selectedIds.size === 0}
-									onClick={() => setPickerBookIds([...selectedIds])}
-								>
-									Add to collection…
-								</button>
-								<button
-									type="button"
-									className="btn btn-ghost text-xs"
-									disabled={bulkStatus !== null || selectedIds.size === 0}
-									title="Store the selected books' content on this device"
-									onClick={() => void handleSelectedDownload()}
-								>
-									Download
-								</button>
-								<button
-									type="button"
-									className="btn btn-ghost text-xs"
-									disabled={bulkStatus !== null || selectedIds.size === 0}
-									title="Save the selected books' EPUB files"
-									onClick={() => void handleSelectedExport()}
-								>
-									Export EPUBs
-								</button>
-								<button
-									type="button"
-									className="btn btn-ghost text-xs"
-									disabled={bulkStatus !== null || selectedIds.size === 0}
-									title="Free this device's storage; the books stay in the library"
-									onClick={() => void handleSelectedRemoveDownloads()}
-								>
-									Remove downloads
-								</button>
-								<button
-									type="button"
-									className="btn btn-danger text-xs"
-									disabled={bulkStatus !== null || selectedIds.size === 0}
-									title="Permanently delete the selected books, everywhere"
-									onClick={() => void handleSelectedDelete()}
-								>
-									Delete…
-								</button>
-							</div>
-						</div>
-					) : null}
-					{bulkStatus ? (
-						<p className="text-sm text-[var(--muted)]">{bulkStatus}</p>
-					) : null}
-					{error ? (
-						<p className="text-sm text-[var(--danger)]">{error}</p>
-					) : null}
-
-					{!books ? (
-						// Cover-shaped shimmer in the same grid the real shelf uses — the
-						// page keeps its structure while IndexedDB answers.
-						<div
-							role="status"
-							aria-label="Loading your library"
-							className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
-						>
-							{[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => (
+							) : null}
+							{bulkStatus ? (
+								<p className="library-note" role="status">
+									{bulkStatus}
+								</p>
+							) : null}
+							{error ? (
+								<p className="library-note text-[var(--danger)]" role="alert">
+									{error}
+								</p>
+							) : null}
+							{!books ? (
+								<PlaceholderBooks />
+							) : filteredBooks.length === 0 ? (
+								<p className="py-8 text-[var(--muted-2)]">
+									{search
+										? `No book matches "${query.trim()}".`
+										: "Nothing on this shelf yet."}
+								</p>
+							) : sortBy === "series" ? (
 								<div
-									key={`shelf-skeleton-${i}`}
-									className="animate-pulse"
-									style={{ opacity: 1 - i * 0.06 }}
+									className={`book-groups ${view === "list" ? "is-list" : ""}`}
 								>
-									<div className="book-cover-frame aspect-[2/3] w-full" />
-									<div className="mt-2 h-3 w-4/5 rounded-full bg-[color-mix(in_srgb,var(--surface-3)_65%,transparent)]" />
-									<div className="mt-1.5 h-3 w-1/2 rounded-full bg-[color-mix(in_srgb,var(--surface-3)_45%,transparent)]" />
+									{groupBySeries(sortedBooks).map((group) => (
+										<section
+											key={group.series ?? "::standalone"}
+											style={
+												{
+													"--books": group.series ? group.books.length : 99,
+												} as React.CSSProperties
+											}
+										>
+											<h3 className="book-group">
+												<b>{group.series ?? "Other books"}</b>
+												<span>{group.books.length}</span>
+											</h3>
+											{renderBooks(group.books)}
+										</section>
+									))}
 								</div>
-							))}
+							) : (
+								renderBooks(sortedBooks)
+							)}
+						</main>
+					</div>
+				)}
+				{isSelecting ? (
+					<div className="selection-bar">
+						<b>{selectedIds.size} selected</b>
+						<button
+							type="button"
+							className="tool"
+							// Only the books on screen: selecting others would let an action
+							// hit books that can't be seen or deselected.
+							onClick={() =>
+								setSelectedIds(new Set(filteredBooks.map((b) => b._id)))
+							}
+						>
+							Select all
+						</button>
+						<span className="selection-rule" />
+						<div className="relative" ref={markMenuRef}>
+							<button
+								type="button"
+								className="tool"
+								aria-expanded={isMarkMenuOpen}
+								disabled={selectedIds.size === 0}
+								onClick={() => setIsMarkMenuOpen((prev) => !prev)}
+							>
+								Move to shelf
+							</button>
+							{isMarkMenuOpen ? (
+								<div className="menu selection-menu">
+									{[
+										...STATUS_OPTIONS,
+										{ key: null, label: "Automatic" } as const,
+									].map((option) => (
+										<button
+											type="button"
+											key={option.label}
+											className="menu-item"
+											onClick={() => {
+												setIsMarkMenuOpen(false);
+												for (const id of selectedIds) {
+													void setStatus(id, option.key);
+												}
+											}}
+										>
+											{option.label}
+										</button>
+									))}
+								</div>
+							) : null}
 						</div>
-					) : books.length === 0 ? (
-						<div className="surface-soft rounded-2xl p-6">
-							<p className="text-sm text-[var(--muted)]">
-								No books yet. Upload your first EPUB to get started.
-							</p>
-						</div>
-					) : sortBy === "series" ? (
-						<div className="flex flex-col gap-8">
-							{groupBySeries(sortedBooks).map((group) => (
-								<section
-									key={group.series ?? "::standalone"}
-									className="flex flex-col gap-3"
-								>
-									<h2 className="text-lg">
-										{group.series ?? "Other books"}
-										<span className="ml-2 text-sm text-[var(--muted-2)]">
-											{group.books.length}
-										</span>
-									</h2>
-									<div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-										{group.books.map(renderCard)}
-									</div>
-								</section>
-							))}
-						</div>
-					) : (
-						<div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-							{sortedBooks.map(renderCard)}
-						</div>
-					)}
-				</div>
+						<button
+							type="button"
+							className="tool"
+							disabled={selectedIds.size === 0}
+							onClick={() => setPickerBookIds([...selectedIds])}
+						>
+							Add to collection
+						</button>
+						{(
+							[
+								["Download", handleSelectedDownload],
+								["Remove downloads", handleSelectedRemoveDownloads],
+								["Export EPUBs", handleSelectedExport],
+								["Delete", handleSelectedDelete],
+							] as const
+						).map(([label, run]) => (
+							<button
+								key={label}
+								type="button"
+								className={`tool ${label === "Delete" ? "text-[var(--danger)]" : ""}`}
+								disabled={bulkStatus !== null || selectedIds.size === 0}
+								onClick={() => void run()}
+							>
+								{label}
+							</button>
+						))}
+						<button type="button" className="tool" onClick={exitSelection}>
+							Done
+						</button>
+					</div>
+				) : null}
 			</div>
 		</RequireAuth>
 	);
 }
+
+/** Plain covers where the books will be, so nothing moves when they arrive. */
+const PlaceholderBooks = () => (
+	<div role="status" aria-label="Loading your library" className="book-grid">
+		{Array.from({ length: 12 }, (_, i) => (
+			<div
+				// biome-ignore lint/suspicious/noArrayIndexKey: identical placeholders
+				key={i}
+				className="book-placeholder"
+				style={{ opacity: 1 - i * 0.07 }}
+			/>
+		))}
+	</div>
+);
+
+const LibraryPlaceholder = () => (
+	<div className="library">
+		<LibraryScene books={undefined} coverUrls={{}} />
+		<div className="library-body page-width">
+			<div />
+			<main className="min-w-0 pt-16">
+				<PlaceholderBooks />
+			</main>
+		</div>
+	</div>
+);

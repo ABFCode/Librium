@@ -237,7 +237,9 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 	// Wait until B has observed the original membership, then queue a remove
 	// offline. A performs a remove + intentional re-add while B is stale.
 	await openCollectionPicker(deviceB);
-	const collectionB = deviceB.getByRole("button", { name: /Resilient shelf/ });
+	const collectionB = deviceB.getByRole("dialog").getByRole("button", {
+		name: /Resilient shelf/,
+	});
 	await expect(collectionB.locator(".menu-check svg")).toHaveCount(1, {
 		timeout: 20_000,
 	});
@@ -249,7 +251,9 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 	await deviceB.getByRole("button", { name: "Done", exact: true }).click();
 
 	await openCollectionPicker(deviceA);
-	const collectionA = deviceA.getByRole("button", { name: /Resilient shelf/ });
+	const collectionA = deviceA.getByRole("dialog").getByRole("button", {
+		name: /Resilient shelf/,
+	});
 	await collectionA.click();
 	await expect(collectionA.locator(".menu-check svg")).toHaveCount(0);
 	await expect

@@ -50,15 +50,15 @@ test("status shelves and collections organize the library", async ({
 	await openCardMenu(page, "E2E Fixture");
 	await page
 		.locator(".book-menu")
-		.getByRole("button", { name: "Abandoned" })
+		.getByRole("button", { name: "Dropped" })
 		.click();
 
-	// The Abandoned shelf shows it; Finished doesn't.
-	await page.getByRole("button", { name: "Abandoned" }).click();
+	// The Dropped shelf shows it; Finished doesn't.
+	await page.getByRole("button", { name: "Dropped" }).click();
 	await expect(cardFor(page, "E2E Fixture")).toBeVisible();
-	await page.getByRole("button", { name: "Finished" }).click();
+	await page.getByRole("button", { name: /^Finished/ }).click();
 	await expect(page.locator(".book-card")).toHaveCount(0);
-	await page.getByRole("button", { name: "All", exact: true }).click();
+	await page.getByRole("button", { name: /^All books/ }).click();
 	await expect(cardFor(page, "E2E Fixture")).toBeVisible();
 
 	// ── Create a collection from the picker and file the book ──────────────
@@ -70,28 +70,26 @@ test("status shelves and collections organize the library", async ({
 	await page.getByPlaceholder("New collection…").fill("Webnovels");
 	await page.getByRole("button", { name: "Create" }).click();
 	// The new collection appears checked (the book was added on create).
-	await expect(page.getByRole("button", { name: /Webnovels/ })).toBeVisible();
-	// exact: "Done" is a substring of the "Abandoned" shelf chip.
+	await expect(
+		page.getByRole("dialog").getByRole("button", { name: /Webnovels/ }),
+	).toBeVisible();
 	await page.getByRole("button", { name: "Done", exact: true }).click();
 
 	// ── Filter by the collection ────────────────────────────────────────────
-	await page.getByRole("button", { name: /^Collection$/ }).click();
 	await page.getByRole("button", { name: /Webnovels/ }).click();
 	await expect(cardFor(page, "E2E Fixture")).toBeVisible();
 	await expect(page.locator(".book-card")).toHaveCount(1);
 
 	// ── Everything survives a reload ────────────────────────────────────────
 	await page.reload();
-	// Collection filter persisted (chip shows the active collection) and the
-	// book still resolves into it once the sync plane rehydrates.
-	await expect(page.getByRole("button", { name: /Webnovels/ })).toBeVisible({
-		timeout: 15_000,
-	});
+	// The shelf is still open, and the book still resolves into it once the
+	// sync plane rehydrates.
+	await expect(
+		page.getByRole("button", { name: /Webnovels/, pressed: true }),
+	).toBeVisible({ timeout: 15_000 });
 	await expect(cardFor(page, "E2E Fixture")).toBeVisible({ timeout: 15_000 });
 
 	// The explicit status survived too.
-	await page.getByRole("button", { name: /Webnovels/ }).click();
-	await page.getByRole("button", { name: "All books" }).click();
-	await page.getByRole("button", { name: "Abandoned" }).click();
+	await page.getByRole("button", { name: "Dropped" }).click();
 	await expect(cardFor(page, "E2E Fixture")).toBeVisible();
 });

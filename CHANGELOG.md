@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **A new Library.** Mountains stand behind the book you're reading, and a traveller on the ridge shows how far you are. The sky follows the time of day and sets a light or dark look, or you choose one from the menu behind your initial. Below it, shelves and collections are always in view, one at a time, with covers or a list.
+- **Less to look at.** Sorting is one menu, with "Recently added" and "Length" as new choices. Account, sky, installing and signing out are behind your initial. "Select all" does what the separate buttons for downloading, exporting or deleting everything did. "Want to read" is now "Not started" and "Abandoned" is "Dropped".
+- **Searching looks through every shelf**, not only the one that is open. The page keeps its shape while it loads instead of saying "Loading…".
 - **Renaming a bookmark changes that bookmark.** It used to be replaced by a new one, so another device could show both names for a moment, renaming it on two offline devices left two bookmarks, and it moved to the end of the list.
 
 ## 0.22.0 - 2026-12-24

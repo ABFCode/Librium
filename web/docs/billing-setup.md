@@ -48,7 +48,7 @@ Webhook (subscription state reaches Convex ONLY via this — checkout will
 
 1. `npx convex deploy -y` (already done if you followed the release
    ordering).
-2. On the live site: Library → ⋯ → Account & storage → **Become a
+2. On the live site: your initial → Account & storage → **Become a
    supporter** → pay with a test card.
 3. Verify the dialog flips to plan **Supporter** (webhook round-trip).
 4. **Manage subscription** → cancel → verify the plan drops back to Free at

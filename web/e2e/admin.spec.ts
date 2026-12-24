@@ -234,6 +234,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(account(owner, reader)).toContainText("Free Supporter");
 
 	await readerPage.goto("/library");
+	await readerPage.getByRole("button", { name: "Your account" }).click();
 	await readerPage.getByRole("button", { name: "Account & storage" }).click();
 	await expect(readerPage.getByText(/was given to you for free/)).toBeVisible();
 	await openMenu(reader);

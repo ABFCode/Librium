@@ -6,18 +6,21 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useLayoutEffect } from "react";
 
 import Header from "../components/Header";
 import { LocalDatabaseBoundary } from "../components/LocalDatabaseBoundary";
 import { convexClient } from "../convexClient";
 import { authClient } from "../lib/auth-client";
+import { applySky, useSky } from "../lib/sky";
 
 // Route-config-driven chrome: any route can opt out of the app header via
 // staticData.chrome, which travels with the route regardless of its path.
 declare module "@tanstack/react-router" {
 	interface StaticDataRouteOption {
 		chrome?: boolean;
+		// The page starts with a landscape, which the header lies on.
+		scene?: boolean;
 	}
 }
 
@@ -30,6 +33,13 @@ function RootLayout() {
 		select: (state) =>
 			state.matches.some((match) => match.staticData.chrome === false),
 	});
+	const isOverScene = useRouterState({
+		select: (state) =>
+			state.matches.some((match) => match.staticData.scene === true),
+	});
+	// The reader has no header and its own themes.
+	const sky = useSky();
+	useLayoutEffect(() => applySky(hideChrome ? null : sky), [hideChrome, sky]);
 	return (
 		<>
 			<ConvexBetterAuthProvider
@@ -44,7 +54,7 @@ function RootLayout() {
 				}
 			>
 				<LocalDatabaseBoundary>
-					{hideChrome ? null : <Header />}
+					{hideChrome ? null : <Header isOverScene={isOverScene} />}
 					<Outlet />
 				</LocalDatabaseBoundary>
 			</ConvexBetterAuthProvider>
