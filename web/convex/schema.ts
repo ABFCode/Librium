@@ -308,6 +308,7 @@ const adminLog = defineTable({
 		v.literal("supporterGiven"),
 		v.literal("supporterRemoved"),
 		v.literal("signedOut"),
+		v.literal("twoStepOff"),
 		v.literal("deleted"),
 		v.literal("signupsOpened"),
 		v.literal("signupsClosed"),

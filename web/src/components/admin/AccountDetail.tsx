@@ -88,6 +88,7 @@ const Detail = ({
 			account.lastReadAt ? formatDateTime(account.lastReadAt) : "Never",
 		],
 		["Email confirmed", account.emailConfirmed ? "Yes" : "No"],
+		["Two-step sign-in", account.hasTwoStep ? "On" : "Off"],
 		[
 			"Books",
 			account.stuckUploads

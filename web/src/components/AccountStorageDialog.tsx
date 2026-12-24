@@ -1,11 +1,13 @@
 import { CheckoutLink, CustomerPortalLink } from "@convex-dev/polar/react";
 import { useQuery } from "convex/react";
+import { useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { authClient } from "../lib/auth-client";
 import { formatStorage } from "../lib/quotaErrors";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import { SendConfirmation } from "./SendConfirmation";
+import { TwoStepDialog } from "./TwoStepDialog";
 
 type AccountStorageDialogProps = {
 	onClose: () => void;
@@ -33,6 +35,7 @@ export const AccountStorageDialog = ({
 	const storage = useQuery(api.quota.getStorage);
 	const billing = useQuery(api.billing.getConfig);
 	const user = authClient.useSession().data?.user;
+	const [isTwoStepOpen, setIsTwoStepOpen] = useState(false);
 
 	const isSupporter = storage?.plan === "supporter";
 	const used = storage?.usedBytes ?? null;
@@ -194,6 +197,31 @@ export const AccountStorageDialog = ({
 					</p>
 				)}
 			</div>
+
+			<div className="mt-5 flex items-center justify-between gap-4 border-t border-[var(--outline)] pt-4">
+				<div>
+					<div className="text-sm">
+						Two-step sign-in is {user?.twoFactorEnabled ? "on" : "off"}
+					</div>
+					<p className="mt-0.5 text-xs text-[var(--muted-2)]">
+						Ask for a code from your phone as well as your password.
+					</p>
+				</div>
+				<button
+					type="button"
+					className="btn btn-ghost shrink-0 text-xs"
+					disabled={!user}
+					onClick={() => setIsTwoStepOpen(true)}
+				>
+					{user?.twoFactorEnabled ? "Change" : "Turn on"}
+				</button>
+			</div>
+			{isTwoStepOpen ? (
+				<TwoStepDialog
+					isOn={Boolean(user?.twoFactorEnabled)}
+					onClose={() => setIsTwoStepOpen(false)}
+				/>
+			) : null}
 
 			<div className="mt-5 flex gap-3 border-t border-[var(--border)] pt-3 text-xs text-[var(--muted-2)]">
 				<a className="hover:underline" href="/terms">

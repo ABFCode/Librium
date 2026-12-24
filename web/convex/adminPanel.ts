@@ -10,7 +10,7 @@ import {
 	type QueryCtx,
 	query,
 } from "./_generated/server";
-import { startAccountDeletion } from "./admin";
+import { eraseAuthRows, startAccountDeletion } from "./admin";
 import { logAdminAction } from "./adminLog";
 import { createAuth, siteUrl } from "./auth";
 import { endSessions, findSuspension, hasLiveSession } from "./authHelpers";
@@ -95,6 +95,10 @@ export const siteStatus = query({
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
 			emailConfigured: isEmailConfigured(),
 			bounceReportsOn: hasBounceReports(),
+			ownerHasTwoStep: Boolean(
+				(await findAuthUser(ctx, "email", adminEmail() ?? ""))
+					?.twoFactorEnabled,
+			),
 			freeLimitBytes: limitBytesForPlan("free"),
 			supporterLimitBytes: limitBytesForPlan("supporter"),
 		};
@@ -121,6 +125,7 @@ type AuthUser = {
 	email: string;
 	name: string;
 	emailVerified: boolean;
+	twoFactorEnabled?: boolean | null;
 	createdAt: number;
 };
 
@@ -170,6 +175,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		email: authUser.email,
 		name: authUser.name,
 		emailConfirmed: authUser.emailVerified,
+		hasTwoStep: Boolean(authUser.twoFactorEnabled),
 		createdAt: authUser.createdAt,
 		isAdmin: authUser.email.toLowerCase() === adminEmail(),
 		isSuspended: suspension !== null,
@@ -651,6 +657,31 @@ export const signOutEverywhere = mutation({
 		await requireAccount(ctx, args.id);
 		await endSessions(ctx, args.id);
 		await logAdminAction(ctx, "signedOut", args.id);
+	},
+});
+
+/**
+ * For someone who lost both their phone and their backup codes, once the owner
+ * is sure it's them. Not for the admin's own account: whoever holds an open
+ * admin page could otherwise drop its protection without the password.
+ */
+export const turnOffTwoStep = mutation({
+	args: { id: v.string() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		const user = await requireOtherAccount(ctx, args.id);
+		if (!user.twoFactorEnabled) {
+			return;
+		}
+		await eraseAuthRows(ctx, "twoFactor", "userId", args.id);
+		await ctx.runMutation(components.betterAuth.adapter.updateOne, {
+			input: {
+				model: "user",
+				where: [{ field: "_id", value: args.id }],
+				update: { twoFactorEnabled: false },
+			},
+		});
+		await logAdminAction(ctx, "twoStepOff", args.id);
 	},
 });
 

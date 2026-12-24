@@ -101,8 +101,13 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 		name: string;
 		isDone: boolean;
 		todo: string;
-		where: Place;
+		where?: Place;
 	}[] = [
+		{
+			name: "Two-step sign-in for you",
+			isDone: status.ownerHasTwoStep,
+			todo: "Your account can suspend and delete everyone, and only a password protects it. Turn it on in your library, under Account & storage.",
+		},
 		{
 			name: "Email",
 			isDone: status.emailConfigured,
@@ -159,14 +164,16 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 						{step.isDone ? null : (
 							<p className="mt-1 text-xs text-[var(--muted-2)]">
 								{step.todo}{" "}
-								<a
-									href={step.where.href}
-									target="_blank"
-									rel="noreferrer"
-									className="whitespace-nowrap text-[var(--accent)] hover:underline"
-								>
-									Open {step.where.name}
-								</a>
+								{step.where ? (
+									<a
+										href={step.where.href}
+										target="_blank"
+										rel="noreferrer"
+										className="whitespace-nowrap text-[var(--accent)] hover:underline"
+									>
+										Open {step.where.name}
+									</a>
+								) : null}
 							</p>
 						)}
 					</li>

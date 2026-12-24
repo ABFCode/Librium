@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Optional two-step sign-in.** Turn it on under Account & storage in the library: signing in then takes a code from an authenticator app as well as the password. Ten backup codes get you in if you lose your phone, and ten wrong codes in a row lock the second step for 15 minutes. The admin page shows who uses it and can turn it off for someone who lost both.
 - **The privacy policy lists everything Librium keeps**, including sign-in details, email records, why it is kept, what the owner sees, your choices, and the services that handle it. It is now linked from the front page and wherever people sign in.
 
 ## 0.21.0 - 2026-12-24

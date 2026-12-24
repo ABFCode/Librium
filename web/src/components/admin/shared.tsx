@@ -292,6 +292,11 @@ const ACTION_TEXT: Record<AdminAction["action"], [string, string, string]> = {
 		"Removed free Supporter",
 	],
 	signedOut: ["You signed", "out everywhere", "Signed out everywhere"],
+	twoStepOff: [
+		"You turned off two-step sign-in for",
+		"",
+		"Turned off two-step sign-in",
+	],
 	deleted: ["You deleted an account", "", ""],
 	signupsOpened: ["You opened sign-ups", "", ""],
 	signupsClosed: ["You closed sign-ups", "", ""],
