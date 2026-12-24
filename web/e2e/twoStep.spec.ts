@@ -17,6 +17,7 @@ test("two-step sign-in, from turning it on to losing the phone", async ({
 
 	const dialog = page.getByRole("dialog", { name: "Two-step sign-in" });
 	const openDialog = async (button: string) => {
+		await page.getByRole("button", { name: "Your account" }).click();
 		await page.getByRole("button", { name: "Account & storage" }).click();
 		await page.getByRole("button", { name: button, exact: true }).click();
 	};
@@ -58,6 +59,7 @@ test("two-step sign-in, from turning it on to losing the phone", async ({
 	});
 
 	const passwordStep = async () => {
+		await page.getByRole("button", { name: "Your account" }).click();
 		await page.getByRole("button", { name: "Sign out" }).click();
 		await page.goto("/sign-in");
 		await page.getByPlaceholder("Email").fill(email);

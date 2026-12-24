@@ -1,28 +1,357 @@
+/* The library: the scene on top, shelves beside the books below it. */
 @layer components {
-	.book-card {
+	.scene.is-library {
+		height: 614px;
+	}
+
+	.scene-now {
+		padding-top: 30px;
+	}
+
+	.scene h1 {
+		letter-spacing: -0.012em;
+		text-wrap: balance;
+		overflow-wrap: anywhere;
+	}
+
+	.scene-now h1 {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		max-width: 13em;
+		/* Room for descenders, which the clamp would cut off. */
+		padding-bottom: 0.24em;
+		margin-bottom: -0.16em;
+		font-size: clamp(38px, 5vw, 68px);
+		line-height: 1.02;
+	}
+
+	.scene-now p {
+		overflow: hidden;
+		max-width: 40em;
+		margin: 10px 0 20px;
+		font-size: 17px;
+		font-weight: 500;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	/* Positioned, so that hidden labels scroll along instead of widening the
+	   page. */
+	.scene-books {
+		position: relative;
+		display: flex;
+		align-items: flex-end;
+		gap: 18px;
+		min-width: 0;
+		margin-top: auto;
+		padding-top: 24px;
+		overflow-x: auto;
+		scrollbar-width: none;
+		color: var(--ink);
+	}
+
+	.scene-books button {
+		flex: none;
+		width: 84px;
+		text-align: left;
+		transition:
+			width 300ms cubic-bezier(0.2, 0.8, 0.3, 1),
+			transform 200ms;
+	}
+
+	.scene-books button[aria-pressed="true"] {
+		width: 124px;
+	}
+
+	.scene-books button:hover {
+		transform: translateY(-5px);
+	}
+
+	.scene-books .book-cover {
+		box-shadow: 0 14px 18px -8px rgba(0, 0, 0, 0.55);
+	}
+
+	.scene-books small {
+		display: block;
+		min-height: 1.4em;
+		margin-top: 8px;
+		font-size: 12.5px;
+		font-weight: 550;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.scene.is-empty {
+		min-height: 100vh;
+	}
+
+	.scene-welcome {
+		display: grid;
+		flex: 1;
+		align-content: center;
+		justify-items: center;
+		padding: 0 20px 26vh;
+		text-align: center;
+	}
+
+	.scene-welcome h1 {
+		font-size: clamp(38px, 5.6vw, 74px);
+		line-height: 1.04;
+	}
+
+	.scene-welcome p {
+		margin: 14px 0 28px;
+		font-size: 17.5px;
+		font-weight: 500;
+	}
+
+	.library-body {
+		display: grid;
+		grid-template-columns: 208px minmax(0, 1fr);
+		gap: 44px;
+		padding-block: 44px 120px;
+	}
+
+	.library-shelves {
+		position: sticky;
+		top: 22px;
 		display: flex;
 		flex-direction: column;
-		gap: 0.25rem;
+		align-self: start;
+		gap: 2px;
+		max-height: calc(100vh - 44px);
+		overflow-y: auto;
+		scrollbar-width: none;
+	}
+
+	.library-shelves h3 {
+		padding: 20px 12px 6px;
+		font: 600 13px / 1.4 var(--font-body);
+		letter-spacing: 0;
+		color: var(--muted-2);
+	}
+
+	.library-shelves button {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 11px;
+		height: 36px;
+		padding: 0 12px;
+		border-radius: 7px;
+		font-size: 15px;
+		font-weight: 550;
+		color: var(--muted-2);
+	}
+
+	.library-shelves button svg {
+		flex: none;
+	}
+
+	.library-shelves button:hover {
+		background: var(--tint);
+		color: var(--ink);
+	}
+
+	.library-shelves button[aria-pressed="true"] {
+		background: var(--tint-2);
+		color: var(--ink);
+	}
+
+	.library-shelves button[aria-pressed="true"] svg {
+		color: var(--accent);
+	}
+
+	.shelf-count {
+		margin-left: auto;
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.library-toolbar {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 40px;
+		margin-bottom: 22px;
+	}
+
+	.library-toolbar h2 {
+		overflow: hidden;
+		margin-right: auto;
+		padding-block: 0.15em;
+		font-size: 28px;
+		line-height: 1.1;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.library-search {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		width: 220px;
+		height: 38px;
+		padding: 0 13px;
+		border-radius: 8px;
+		background: var(--tint);
+		color: var(--muted-2);
+	}
+
+	.library-search:focus-within {
+		background: var(--tint-2);
+		outline: 2px solid var(--accent);
+	}
+
+	.library-search input {
+		width: 100%;
+		min-width: 0;
+		background: none;
+		color: var(--ink);
+		outline: 0;
+	}
+
+	.library-search input::placeholder {
+		color: var(--muted-2);
+	}
+
+	.tool {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		height: 38px;
+		padding: 0 12px;
+		border-radius: 7px;
+		font-size: 15px;
+		font-weight: 550;
+		color: var(--muted-2);
+		white-space: nowrap;
+	}
+
+	.tool:hover:not(:disabled),
+	.tool[aria-expanded="true"] {
+		background: var(--tint);
+		color: var(--ink);
+	}
+
+	.tool:disabled {
+		opacity: 0.5;
+	}
+
+	.segmented {
+		display: flex;
+		flex: none;
+		padding: 3px;
+		border-radius: 8px;
+		background: var(--tint);
+	}
+
+	.segmented button {
+		display: grid;
+		place-items: center;
+		width: 36px;
+		height: 32px;
+		border-radius: 6px;
+		color: var(--muted-2);
+	}
+
+	.segmented button[aria-pressed="true"] {
+		background: color-mix(in srgb, var(--surface), var(--ink) 9%);
+		color: var(--ink);
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+	}
+
+	.library-sort-menu {
+		position: absolute;
+		top: calc(100% + 6px);
+		right: 0;
+		z-index: 30;
+		min-width: 190px;
+	}
+
+	.library-note {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		margin-bottom: 22px;
+		padding: 12px 16px;
+		border-radius: 8px;
+		background: var(--tint);
+		font-size: 14.5px;
+	}
+
+	/* Short series share a row. */
+	.book-groups {
+		--book-width: 168px;
+
+		display: flex;
+		flex-wrap: wrap;
+		gap: 40px 20px;
+	}
+
+	.book-groups > section {
+		width: calc(var(--books) * var(--book-width));
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.book-groups.is-list > section {
+		width: 100%;
+	}
+
+	.book-group {
+		display: flex;
+		align-items: end;
+		gap: 10px;
+		min-height: 2.4em;
+		margin-bottom: 14px;
+		font-size: 18px;
+		line-height: 1.2;
+	}
+
+	.book-group b {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		font-weight: 400;
+	}
+
+	.book-group span {
+		font: 500 14px / 1.5 var(--font-body);
+		color: var(--muted-2);
+	}
+
+	.book-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+		align-items: start;
+		gap: 30px 20px;
+	}
+
+	.book-card {
 		position: relative;
 	}
 
-	.book-cover-frame {
-		background: color-mix(in srgb, var(--surface-3) 45%, transparent);
-		border-radius: var(--radius-sm);
-		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+	.book-cover,
+	.book-placeholder {
+		position: relative;
+		aspect-ratio: 2 / 3;
 		overflow: hidden;
-		transition:
-			box-shadow 150ms ease,
-			transform 150ms ease;
+		border-radius: 3px;
 	}
 
-	.book-card:hover .book-cover-frame {
-		box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
-		transform: translateY(-2px);
+	.book-placeholder {
+		background: var(--tint-2);
 	}
 
-	.book-cover-frame.has-cover {
-		background: var(--surface);
+	/* The cover in the dialog for a book's details. */
+	.book-cover-frame {
+		overflow: hidden;
+		border-radius: 3px;
+		background: var(--surface-3);
 	}
 
 	.book-cover-frame img {
@@ -30,101 +359,424 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
-		background: var(--surface);
-		transform: translateZ(0);
 	}
 
-	/* Two lines, always two lines tall: webnovel titles are long and
-	   front-loaded with noise, so one line often shows the least useful
-	   part, and a fixed height keeps grid rows aligned when a title is short.
-	   The full title is available on hover via the title attribute. */
-	.book-title {
-		color: var(--ink);
-		line-height: 1.3;
-		min-height: calc(1.3em * 2);
+	.book-cover {
+		background: linear-gradient(
+			150deg,
+			hsl(var(--hue) 32% 38%),
+			hsl(var(--hue) 40% 23%)
+		);
+		box-shadow:
+			0 1px 2px rgba(0, 0, 0, 0.2),
+			0 8px 18px -8px rgba(0, 0, 0, 0.45);
+		transition: transform 200ms cubic-bezier(0.2, 0.8, 0.3, 1);
+	}
+
+	.book-cover img {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		animation: cover-in 350ms both;
+	}
+
+	.book-cover-title {
+		position: absolute;
+		inset: 0;
 		overflow: hidden;
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		-webkit-box-orient: vertical;
+		padding: 14% 12%;
+		font: 400 clamp(12px, 1.4vw, 19px) / 1.14 var(--font-display);
+		color: #fff;
 		overflow-wrap: anywhere;
 	}
 
-	.book-author {
-		line-height: 1.2;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	.scene-books .book-cover-title {
+		font-size: 13px;
+	}
+
+	.book-grid .book-card:hover .book-cover {
+		transform: translateY(-4px);
+	}
+
+	.book-progress {
+		position: absolute;
+		inset: auto 0 0;
+		height: 5px;
+		background: rgba(0, 0, 0, 0.6);
+	}
+
+	.book-progress span {
 		display: block;
+		height: 100%;
+		background: #fff6ea;
 	}
 
 	.book-meta {
 		position: relative;
-		display: flex;
-		align-items: center;
-		padding-right: 36px;
-		min-height: 40px;
+		margin-top: 11px;
+		padding-right: 28px;
 	}
 
-	/* Icon buttons grow to 44px on coarse pointers (components.css) — the
-	   title/author column must cede the extra width or the button overlaps. */
-	@media (pointer: coarse) {
-		.book-meta {
-			padding-right: 48px;
-			min-height: 48px;
-		}
+	/* Two lines at most. The full title is there on hover. */
+	.book-title {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		font-weight: 620;
+		line-height: 1.28;
+		overflow-wrap: anywhere;
 	}
 
-	.book-text {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-		flex: 1;
+	.book-author {
+		overflow: hidden;
+		margin-top: 2px;
+		font-size: 13px;
+		color: var(--muted-2);
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
-	.book-menu-shell {
+	.device-dot {
+		display: inline-block;
+		margin-right: 5px;
+		vertical-align: -1px;
+	}
+
+	.book-meta .book-menu-shell {
 		position: absolute;
-		right: 0;
-		top: 0;
-		bottom: 0;
-		display: flex;
-		align-items: center;
+		top: -6px;
+		right: -6px;
 	}
 
 	.book-menu {
 		position: absolute;
+		top: calc(100% + 4px);
 		right: 0;
-		top: calc(50% + 18px);
-		z-index: 20;
+		z-index: 30;
+		min-width: 216px;
 	}
 
-	.library-actions-menu {
-		position: absolute;
-		right: 0;
-		top: 2.25rem;
-		z-index: 20;
+	.book-row-menu .book-menu-shell {
+		position: relative;
 	}
 
-	.library-collection-menu {
+	@media (hover: hover) {
+		.book-menu-shell > .icon-btn {
+			opacity: 0;
+		}
+
+		.book-card:hover .book-menu-shell > .icon-btn,
+		.book-menu-shell > .icon-btn:focus-visible,
+		.book-menu-shell > .icon-btn[aria-expanded="true"] {
+			opacity: 1;
+		}
+	}
+
+	.book-table {
+		width: 100%;
+		border-collapse: collapse;
+	}
+
+	.book-table th {
+		padding: 0 12px 10px;
+		font-size: 13px;
+		font-weight: 550;
+		text-align: left;
+		color: var(--muted-2);
+	}
+
+	.book-table td {
+		padding: 8px 12px;
+		border-top: 1px solid var(--outline);
+		color: var(--muted-2);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.book-table tbody tr:hover td {
+		background: var(--tint);
+	}
+
+	.book-table .book-row-cover {
+		width: 50px;
+		padding-inline: 8px;
+	}
+
+	.book-table .book-cover {
+		width: 34px;
+	}
+
+	.book-table .book-row-title {
+		width: 60%;
+		white-space: normal;
+	}
+
+	.book-table .book-title {
+		color: var(--ink);
+	}
+
+	.book-table .book-row-menu {
+		width: 46px;
+		padding-inline: 4px;
+	}
+
+	.book-table .book-cover-title {
+		display: none;
+	}
+
+	.book-track {
+		display: inline-block;
+		width: 90px;
+		height: 4px;
+		margin-right: 12px;
+		overflow: hidden;
+		border-radius: 2px;
+		background: var(--tint-2);
+		vertical-align: middle;
+	}
+
+	.book-track span {
+		display: block;
+		height: 100%;
+		background: var(--accent);
+	}
+
+	/* Selecting: a box on each cover, and what to do at the bottom. */
+	.select-badge {
 		position: absolute;
+		top: 8px;
+		left: 8px;
+		display: grid;
+		place-items: center;
+		width: 24px;
+		height: 24px;
+		border: 2px solid #fff;
+		border-radius: 5px;
+		background: rgba(0, 0, 0, 0.5);
+		color: var(--on-seal);
+	}
+
+	.select-badge.is-selected {
+		border-color: var(--seal);
+		background: var(--seal);
+	}
+
+	.book-table .select-badge {
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+	}
+
+	.book-grid .book-card.is-selected .book-cover {
+		outline: 3px solid var(--accent);
+		outline-offset: 3px;
+	}
+
+	.book-table .is-selected td {
+		background: var(--tint-2);
+	}
+
+	.selection-bar {
+		position: fixed;
+		bottom: 22px;
+		left: 50%;
+		z-index: 35;
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		max-width: calc(100vw - 20px);
+		padding: 6px 8px 6px 18px;
+		border: 1px solid var(--outline);
+		border-radius: 12px;
+		background: var(--surface);
+		box-shadow: var(--shadow-soft);
+		white-space: nowrap;
+		transform: translateX(-50%);
+	}
+
+	.selection-menu {
+		position: absolute;
+		bottom: calc(100% + 12px);
 		left: 0;
-		top: 2rem;
-		z-index: 20;
 	}
 
-	/* Phone menus are sheets: every action remains inside the viewport even
-	   when its trigger is near an edge or at the bottom of a long card grid. */
+	.selection-bar b {
+		margin-right: 8px;
+		font-weight: 650;
+	}
+
+	.selection-rule {
+		width: 1px;
+		height: 20px;
+		margin: 0 6px;
+		background: var(--outline);
+	}
+
+	@media (max-width: 1120px) {
+		.library-body {
+			grid-template-columns: 190px minmax(0, 1fr);
+			gap: 28px;
+		}
+
+		.selection-bar {
+			flex-wrap: wrap;
+			justify-content: center;
+		}
+	}
+
+	@media (max-width: 819px) {
+		.scene.is-library {
+			height: 566px;
+		}
+
+		.scene-now {
+			padding-top: 8px;
+		}
+
+		.scene-now h1 {
+			font-size: 37px;
+		}
+
+		.scene-now p {
+			margin: 8px 0 16px;
+			font-size: 15.5px;
+		}
+
+		.scene-now .seal {
+			height: 50px;
+			font-size: 18px;
+		}
+
+		.scene-books {
+			gap: 13px;
+		}
+
+		.scene-books button {
+			width: 70px;
+		}
+
+		.scene-books button[aria-pressed="true"] {
+			width: 104px;
+		}
+
+		.library-body {
+			display: block;
+			padding-top: 24px;
+		}
+
+		.library-shelves {
+			position: static;
+			flex-direction: row;
+			gap: 4px;
+			margin: 0 -20px 16px;
+			padding: 0 20px;
+			overflow-x: auto;
+		}
+
+		.library-shelves h3 {
+			display: none;
+		}
+
+		.library-shelves button {
+			gap: 7px;
+			height: 44px;
+			max-width: 220px;
+		}
+
+		.library-shelves button > svg {
+			display: none;
+		}
+
+		/* Finding and the view on one row, the shelf's name on the next. */
+		.library-toolbar {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto auto;
+			gap: 8px 0;
+		}
+
+		.library-toolbar h2 {
+			grid-row: 2;
+			font-size: 22px;
+		}
+
+		.library-search {
+			grid-column: 1 / -1;
+			grid-row: 1;
+			width: auto;
+			height: 44px;
+			margin-right: 100px;
+		}
+
+		.segmented {
+			grid-row: 1;
+			grid-column: 3;
+			justify-self: end;
+		}
+
+		.tool {
+			height: 44px;
+			padding: 0 9px;
+			font-size: 14.5px;
+		}
+
+		.segmented button {
+			width: 42px;
+			height: 38px;
+		}
+
+		.book-grid {
+			grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+			gap: 22px 13px;
+		}
+
+		.book-groups {
+			--book-width: 115px;
+		}
+
+		.book-group {
+			font-size: 15.5px;
+		}
+
+		.book-title {
+			font-size: 14px;
+		}
+
+		.book-row-extra,
+		.book-track {
+			display: none;
+		}
+
+		.book-table td,
+		.book-table th {
+			padding-inline: 8px;
+		}
+
+		.selection-bar {
+			bottom: 10px;
+			left: 10px;
+			flex-wrap: nowrap;
+			justify-content: flex-start;
+			width: calc(100vw - 20px);
+			/* Not a transform: its menu is a sheet, placed by the screen. */
+			transform: none;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+	}
+
+	/* Phone menus are sheets: every action stays on the screen even when its
+	   button is near an edge or at the end of a long shelf. */
 	@media (max-width: 599px) {
 		.book-menu,
-		.library-actions-menu,
-		.library-collection-menu {
+		.library-sort-menu,
+		.selection-menu {
 			position: fixed;
-			top: auto;
-			right: 0.75rem;
-			bottom: 0;
-			left: 0.75rem;
+			inset: auto 10px 0;
 			z-index: 50;
-			width: auto;
+			margin: 0;
 			max-height: min(72dvh, calc(100dvh - 5rem));
 			overflow-y: auto;
 			overscroll-behavior: contain;
@@ -133,67 +785,20 @@
 		}
 	}
 
-	.progress-badge {
-		position: absolute;
-		bottom: 8px;
-		left: 8px;
-		padding: 2px 7px;
-		border-radius: var(--radius-sm);
-		font-size: 11px;
-		font-weight: 600;
-		background: rgba(10, 12, 16, 0.65);
-		color: color-mix(in srgb, var(--ink) 85%, transparent);
-		backdrop-filter: blur(6px);
-	}
+	@media (prefers-reduced-motion: reduce) {
+		.book-cover,
+		.scene-books button {
+			transition: none;
+		}
 
-	/* Multi-select: badge on each cover while selecting; ring when selected. */
-	.select-badge {
-		position: absolute;
-		top: 8px;
-		right: 8px;
-		width: 22px;
-		height: 22px;
-		border-radius: 999px;
-		border: 2px solid rgba(255, 255, 255, 0.85);
-		background: rgba(10, 12, 16, 0.45);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: #1a1208;
-		backdrop-filter: blur(4px);
+		.book-cover img {
+			animation: none;
+		}
 	}
+}
 
-	.select-badge.is-selected {
-		background: var(--accent);
-		border-color: var(--accent);
-	}
-
-	.book-card.is-selected .book-cover-frame {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
-
-	/* Content cached on this device. */
-	.device-dot {
-		position: absolute;
-		bottom: 12px;
-		right: 8px;
-		width: 7px;
-		height: 7px;
-		border-radius: 999px;
-		background: var(--ok);
-	}
-
-	body[data-theme="paper"] .book-cover-frame {
-		background: color-mix(in srgb, var(--surface-3) 60%, white);
-	}
-
-	body[data-theme="paper"] .book-cover-frame.has-cover {
-		background: var(--surface);
-	}
-
-	body[data-theme="paper"] .progress-badge {
-		background: color-mix(in srgb, var(--surface) 85%, white);
-		color: color-mix(in srgb, var(--ink) 85%, transparent);
+@keyframes cover-in {
+	from {
+		opacity: 0;
 	}
 }

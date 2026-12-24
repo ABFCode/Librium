@@ -14,7 +14,9 @@ const signUp = async (page: import("@playwright/test").Page, email: string) => {
 	await page.getByPlaceholder("Password").fill(password);
 	await page.getByRole("button", { name: "Create account" }).click();
 	await page.waitForURL("**/library", { timeout: 20_000 });
-	await page.getByPlaceholder(/Search/i).waitFor({ timeout: 20_000 });
+	await page
+		.getByRole("button", { name: "Your account" })
+		.waitFor({ timeout: 20_000 });
 };
 
 test("account switches isolate and preserve local libraries", async ({
@@ -48,6 +50,7 @@ test("account switches isolate and preserve local libraries", async ({
 	await page.goto("/library");
 	await expect(cardA).toBeVisible({ timeout: 15_000 });
 
+	await page.getByRole("button", { name: "Your account" }).click();
 	await page.getByRole("button", { name: "Sign out" }).click();
 	await page
 		.getByRole("link", { name: "Sign up" })
@@ -82,6 +85,7 @@ test("account switches isolate and preserve local libraries", async ({
 		),
 	).toBe(false);
 
+	await page.getByRole("button", { name: "Your account" }).click();
 	await page.getByRole("button", { name: "Sign out" }).click();
 	await page
 		.getByRole("link", { name: "Sign in" })

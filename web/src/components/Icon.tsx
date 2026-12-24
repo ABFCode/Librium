@@ -22,7 +22,14 @@ export type IconName =
 	| "pencil"
 	| "trash"
 	| "external-link"
-	| "user";
+	| "user"
+	| "chevron-down"
+	| "books"
+	| "book-open"
+	| "minus-circle"
+	| "download"
+	| "grid"
+	| "list";
 
 const GLYPHS: Record<IconName, React.ReactNode> = {
 	close: (
@@ -116,6 +123,20 @@ const GLYPHS: Record<IconName, React.ReactNode> = {
 			<circle cx="12" cy="7" r="4" />
 		</>
 	),
+	"chevron-down": <path d="M6 9l6 6 6-6" />,
+	books: <path d="M4 5h5v14H4zM10 5h4v14h-4zM16 6l4-1 2 13-4 1z" />,
+	"book-open": (
+		<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14" />
+	),
+	"minus-circle": (
+		<>
+			<circle cx="12" cy="12" r="9" />
+			<path d="M8 12h8" />
+		</>
+	),
+	download: <path d="M12 4v11m-5-4l5 5 5-5M5 20h14" />,
+	grid: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />,
+	list: <path d="M4 6h16M4 12h16M4 18h16" />,
 	"external-link": (
 		<>
 			<path d="M15 3h6v6" />

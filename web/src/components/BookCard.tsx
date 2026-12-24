@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { memo, useRef } from "react";
 import { useDismissable } from "../hooks/useDismissable";
+import { formatAgo } from "../lib/formatAgo";
+import { bookHue } from "../lib/shelves";
 import { type ReadingStatus, STATUS_OPTIONS } from "../lib/status";
 import { Icon } from "./Icon";
 
@@ -15,10 +17,12 @@ export type LibraryBook = {
 	updatedAt?: number;
 };
 
-type BookCardProps = {
+type BookItemProps = {
 	book: LibraryBook;
 	coverUrl?: string;
-	progressPercent: number | null;
+	// From 0 to 1.
+	progress: number;
+	lastReadAt: number | null;
 	isDownloaded: boolean;
 	isDownloading: boolean;
 	isSelecting: boolean;
@@ -39,21 +43,54 @@ type BookCardProps = {
 	onViewHistory: (bookId: string) => void;
 };
 
-// Memoized so a selection toggle or menu open/close re-renders only the
-// affected cards, not the whole shelf — the props are all primitives plus
-// stable (useCallback) handlers, so React.memo's shallow compare is exact.
-function BookCardImpl({
+/** The cover, or a plain cloth one in the book's own colour until it is there. */
+export const Cover = ({
+	title,
+	url,
+	children,
+}: {
+	title: string;
+	url?: string;
+	children?: React.ReactNode;
+}) => (
+	<div
+		className="book-cover"
+		style={{ "--hue": bookHue(title) } as React.CSSProperties}
+	>
+		{url ? (
+			<img src={url} alt="" />
+		) : (
+			<span className="book-cover-title" aria-hidden="true">
+				{title}
+			</span>
+		)}
+		{children}
+	</div>
+);
+
+const DeviceMark = () => (
+	<span className="device-dot" title="On this device">
+		<Icon name="download" size={12} />
+		<span className="sr-only">On this device</span>
+	</span>
+);
+
+const SelectMark = ({ isSelected }: { isSelected: boolean }) => (
+	<span
+		className={`select-badge ${isSelected ? "is-selected" : ""}`}
+		aria-hidden="true"
+	>
+		{isSelected ? <Icon name="check" size={14} /> : null}
+	</span>
+);
+
+const BookMenu = ({
 	book,
-	coverUrl,
-	progressPercent,
 	isDownloaded,
 	isDownloading,
-	isSelecting,
-	isSelected,
 	isMenuOpen,
 	explicitStatus,
 	onSetStatus,
-	onToggleSelect,
 	onMenuOpenChange,
 	onDeviceDownload,
 	onRemoveDownload,
@@ -62,209 +99,192 @@ function BookCardImpl({
 	onAddToCollection,
 	onEditDetails,
 	onViewHistory,
-}: BookCardProps) {
-	const menuShellRef = useRef<HTMLDivElement>(null);
-	// Only the open card attaches the document listeners (open gates the hook).
-	useDismissable(menuShellRef, isMenuOpen, () => onMenuOpenChange(null));
-	const showProgressBadge = progressPercent !== null && progressPercent > 0;
-
-	const guardSelect = (event: { preventDefault: () => void }) => {
-		if (isSelecting) {
-			event.preventDefault();
-			onToggleSelect(book._id);
-		}
-	};
-
-	return (
-		<div
-			className={`book-card group w-full ${isSelected ? "is-selected" : ""}`}
+}: BookItemProps) => {
+	const shellRef = useRef<HTMLDivElement>(null);
+	// Only the open menu attaches the document listeners (open gates the hook).
+	useDismissable(shellRef, isMenuOpen, () => onMenuOpenChange(null));
+	const item = (
+		label: string,
+		action: () => void,
+		{ isDisabled = false, isDanger = false } = {},
+	) => (
+		<button
+			type="button"
+			className={`menu-item ${isDanger ? "is-danger" : ""}`}
+			disabled={isDisabled}
+			onClick={() => {
+				onMenuOpenChange(null);
+				action();
+			}}
 		>
-			<Link
-				className="block"
-				to="/reader/$bookId"
-				params={{ bookId: book._id }}
-				onClick={guardSelect}
+			{label}
+		</button>
+	);
+	return (
+		<div className="book-menu-shell" ref={shellRef}>
+			{/* Click-to-open only. Hover-open + click-toggle raced: the pointer's
+			    own hover opened the menu and the click closed it again. */}
+			<button
+				type="button"
+				className="icon-btn"
+				aria-expanded={isMenuOpen}
+				onClick={() => onMenuOpenChange(isMenuOpen ? null : book._id)}
 			>
-				<div
-					className={`book-cover-frame relative aspect-[2/3] w-full overflow-hidden ${
-						coverUrl ? "has-cover" : ""
-					}`}
-				>
-					{coverUrl ? (
-						<div className="absolute inset-0 overflow-hidden">
-							<img
-								src={coverUrl}
-								alt={book.title}
-								className="h-full w-full object-cover"
-							/>
-						</div>
-					) : (
-						<div className="flex h-full w-full items-center justify-center bg-[var(--surface-2)] p-3">
-							<span className="line-clamp-4 text-center font-[family-name:var(--font-display)] text-sm text-[var(--muted)]">
-								{book.title}
-							</span>
-						</div>
-					)}
-					{showProgressBadge ? (
-						<div className="progress-badge">{`${progressPercent}%`}</div>
-					) : null}
-					{isDownloaded ? (
-						<div className="device-dot" title="On this device" />
-					) : null}
-					{isSelecting ? (
-						<div
-							className={`select-badge ${isSelected ? "is-selected" : ""}`}
-							aria-hidden="true"
-						>
-							{isSelected ? <Icon name="check" size={13} /> : null}
-						</div>
-					) : null}
-				</div>
-			</Link>
-			<div className="book-meta">
-				<div className="book-text">
-					<Link
-						className="book-title text-sm font-semibold"
-						to="/reader/$bookId"
-						params={{ bookId: book._id }}
-						onClick={guardSelect}
-						title={book.title}
-					>
-						{book.title}
-					</Link>
-					<div className="book-author truncate text-xs text-[var(--muted)]">
-						{book.author ?? "Unknown author"}
-					</div>
-				</div>
-				<div className="book-menu-shell" ref={menuShellRef}>
-					{/* Click-to-open only. Hover-open + click-toggle raced: the
-					    pointer's own hover opened the menu and the click closed it
-					    again — every touch tap (synthetic mouseenter precedes click)
-					    and the occasional CI run hit it. Dismissal is outside-click
-					    or Escape (useDismissable) — hover-out closed the menu the
-					    moment the pointer dipped past its edge. */}
-					<button
-						type="button"
-						className="icon-btn"
-						onClick={(event) => {
-							event.stopPropagation();
-							onMenuOpenChange(isMenuOpen ? null : book._id);
-						}}
-					>
-						<span className="sr-only">Open menu</span>
-						<Icon name="dots-vertical" />
-					</button>
-					{isMenuOpen ? (
-						// biome-ignore lint/a11y/noStaticElementInteractions: the click handler only stops card-navigation propagation; menu items are buttons
-						// biome-ignore lint/a11y/useKeyWithClickEvents: see above
-						<div
-							className="menu book-menu"
-							onClick={(event) => event.stopPropagation()}
-						>
-							{isDownloaded ? (
-								<button
-									type="button"
-									className="menu-item"
-									onClick={() => {
-										onMenuOpenChange(null);
-										onRemoveDownload(book._id);
-									}}
-								>
-									Remove download
-								</button>
-							) : (
-								<button
-									type="button"
-									className="menu-item"
-									disabled={isDownloading}
-									onClick={() => {
-										onMenuOpenChange(null);
-										onDeviceDownload(book._id);
-									}}
-								>
-									{isDownloading ? "Downloading…" : "Download to this device"}
-								</button>
+				<span className="sr-only">Open menu</span>
+				<Icon name="dots-vertical" />
+			</button>
+			{isMenuOpen ? (
+				<div className="menu book-menu">
+					{isDownloaded
+						? item("Remove download", () => onRemoveDownload(book._id))
+						: item(
+								isDownloading ? "Downloading…" : "Download to this device",
+								() => onDeviceDownload(book._id),
+								{ isDisabled: isDownloading },
 							)}
-							<div className="menu-heading">Status</div>
-							{STATUS_OPTIONS.map((option) => (
-								<button
-									type="button"
-									key={option.key}
-									className="menu-item is-checkable"
-									onClick={() => {
-										onMenuOpenChange(null);
-										// Re-picking the current status clears it back to automatic.
-										onSetStatus(
-											book._id,
-											explicitStatus === option.key ? null : option.key,
-										);
-									}}
-								>
-									<span className="menu-check">
-										{explicitStatus === option.key ? (
-											<Icon name="check" size={12} />
-										) : null}
-									</span>
-									{option.label}
-								</button>
-							))}
-							<div className="menu-heading">Manage</div>
-							<button
-								type="button"
-								className="menu-item"
-								onClick={() => {
-									onMenuOpenChange(null);
-									onViewHistory(book._id);
-								}}
-							>
-								Reading history…
-							</button>
-							<button
-								type="button"
-								className="menu-item"
-								onClick={() => {
-									onMenuOpenChange(null);
-									onEditDetails(book._id);
-								}}
-							>
-								Edit details…
-							</button>
-							<button
-								type="button"
-								className="menu-item"
-								onClick={() => {
-									onMenuOpenChange(null);
-									onAddToCollection(book._id);
-								}}
-							>
-								Add to collection…
-							</button>
-							<button
-								type="button"
-								className="menu-item"
-								onClick={() => {
-									onMenuOpenChange(null);
-									onSaveEpub(book._id, book.title);
-								}}
-							>
-								Save EPUB
-							</button>
-							<button
-								type="button"
-								className="menu-item is-danger"
-								onClick={() => {
-									onMenuOpenChange(null);
-									onDelete(book._id);
-								}}
-							>
-								Delete book
-							</button>
-						</div>
-					) : null}
+					<div className="menu-heading">Shelf</div>
+					{STATUS_OPTIONS.map((option) => (
+						<button
+							type="button"
+							key={option.key}
+							className="menu-item is-checkable"
+							onClick={() => {
+								onMenuOpenChange(null);
+								// Re-picking the current status clears it back to automatic.
+								onSetStatus(
+									book._id,
+									explicitStatus === option.key ? null : option.key,
+								);
+							}}
+						>
+							<span className="menu-check">
+								{explicitStatus === option.key ? (
+									<Icon name="check" size={12} />
+								) : null}
+							</span>
+							{option.label}
+						</button>
+					))}
+					<div className="menu-heading">Book</div>
+					{item("Reading history…", () => onViewHistory(book._id))}
+					{item("Edit details…", () => onEditDetails(book._id))}
+					{item("Add to collection…", () => onAddToCollection(book._id))}
+					{item("Save EPUB", () => onSaveEpub(book._id, book.title))}
+					{item("Delete book", () => onDelete(book._id), { isDanger: true })}
 				</div>
+			) : null}
+		</div>
+	);
+};
+
+const BookLink = ({
+	book,
+	isSelecting,
+	onToggleSelect,
+	...link
+}: Pick<BookItemProps, "book" | "isSelecting" | "onToggleSelect"> & {
+	className: string;
+	title?: string;
+	// The cover and the title lead to the same place: one is enough by keyboard.
+	tabIndex?: number;
+	"aria-hidden"?: boolean;
+	children: React.ReactNode;
+}) => (
+	<Link
+		to="/reader/$bookId"
+		params={{ bookId: book._id }}
+		onClick={(event) => {
+			if (isSelecting) {
+				event.preventDefault();
+				onToggleSelect(book._id);
+			}
+		}}
+		{...link}
+	/>
+);
+
+// Memoized so a selection toggle or menu open/close re-renders only the
+// affected books, not the whole shelf. The props are all primitives plus
+// stable (useCallback) handlers, so React.memo's shallow compare is exact.
+export const BookCard = memo((props: BookItemProps) => {
+	const { book, coverUrl, progress, isDownloaded, isSelecting, isSelected } =
+		props;
+	return (
+		<div className={`book-card ${isSelected ? "is-selected" : ""}`}>
+			<BookLink {...pick(props)} className="block" tabIndex={-1} aria-hidden>
+				<Cover title={book.title} url={coverUrl}>
+					{progress > 0 && progress < 0.99 ? (
+						<span className="book-progress">
+							<span style={{ width: `${progress * 100}%` }} />
+						</span>
+					) : null}
+					{isSelecting ? <SelectMark isSelected={isSelected} /> : null}
+				</Cover>
+			</BookLink>
+			<div className="book-meta">
+				<BookLink {...pick(props)} className="book-title" title={book.title}>
+					{book.title}
+				</BookLink>
+				<div className="book-author">
+					{isDownloaded ? <DeviceMark /> : null}
+					{book.author ?? "Unknown author"}
+				</div>
+				{isSelecting ? null : <BookMenu {...props} />}
 			</div>
 		</div>
 	);
-}
+});
 
-export const BookCard = memo(BookCardImpl);
+export const BookRow = memo((props: BookItemProps) => {
+	const {
+		book,
+		coverUrl,
+		progress,
+		lastReadAt,
+		isDownloaded,
+		isSelecting,
+		isSelected,
+	} = props;
+	const total = book.sectionCount ?? 0;
+	return (
+		<tr className={`book-card ${isSelected ? "is-selected" : ""}`}>
+			<td className="book-row-cover">
+				<BookLink {...pick(props)} className="block" tabIndex={-1} aria-hidden>
+					<Cover title={book.title} url={coverUrl}>
+						{isSelecting ? <SelectMark isSelected={isSelected} /> : null}
+					</Cover>
+				</BookLink>
+			</td>
+			<td className="book-row-title">
+				<BookLink {...pick(props)} className="book-title" title={book.title}>
+					{book.title}
+				</BookLink>
+				<div className="book-author">
+					{isDownloaded ? <DeviceMark /> : null}
+					{book.author ?? "Unknown author"}
+				</div>
+			</td>
+			<td className="book-row-progress">
+				<span className="book-track">
+					<span style={{ width: `${progress * 100}%` }} />
+				</span>
+				{Math.round(progress * 100)}%
+			</td>
+			<td className="book-row-extra">
+				{total > 0 ? total.toLocaleString() : ""}
+			</td>
+			<td className="book-row-extra">
+				{lastReadAt ? formatAgo(lastReadAt) : ""}
+			</td>
+			<td className="book-row-menu">
+				{isSelecting ? null : <BookMenu {...props} />}
+			</td>
+		</tr>
+	);
+});
+
+const pick = ({ book, isSelecting, onToggleSelect }: BookItemProps) => ({
+	book,
+	isSelecting,
+	onToggleSelect,
+});

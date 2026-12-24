@@ -23,7 +23,7 @@ function StorageLine() {
 			Cloud storage: {formatStorage(storage.usedBytes)} of{" "}
 			{formatStorage(storage.limitBytes)} used
 			{storage.plan === "free" && nearFull
-				? " — free up space or become a supporter (Library → ⋯ → Account & storage)"
+				? " — free up space or become a supporter (your initial, then Account & storage)"
 				: ""}
 		</p>
 	);

@@ -90,12 +90,6 @@
 		color-scheme: dark;
 	}
 
-	.app-header {
-		border-bottom: 1px solid color-mix(in srgb, var(--outline) 60%, transparent);
-		background: color-mix(in srgb, var(--surface) 85%, transparent);
-		color: var(--ink);
-	}
-
 	body[data-theme="night"] {
 		color-scheme: dark;
 	}

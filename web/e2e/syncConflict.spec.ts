@@ -87,13 +87,13 @@ test("stale offline status loses to newer server state", async ({
 
 	// B queues an edit from the initial server version while disconnected.
 	await contextB.setOffline(true);
-	await setStatus(deviceB, "Want to read");
-	await deviceB.getByRole("button", { name: "Want to read" }).click();
+	await setStatus(deviceB, "Not started");
+	await deviceB.getByRole("button", { name: /^Not started/ }).click();
 	await expect(cardFor(deviceB)).toBeVisible();
 
 	// A commits a different status from that same base while online.
 	await setStatus(deviceA, "Finished");
-	await deviceA.getByRole("button", { name: "Finished" }).click();
+	await deviceA.getByRole("button", { name: /^Finished/ }).click();
 	await expect(cardFor(deviceA)).toBeVisible();
 	// The filtered card is optimistic local UI. Establish the causal order this
 	// test claims by waiting until A's write is actually acknowledged before B
@@ -111,10 +111,10 @@ test("stale offline status loses to newer server state", async ({
 	// Reconnecting B flushes its stale queue. The server rejects it and the
 	// reactive pull replaces B's optimistic value with A's accepted value.
 	await contextB.setOffline(false);
-	await deviceB.getByRole("button", { name: "All", exact: true }).click();
-	await deviceB.getByRole("button", { name: "Finished" }).click();
+	await deviceB.getByRole("button", { name: /^All books/ }).click();
+	await deviceB.getByRole("button", { name: /^Finished/ }).click();
 	await expect(cardFor(deviceB)).toBeVisible({ timeout: 20_000 });
-	await deviceB.getByRole("button", { name: "Want to read" }).click();
+	await deviceB.getByRole("button", { name: /^Not started/ }).click();
 	await expect(cardFor(deviceB)).toHaveCount(0);
 
 	await contextB.close();

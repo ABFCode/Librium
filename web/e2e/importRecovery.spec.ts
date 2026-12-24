@@ -48,7 +48,7 @@ test("failed cloud backup survives reload, retries, and deduplicates", async ({
 	await expect(page.locator(".book-card", { hasText: title })).toBeVisible({
 		timeout: 15_000,
 	});
-	await expect(page.getByText(/cloud backup pending/)).toBeVisible();
+	await expect(page.getByText(/not backed up yet/)).toBeVisible();
 	const attemptsBeforeReload = failedUploadAttempts;
 	await page.reload();
 	// A fresh library mount retries automatically. Wait for that attempt to
@@ -58,7 +58,7 @@ test("failed cloud backup survives reload, retries, and deduplicates", async ({
 	await expect
 		.poll(() => failedUploadAttempts, { timeout: 15_000 })
 		.toBeGreaterThan(attemptsBeforeReload);
-	await expect(page.getByText(/cloud backup pending/)).toBeVisible({
+	await expect(page.getByText(/not backed up yet/)).toBeVisible({
 		timeout: 15_000,
 	});
 	await expect(
@@ -68,7 +68,7 @@ test("failed cloud backup survives reload, retries, and deduplicates", async ({
 	// Restore the upload path and retry the exact staged Blob/book ID.
 	await page.unroute("**/*");
 	await page.getByRole("button", { name: "Retry backup" }).click();
-	await expect(page.getByText(/cloud backup pending/)).toHaveCount(0, {
+	await expect(page.getByText(/not backed up yet/)).toHaveCount(0, {
 		timeout: 30_000,
 	});
 

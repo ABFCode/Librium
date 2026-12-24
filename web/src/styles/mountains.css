@@ -1,0 +1,335 @@
+/* The skies: the look of every page outside the reader. The landscape's own
+   colours are in lib/landscape.ts. */
+@layer base {
+	body[data-sky] {
+		--font-display:
+			"Zen Antique", "Noto Serif CJK SC", "Songti SC", "Times New Roman", serif;
+		--font-body: "Hanken Grotesk Variable", "Segoe UI", sans-serif;
+		/* The seal is a fill that carries light text. --accent is the same red
+		   where it is the text or the line. */
+		--seal: #c23a2c;
+		--on-seal: #fff6ea;
+		--primary: var(--seal);
+		--on-primary: var(--on-seal);
+		--outline: color-mix(in srgb, var(--ink) 14%, transparent);
+		--tint: color-mix(in srgb, var(--ink) 7%, transparent);
+		--tint-2: color-mix(in srgb, var(--ink) 13%, transparent);
+		--field: color-mix(in srgb, var(--ink) 5%, transparent);
+		--radius-sm: 6px;
+		--radius-md: 8px;
+		--radius-lg: 12px;
+		background: var(--bg);
+	}
+
+	body[data-sky="dawn"] {
+		--bg: #f6efeb;
+		--bg-2: #f1e7e2;
+		--surface: #fffaf7;
+		--surface-2: #f6ece7;
+		--surface-3: #eadcd6;
+		--ink: #2d2136;
+		--muted: #5a4b60;
+		--muted-2: #65566a;
+		--on-sky: #2a1e36;
+		--accent: #b3301f;
+		--danger: #a8281e;
+		--ok: #2f6b53;
+		--shadow-soft: 0 18px 44px -12px rgba(60, 35, 60, 0.32);
+		color-scheme: light;
+	}
+
+	body[data-sky="day"] {
+		--bg: #eff2ec;
+		--bg-2: #e6ebe3;
+		--surface: #fbfdf9;
+		--surface-2: #eef3eb;
+		--surface-3: #dde6da;
+		--ink: #17302e;
+		--muted: #42585a;
+		--muted-2: #4c625e;
+		--on-sky: #143230;
+		--accent: #b3301f;
+		--danger: #a8281e;
+		--ok: #2b6a4f;
+		--shadow-soft: 0 18px 44px -12px rgba(20, 50, 45, 0.3);
+		color-scheme: light;
+	}
+
+	body[data-sky="dusk"] {
+		--bg: #1a1027;
+		--bg-2: #211532;
+		--surface: #2a1c3b;
+		--surface-2: #332346;
+		--surface-3: #402d56;
+		--ink: #fbeee6;
+		--muted: #d3bfca;
+		--muted-2: #c5b0bf;
+		--on-sky: #fff3ea;
+		--accent: #f58a7c;
+		--danger: #f7958a;
+		--ok: #8fd0ad;
+		--shadow-soft: 0 18px 44px -10px rgba(0, 0, 0, 0.6);
+		color-scheme: dark;
+	}
+
+	body[data-sky="night"] {
+		--bg: #0a141f;
+		--bg-2: #0e1b29;
+		--surface: #152434;
+		--surface-2: #1b2d40;
+		--surface-3: #26394e;
+		--ink: #e8eff4;
+		--muted: #b3c2ce;
+		--muted-2: #a0b2c0;
+		--on-sky: #eef4f8;
+		--accent: #f58a7c;
+		--danger: #f7958a;
+		--ok: #8bc7a9;
+		--shadow-soft: 0 18px 44px -10px rgba(0, 0, 0, 0.65);
+		color-scheme: dark;
+	}
+
+	body[data-sky]::before {
+		display: none;
+	}
+
+	body[data-sky] :focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 3px;
+	}
+}
+
+@layer components {
+	.page-width {
+		padding-inline: max(28px, calc((100vw - 1320px) / 2));
+	}
+
+	.app-header {
+		position: relative;
+		z-index: 40;
+		height: 78px;
+		color: var(--ink);
+		border-bottom: 1px solid var(--outline);
+	}
+
+	.app-header.is-over-scene {
+		position: absolute;
+		inset: 0 0 auto;
+		color: var(--on-sky);
+		border-bottom: 0;
+	}
+
+	.wordmark {
+		font: 400 25px / 1 var(--font-display);
+	}
+
+	.header-link {
+		font-weight: 550;
+		opacity: 0.8;
+	}
+
+	.header-link:hover,
+	.header-link.is-active {
+		opacity: 1;
+	}
+
+	.account-initial {
+		display: grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		font-weight: 650;
+		background: color-mix(in srgb, currentColor 15%, transparent);
+	}
+
+	.account-initial:hover {
+		background: color-mix(in srgb, currentColor 24%, transparent);
+	}
+
+	/* Every main action looks like a red seal stamp. */
+	.seal {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		height: 54px;
+		padding: 0 28px;
+		border-radius: 4px;
+		background: var(--seal);
+		color: var(--on-seal);
+		font: 400 20px / 1 var(--font-display);
+		box-shadow:
+			inset 0 0 0 3px var(--seal),
+			inset 0 0 0 4px color-mix(in srgb, var(--on-seal) 60%, transparent);
+		transition:
+			transform 150ms,
+			filter 150ms;
+	}
+
+	.seal:hover {
+		filter: brightness(1.1);
+		transform: scale(1.03);
+	}
+
+	.seal.is-small {
+		height: 40px;
+		padding: 0 17px;
+		font: 600 15px / 1 var(--font-body);
+		box-shadow: none;
+	}
+
+	.seal.is-small:hover {
+		transform: none;
+	}
+
+	.account-menu {
+		position: absolute;
+		top: calc(100% + 10px);
+		right: 0;
+		z-index: 50;
+		width: 304px;
+		color: var(--ink);
+	}
+
+	.menu-section {
+		margin-top: 5px;
+		padding-top: 5px;
+		border-top: 1px solid var(--outline);
+	}
+
+	.sky-choices {
+		display: grid;
+		grid-template-columns: repeat(5, 1fr);
+		gap: 6px;
+		padding: 5px 10px 8px;
+	}
+
+	.sky-choices button {
+		text-align: center;
+		font-size: 12px;
+		color: var(--muted-2);
+		white-space: nowrap;
+	}
+
+	.sky-choices i {
+		display: block;
+		height: 34px;
+		margin-bottom: 5px;
+		border-radius: 5px;
+		box-shadow: 0 0 0 1px var(--outline);
+	}
+
+	.sky-choices button[aria-pressed="true"] {
+		color: var(--ink);
+		font-weight: 650;
+	}
+
+	.sky-choices button[aria-pressed="true"] i {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	/* The landscape and what lies on it. */
+	.scene {
+		position: relative;
+		isolation: isolate;
+		display: flex;
+		flex-direction: column;
+		padding-top: 78px;
+		color: var(--on-sky);
+	}
+
+	.land {
+		z-index: -1;
+	}
+
+	.land > svg {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+
+	.land .mist {
+		position: absolute;
+		top: 58%;
+		left: -30%;
+		width: 160%;
+		height: 90px;
+		filter: blur(24px);
+		background:
+			radial-gradient(closest-side at 28% 50%, currentColor, transparent),
+			radial-gradient(closest-side at 70% 50%, currentColor, transparent);
+		animation: drift 70s ease-in-out infinite alternate;
+	}
+
+	.land .mist.is-low {
+		top: 70%;
+		opacity: 0.75;
+		animation-duration: 95s;
+	}
+
+	.walker,
+	.walk-reveal {
+		transition: transform 1.1s cubic-bezier(0.45, 0.05, 0.3, 1);
+	}
+
+	.walker-step {
+		animation: step 1.6s ease-in-out infinite;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.land .mist,
+		.walker-step {
+			animation: none;
+		}
+
+		.walker,
+		.walk-reveal {
+			transition: none;
+		}
+	}
+
+	@media (max-width: 819px) {
+		.page-width {
+			padding-inline: 20px;
+		}
+
+		.app-header {
+			height: 66px;
+		}
+
+		.scene {
+			padding-top: 66px;
+		}
+	}
+
+	@media (max-width: 639px) {
+		.seal.is-small:has(.max-sm\:sr-only) {
+			width: 40px;
+			padding: 0;
+			border-radius: 50%;
+		}
+
+		.account-menu {
+			position: fixed;
+			inset: auto 10px 10px;
+			width: auto;
+			max-height: 80dvh;
+			overflow-y: auto;
+		}
+	}
+}
+
+@keyframes drift {
+	to {
+		transform: translateX(12%);
+	}
+}
+
+@keyframes step {
+	50% {
+		transform: translateY(-1.4px) rotate(1.2deg);
+	}
+}

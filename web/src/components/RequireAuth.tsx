@@ -21,9 +21,11 @@ const SESSION_RETRY_MS = 10_000;
 
 type RequireAuthProps = {
 	children: React.ReactNode;
+	// Shown while the sign-in is checked, shaped like the page to come.
+	fallback?: React.ReactNode;
 };
 
-export const RequireAuth = ({ children }: RequireAuthProps) => {
+export const RequireAuth = ({ children, fallback }: RequireAuthProps) => {
 	const navigate = useNavigate();
 	const { isAuthenticated, isLoading } = useConvexAuth();
 	const {
@@ -104,7 +106,9 @@ export const RequireAuth = ({ children }: RequireAuthProps) => {
 	}
 
 	if (isLoading) {
-		return (
+		return fallback !== undefined ? (
+			<>{fallback}</>
+		) : (
 			<div className="min-h-screen px-6 py-10">
 				<div className="mx-auto w-full max-w-5xl">
 					<div className="surface-soft animate-pulse rounded-2xl p-6">

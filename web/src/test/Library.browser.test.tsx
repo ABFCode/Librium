@@ -158,7 +158,7 @@ describe("Library", () => {
 
 	it("filters the library by search query", async () => {
 		const screen = await render(<Library />);
-		await screen.getByPlaceholder("Search titles, authors…").fill("alice");
+		await screen.getByPlaceholder("Find a book").fill("alice");
 
 		const cards = screen.container.querySelectorAll(".book-card");
 		expect(cards.length).toBe(1);
@@ -177,28 +177,52 @@ describe("Library", () => {
 		expect(title?.getAttribute("title")).toBe(title?.textContent);
 	});
 
-	it("persists sort selection", async () => {
+	it("remembers the sort order", async () => {
 		const screen = await render(<Library />);
-		await screen.getByText("Title").click();
-		expect(localStorage.getItem("library:sort")).toBe("title");
+		// The last one added comes first until told otherwise.
+		expect(cardTitles(screen)[0]).toBe("Zen and the Art");
+		await screen.getByRole("button", { name: /^Sort by/ }).click();
+		await screen.getByRole("button", { name: "Title", exact: true }).click();
+		expect(cardTitles(screen)[0]).toBe("Alice in Wonderland");
+		expect(localStorage.getItem("library:order")).toBe("title");
+	});
+
+	it("shows the same books as a list", async () => {
+		const screen = await render(<Library />);
+		await screen.getByRole("button", { name: "List" }).click();
+		expect(screen.container.querySelectorAll("tr.book-card").length).toBe(2);
+		expect(localStorage.getItem("library:view")).toBe("list");
+	});
+
+	it("looks through every shelf when searching", async () => {
+		const screen = await render(<Library />);
+		await screen.getByRole("button", { name: /^Finished/ }).click();
+		await screen.getByPlaceholder("Find a book").fill("carroll");
+		expect(cardTitles(screen)).toEqual(["Alice in Wonderland"]);
+
+		await screen.getByPlaceholder("Find a book").fill("nobody");
+		await expect
+			.element(screen.getByText('No book matches "nobody".'))
+			.toBeVisible();
+		// Choosing a shelf ends the search.
+		await screen.getByRole("button", { name: /^All books/ }).click();
+		expect(cardTitles(screen)).toHaveLength(2);
 	});
 
 	it("filters by status shelf tabs", async () => {
 		const screen = await render(<Library />);
 
-		// book1 has an explicit "abandoned"; book2 derives "finished" (100%).
-		await screen.getByRole("button", { name: "Abandoned" }).click();
+		// book1 has an explicit "abandoned" (Dropped); book2 derives "finished" (100%).
+		await screen.getByRole("button", { name: /^Dropped/ }).click();
 		expect(cardTitles(screen)).toEqual(["Alice in Wonderland"]);
 
-		await screen.getByRole("button", { name: "Finished" }).click();
+		await screen.getByRole("button", { name: /^Finished/ }).click();
 		expect(cardTitles(screen)).toEqual(["Zen and the Art"]);
 
-		await screen.getByRole("button", { name: "All", exact: true }).click();
+		await screen.getByRole("button", { name: /^All books/ }).click();
 		expect(screen.container.querySelectorAll(".book-card").length).toBe(2);
-		// The active tab persists.
-		expect(
-			JSON.parse(localStorage.getItem("library:filters") ?? "{}").status,
-		).toBe("all");
+		// The open shelf persists.
+		expect(localStorage.getItem("library:shelf")).toBe("all");
 	});
 
 	it("filters to books stored on this device", async () => {
@@ -212,7 +236,7 @@ describe("Library", () => {
 		});
 		const screen = await render(<Library />);
 
-		await screen.getByRole("button", { name: "On this device" }).click();
+		await screen.getByRole("button", { name: /^On this device/ }).click();
 		await expect
 			.poll(() => screen.container.querySelectorAll(".book-card").length)
 			.toBe(1);
@@ -221,10 +245,11 @@ describe("Library", () => {
 
 	it("groups by series under the Series sort", async () => {
 		const screen = await render(<Library />);
+		await screen.getByRole("button", { name: /^Sort by/ }).click();
 		await screen.getByRole("button", { name: "Series" }).click();
 
-		const headings = [...screen.container.querySelectorAll("h2")].map((el) =>
-			el.textContent?.replace(/\d+$/, "").trim(),
+		const headings = [...screen.container.querySelectorAll(".book-group")].map(
+			(el) => el.textContent?.replace(/\d+$/, "").trim(),
 		);
 		expect(headings).toEqual(["Wonder Saga", "Other books"]);
 	});
@@ -258,7 +283,6 @@ describe("Library", () => {
 		// The merge pass adopts the remote collection + membership into Dexie —
 		// an async reconcile, so poll generously (the default ~1s races under
 		// the parallel browser suite and flaked in CI).
-		await screen.getByRole("button", { name: /Collection/ }).click();
 		await expect
 			.poll(() => !!screen.container.textContent?.includes("Favorites"), {
 				timeout: 5000,
@@ -272,5 +296,65 @@ describe("Library", () => {
 			})
 			.toBe(1);
 		expect(cardTitles(screen)).toEqual(["Alice in Wonderland"]);
+	});
+
+	it("offers the book being read first, and walks to another", async () => {
+		await db.books.put({
+			bookId: "book3",
+			title: "Middle Earth",
+			sectionCount: 10,
+			parserVersion: "0.1.1",
+			addedAt: Date.now(),
+		});
+		await db.sections.put({
+			bookId: "book3",
+			orderIndex: 5,
+			title: "The Half-Way House",
+			depth: 0,
+		});
+		const reading = { ...books[1], _id: "book3", title: "Middle Earth" };
+		const other = { ...books[1], _id: "book4", title: "Started Book" };
+		const entry = (bookId: string, lastSectionIndex: number) => ({
+			...progressEntries[1],
+			bookId,
+			lastSectionIndex,
+			progress: lastSectionIndex / 10,
+		});
+		const base = useQueryMock.getMockImplementation();
+		useQueryMock.mockImplementation((query: unknown) => {
+			const name = nameOf(query);
+			if (name === nameOf(api.books.listByOwner)) {
+				return [...books, reading, other];
+			}
+			if (name === nameOf(api.userBooks.listByUser)) {
+				return [...progressEntries, entry("book3", 5), entry("book4", 1)];
+			}
+			if (name === nameOf(api.userBooks.listRecentByUser)) {
+				return [reading, other].map((book) => ({
+					entryId: book._id,
+					lastSectionId: null,
+					book,
+					updatedAt: 1,
+				}));
+			}
+			return base?.(query);
+		});
+		const screen = await render(<Library />);
+		const title = screen.getByRole("heading", { level: 1 });
+		await expect.element(title).toHaveTextContent("Middle Earth");
+		// The chapter's own name, because this device has it.
+		await expect
+			.element(screen.getByText("The Half-Way House, 50% read"))
+			.toBeVisible();
+		const walker = () =>
+			screen.container.querySelector<SVGElement>(".walker")?.style.transform;
+		const before = walker();
+
+		await screen.getByRole("button", { name: /^Started Book/ }).click();
+		await expect.element(title).toHaveTextContent("Started Book");
+		expect(walker()).not.toBe(before);
+		if (base) {
+			useQueryMock.mockImplementation(base);
+		}
 	});
 });

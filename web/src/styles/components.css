@@ -39,12 +39,12 @@
 	}
 
 	.btn-primary {
-		background: var(--accent);
-		color: #1a1208;
+		background: var(--primary, var(--accent));
+		color: var(--on-primary, #1a1208);
 	}
 
 	.btn-primary:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--accent) 88%, white);
+		background: color-mix(in srgb, var(--primary, var(--accent)) 88%, white);
 	}
 
 	.btn-ghost {
@@ -111,7 +111,7 @@
 		width: 100%;
 		border-radius: var(--radius-md);
 		border: 1px solid var(--outline);
-		background: color-mix(in srgb, var(--bg) 70%, transparent);
+		background: var(--field, color-mix(in srgb, var(--bg) 70%, transparent));
 		padding: 0.6rem 0.9rem;
 		font-size: 0.95rem;
 		color: var(--ink);
@@ -124,7 +124,7 @@
 		box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 	}
 
-	body[data-theme="paper"] .input {
+	body[data-theme="paper"]:not([data-sky]) .input {
 		background: color-mix(in srgb, var(--surface) 90%, white);
 	}
 
@@ -246,6 +246,7 @@
 	}
 
 	.menu-item {
+		display: block;
 		width: 100%;
 		text-align: left;
 		padding: 7px 10px;

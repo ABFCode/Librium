@@ -45,6 +45,7 @@ test("same-account sign-out then sign-in (no reload) re-opens the library", asyn
 
 	// Sign out, then reach the sign-in form via the header LINK (client-side
 	// navigation) — no page.goto, so the SPA is never reloaded.
+	await page.getByRole("button", { name: "Your account" }).click();
 	await page.getByRole("button", { name: "Sign out" }).click();
 	await page.getByRole("link", { name: "Sign in" }).click();
 	await page.getByPlaceholder("Email").fill(email);

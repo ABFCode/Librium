@@ -8,7 +8,6 @@ let sessionUser: { email?: string; name?: string } | null = null;
 // config.signupEnabled result: undefined while loading, true/false once known.
 let signupEnabled: boolean | undefined;
 const ensureViewer = vi.fn();
-const setTheme = vi.fn();
 
 vi.mock("convex/react", () => ({
 	useConvexAuth: () => authState,
@@ -28,10 +27,6 @@ vi.mock("@tanstack/react-router", () => ({
 	}) => <a {...props}>{children}</a>,
 }));
 
-vi.mock("../hooks/useUserSettings", () => ({
-	useUserSettings: () => ({ theme: "paper", setTheme }),
-}));
-
 vi.mock("../lib/auth-client", () => ({
 	authClient: {
 		useSession: () => ({ data: sessionUser ? { user: sessionUser } : null }),
@@ -45,7 +40,7 @@ describe("Header", () => {
 		sessionUser = null;
 		signupEnabled = undefined;
 		ensureViewer.mockReset();
-		setTheme.mockReset();
+		localStorage.clear();
 	});
 
 	it("shows auth actions when signed out", async () => {
@@ -72,14 +67,24 @@ describe("Header", () => {
 
 		expect(ensureViewer).toHaveBeenCalledWith({});
 		await expect.element(screen.getByText("Library")).toBeVisible();
-		await expect.element(screen.getByText("Upload")).toBeVisible();
+		await expect.element(screen.getByText("Add books")).toBeVisible();
+		await screen.getByRole("button", { name: "Your account" }).click();
 		await expect.element(screen.getByText("Sign out")).toBeVisible();
 	});
 
-	it("toggles theme", async () => {
+	it("remembers the sky chosen from the account menu", async () => {
+		sessionUser = { email: "reader@example.com" };
 		const screen = await render(<Header />);
-		await screen.getByRole("button", { name: "Toggle theme" }).click();
+		await screen.getByRole("button", { name: "Your account" }).click();
+		await expect
+			.element(screen.getByRole("button", { name: "Real time" }))
+			.toHaveAttribute("aria-pressed", "true");
 
-		expect(setTheme).toHaveBeenCalledWith("night");
+		await screen.getByRole("button", { name: "Dusk" }).click();
+		await expect
+			.element(screen.getByRole("button", { name: "Dusk" }))
+			.toHaveAttribute("aria-pressed", "true");
+		expect(localStorage.getItem("librium:sky")).toBe("dusk");
+		await screen.getByRole("button", { name: "Real time" }).click();
 	});
 });

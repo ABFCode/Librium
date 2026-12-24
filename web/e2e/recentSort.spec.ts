@@ -25,7 +25,7 @@ const importBook = async (page: Page, title: string) => {
 const shelfOrder = async (page: Page) =>
 	page.locator(".book-card .book-title").allTextContents();
 
-test("marking a status does not reshuffle the Recent sort", async ({
+test("marking a status does not reshuffle the Last read sort", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
@@ -43,25 +43,27 @@ test("marking a status does not reshuffle the Recent sort", async ({
 
 	await page.goto("/library");
 	await expect(page.locator(".book-card")).toHaveCount(2, { timeout: 15_000 });
-	// Default sort is Recent: the last-imported book leads.
+	await page.getByRole("button", { name: /^Sort by/ }).click();
+	await page.getByRole("button", { name: "Last read", exact: true }).click();
+	// Nothing read yet, so the last-imported book leads.
 	await expect
 		.poll(() => shelfOrder(page))
 		.toEqual(["Newer Book", "Older Book"]);
 
-	// Mark the OLDER book as Abandoned — organizing, not reading.
+	// Mark the OLDER book as Dropped — organizing, not reading.
 	await page
 		.locator(".book-card", { hasText: "Older Book" })
 		.getByRole("button", { name: "Open menu" })
 		.click();
 	await page
 		.locator(".book-menu")
-		.getByRole("button", { name: "Abandoned" })
+		.getByRole("button", { name: "Dropped" })
 		.click();
 
 	// DIAGNOSTIC: prove the status write reached the server (filter isolates it).
-	await page.getByRole("button", { name: "Abandoned", exact: true }).click();
+	await page.getByRole("button", { name: /^Dropped/ }).click();
 	await expect.poll(() => shelfOrder(page)).toEqual(["Older Book"]);
-	await page.getByRole("button", { name: "All", exact: true }).click();
+	await page.getByRole("button", { name: /^All books/ }).click();
 	await expect(page.locator(".book-card")).toHaveCount(2);
 
 	// The order must be unchanged — the status edit must not vault Older to top.

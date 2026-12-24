@@ -31,7 +31,7 @@ describe("effectiveStatus", () => {
 
 describe("statusLabel", () => {
 	it("maps keys to display labels", () => {
-		expect(statusLabel("want")).toBe("Want to read");
+		expect(statusLabel("want")).toBe("Not started");
 		expect(statusLabel("reading")).toBe("Reading");
 	});
 });

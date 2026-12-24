@@ -4,9 +4,9 @@ export type ReadingStatus = "reading" | "finished" | "want" | "abandoned";
 
 export const STATUS_OPTIONS: { key: ReadingStatus; label: string }[] = [
 	{ key: "reading", label: "Reading" },
-	{ key: "want", label: "Want to read" },
+	{ key: "want", label: "Not started" },
 	{ key: "finished", label: "Finished" },
-	{ key: "abandoned", label: "Abandoned" },
+	{ key: "abandoned", label: "Dropped" },
 ];
 
 export const statusLabel = (status: ReadingStatus): string =>

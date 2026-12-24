@@ -659,6 +659,8 @@ export const listByUser = query({
 					entry.statusUpdatedAt ??
 					(entry.statusEditedAt !== undefined ? entry.updatedAt : 0),
 				updatedAt: entry.updatedAt,
+				// Reading only. updatedAt also moves when a status is set.
+				lastReadAt: entry.lastActivityAt ?? null,
 			});
 		}
 		return results;
