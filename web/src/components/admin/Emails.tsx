@@ -1,15 +1,17 @@
+import { Link } from "@tanstack/react-router";
 import { usePaginatedQuery } from "convex-helpers/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import {
 	AccountLink,
+	ByDay,
 	Card,
 	Chips,
 	EmailOutcome,
 	emailName,
-	formatDateTime,
 	Quiet,
 	type SiteStatus,
+	TimeOfDay,
 } from "./shared";
 
 const FILTERS = [
@@ -35,9 +37,16 @@ export const Emails = ({ status }: { status: SiteStatus | undefined }) => {
 			}
 		>
 			{status && !status.bounceReportsOn ? (
-				<p className="mb-4 rounded-[var(--radius-md)] bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--muted)]">
-					Bounce reports aren't set up, so "Sent" only means it left Librium.
-					Settings explains how to turn them on.
+				<p className="-mt-2 mb-5 text-sm text-[var(--muted-2)]">
+					"Sent" only means it left Librium.{" "}
+					<Link
+						to="/admin"
+						search={{ tab: "settings" }}
+						className="text-[var(--accent)] hover:underline"
+					>
+						Set up bounce reports
+					</Link>{" "}
+					to see what arrived.
 				</p>
 			) : null}
 			{loading === "LoadingFirstPage" ? (
@@ -49,16 +58,13 @@ export const Emails = ({ status }: { status: SiteStatus | undefined }) => {
 						: "No emails yet. Invites, password links and email confirmations show up here."}
 				</Quiet>
 			) : (
-				<ul className="divide-y divide-[var(--outline)] text-sm">
-					{shown.map((email) => (
-						<li
-							key={email.id}
-							className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2.5 md:grid-cols-[minmax(0,1fr)_10rem_8rem_12rem]"
-						>
+				<ByDay entries={shown} timeOf={(email) => email.sentAt}>
+					{(email) => (
+						<div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 py-2 md:grid-cols-[minmax(0,1fr)_11rem_9rem_5rem]">
 							{email.email ? (
 								<AccountLink
 									account={{ id: email.externalId, email: email.email }}
-									className="font-medium"
+									className="truncate font-medium"
 								/>
 							) : (
 								<span className="text-[var(--muted-2)]">Deleted account</span>
@@ -66,15 +72,20 @@ export const Emails = ({ status }: { status: SiteStatus | undefined }) => {
 							<span className="order-3 text-[var(--muted)] md:order-none">
 								{emailName(email)}
 							</span>
-							<span className="text-right md:text-left" title={email.reason}>
+							<span className="order-4 text-right md:order-none md:text-left">
 								<EmailOutcome email={email} />
 							</span>
-							<span className="order-4 text-right text-xs text-[var(--muted-2)] md:order-none">
-								{formatDateTime(email.sentAt)}
+							<span className="text-right">
+								<TimeOfDay time={email.sentAt} />
 							</span>
-						</li>
-					))}
-				</ul>
+							{email.isProblem && email.reason ? (
+								<span className="order-5 col-span-full text-xs text-[var(--muted-2)]">
+									Reason given: {email.reason}
+								</span>
+							) : null}
+						</div>
+					)}
+				</ByDay>
 			)}
 			{loading === "CanLoadMore" || loading === "LoadingMore" ? (
 				<button

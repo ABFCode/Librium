@@ -1,10 +1,12 @@
 export const Switch = ({
 	label,
 	isOn,
+	isDisabled,
 	onChange,
 }: {
 	label: string;
 	isOn: boolean;
+	isDisabled?: boolean;
 	onChange: (isOn: boolean) => void;
 }) => (
 	<button
@@ -12,6 +14,7 @@ export const Switch = ({
 		role="switch"
 		aria-checked={isOn}
 		aria-label={label}
+		disabled={isDisabled}
 		className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${isOn ? "bg-[var(--accent)]" : "bg-[var(--surface-3)]"}`}
 		onClick={() => onChange(!isOn)}
 	>

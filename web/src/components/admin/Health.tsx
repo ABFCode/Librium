@@ -2,24 +2,24 @@ import { Link } from "@tanstack/react-router";
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import {
-	Badge,
 	Card,
-	formatDateTime,
+	formatAgo,
 	Quiet,
 	type ServiceHealth,
 	type SiteStatus,
+	State,
 	useRun,
 } from "./shared";
 
 const JOBS = [
 	{
 		name: "files",
-		label: "Remove leftover files",
+		label: "Leftover files",
 		why: "Clears uploads no book uses, and measures storage.",
 	},
 	{
 		name: "emails",
-		label: "Delete old emails",
+		label: "Old emails",
 		why: "Sent emails hold an address and often a link.",
 	},
 ] as const;
@@ -51,15 +51,12 @@ export const Health = ({
 	}
 	const overdue = overdueJobs(health);
 	const stuck = health.stuckUploads;
+	const problems = overdue.length + stuck;
 
 	return (
 		<Card
 			title="Is everything working?"
-			aside={
-				<Badge tone={overdue.length || stuck ? "danger" : "ok"}>
-					{overdue.length || stuck ? "Look below" : "Looks fine"}
-				</Badge>
-			}
+			aside={problems ? null : <State tone="ok">All fine</State>}
 		>
 			<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
 				{JOBS.map((job) => {
@@ -69,13 +66,13 @@ export const Health = ({
 						<li key={job.name} className="py-2.5">
 							<div className="flex items-center justify-between gap-4">
 								<span>{job.label}</span>
-								<Badge tone={isOverdue ? "danger" : last ? "ok" : "plain"}>
+								<State tone={isOverdue ? "danger" : last ? "ok" : "plain"}>
 									{isOverdue ? "Overdue" : last ? "On time" : "Not run yet"}
-								</Badge>
+								</State>
 							</div>
 							<p className="mt-1 text-xs text-[var(--muted-2)]">
 								{last
-									? `${last.note}, ${formatDateTime(last.finishedAt)}.`
+									? `${last.note} · ${formatAgo(last.finishedAt)}`
 									: `${job.why} Runs every morning.`}
 							</p>
 						</li>
@@ -84,7 +81,7 @@ export const Health = ({
 				<li className="py-2.5">
 					<div className="flex items-center justify-between gap-4">
 						<span>Uploads</span>
-						<Badge tone={stuck ? "danger" : "ok"}>
+						<State tone={stuck ? "danger" : "ok"}>
 							{stuck ? (
 								<Link
 									to="/admin"
@@ -96,7 +93,7 @@ export const Health = ({
 							) : (
 								"None stuck"
 							)}
-						</Badge>
+						</State>
 					</div>
 					<p className="mt-1 text-xs text-[var(--muted-2)]">
 						Books listed for over a day whose file isn't in the cloud.
@@ -104,10 +101,15 @@ export const Health = ({
 				</li>
 				<li className="py-2.5">
 					<div className="flex items-center justify-between gap-4">
-						<span>Email</span>
+						<span>
+							Email
+							<span className="mt-1 block text-xs text-[var(--muted-2)]">
+								Check that Librium can still send it.
+							</span>
+						</span>
 						<button
 							type="button"
-							className="btn btn-ghost text-xs"
+							className="btn btn-ghost shrink-0 text-xs"
 							disabled={isBusy || !status.emailConfigured}
 							onClick={() =>
 								void run(async () => {

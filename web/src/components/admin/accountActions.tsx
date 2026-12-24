@@ -20,10 +20,12 @@ type Dialog =
 	| "suspend"
 	| "signOut";
 
+type ActionKey = Dialog | "giveFree" | "lift";
+
 type Item = {
+	key: ActionKey;
 	label: string;
 	danger?: boolean;
-	isDrastic?: boolean;
 	onSelect: () => void;
 };
 
@@ -51,6 +53,7 @@ const useAccountActions = (account: AdminAccount) => {
 
 	const items: Item[] = [
 		{
+			key: "link",
 			label: account.isInvitePending
 				? "Send invite again…"
 				: "Send password link…",
@@ -58,10 +61,12 @@ const useAccountActions = (account: AdminAccount) => {
 		},
 		account.hasFreeSupporter
 			? {
+					key: "removeFree",
 					label: "Remove free Supporter…",
 					onSelect: () => setDialog("removeFree"),
 				}
 			: {
+					key: "giveFree",
 					label: "Give free Supporter",
 					onSelect: () =>
 						void run(async () => {
@@ -72,22 +77,26 @@ const useAccountActions = (account: AdminAccount) => {
 	];
 	if (!account.emailConfirmed) {
 		items.unshift({
+			key: "confirmEmail",
 			label: "Send confirmation email…",
 			onSelect: () => setDialog("confirmEmail"),
 		});
 	}
 	items.push({
+		key: "limit",
 		label: "Change storage limit…",
 		onSelect: () => setDialog("limit"),
 	});
 	if (!account.isInvitePending) {
 		items.push({
+			key: "signOut",
 			label: "Sign out everywhere…",
 			onSelect: () => setDialog("signOut"),
 		});
 	}
 	if (account.hasTwoStep && !account.isAdmin) {
 		items.push({
+			key: "twoStep",
 			label: "Turn off two-step sign-in…",
 			onSelect: () => setDialog("twoStep"),
 		});
@@ -96,8 +105,8 @@ const useAccountActions = (account: AdminAccount) => {
 		items.push(
 			account.isSuspended
 				? {
+						key: "lift",
 						label: "Lift suspension",
-						isDrastic: true,
 						onSelect: () =>
 							void run(async () => {
 								await setSuspended({ id, suspended: false });
@@ -105,15 +114,15 @@ const useAccountActions = (account: AdminAccount) => {
 							}),
 					}
 				: {
+						key: "suspend",
 						label: "Suspend account…",
 						danger: true,
-						isDrastic: true,
 						onSelect: () => setDialog("suspend"),
 					},
 			{
+				key: "delete",
 				label: "Delete account…",
 				danger: true,
-				isDrastic: true,
 				onSelect: () => setDialog("delete"),
 			},
 		);
@@ -255,7 +264,13 @@ const useAccountActions = (account: AdminAccount) => {
 };
 
 /** Straight from a list of who stores what. */
-export const ChangeLimit = ({ account }: { account: AdminAccount }) => {
+export const ChangeLimit = ({
+	account,
+	className = "text-sm",
+}: {
+	account: AdminAccount;
+	className?: string;
+}) => {
 	const setAccountLimit = useMutation(api.adminPanel.setAccountLimit);
 	const { run, isBusy } = useRun();
 	const [isOpen, setIsOpen] = useState(false);
@@ -263,7 +278,7 @@ export const ChangeLimit = ({ account }: { account: AdminAccount }) => {
 		<>
 			<button
 				type="button"
-				className="whitespace-nowrap text-sm text-[var(--muted-2)] underline-offset-4 hover:text-[var(--ink)] hover:underline"
+				className={`whitespace-nowrap text-[var(--muted-2)] underline-offset-4 hover:text-[var(--ink)] hover:underline ${className}`}
 				disabled={isBusy}
 				onClick={() => setIsOpen(true)}
 			>
@@ -452,24 +467,24 @@ export const AccountMenu = ({ account }: { account: AdminAccount }) => {
 	);
 };
 
-/** On the account's page, what locks someone out is kept apart from the rest. */
+/** On the account's page, each button sits next to what it changes. */
 export const AccountButtons = ({
 	account,
-	kind,
+	only,
 }: {
 	account: AdminAccount;
-	kind: "helpful" | "drastic";
+	only: ActionKey[];
 }) => {
 	const { items, dialogs, isBusy } = useAccountActions(account);
 	return (
 		<div className="flex flex-wrap gap-2">
 			{items
-				.filter((item) => Boolean(item.isDrastic) === (kind === "drastic"))
+				.filter((item) => only.includes(item.key))
 				.map((item) => (
 					<button
-						key={item.label}
+						key={item.key}
 						type="button"
-						className={`btn text-xs ${item.danger ? "btn-danger" : "btn-ghost"}`}
+						className={`btn whitespace-nowrap text-xs ${item.danger ? "btn-danger" : "btn-ghost"}`}
 						disabled={isBusy}
 						onClick={item.onSelect}
 					>

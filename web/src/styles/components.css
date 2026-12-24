@@ -175,6 +175,24 @@
 	}
 
 	/* Text-only chip toggle (sort options, panel tabs). */
+	.checkbox {
+		appearance: none;
+		display: block;
+		width: 1rem;
+		height: 1rem;
+		border: 1px solid var(--muted-2);
+		border-radius: 4px;
+		cursor: pointer;
+	}
+
+	.checkbox:checked {
+		border-color: var(--accent);
+		background:
+			var(--accent)
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231a1208' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E")
+			center / contain no-repeat;
+	}
+
 	.chip {
 		border-radius: var(--radius-sm);
 		border: 1px solid transparent;
