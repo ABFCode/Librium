@@ -9,7 +9,7 @@ export const GateScene = ({ children }: { children?: React.ReactNode }) => (
 			<div>
 				<h1>Pick up the story where you left it</h1>
 				<p>
-					Librium keeps your EPUBs and your place in them, on your phone and
+					Librium keeps your books and your place in them, on your phone and
 					your computer, with or without internet.
 				</p>
 			</div>
