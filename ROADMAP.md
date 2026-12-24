@@ -93,6 +93,8 @@ Conflict policy per record type:
   first preserves the current position, then creates a new causal write; it
   never rewinds the sync clock.
 - `bookmarks`: append-mostly; LWW on edits; tombstone on delete.
+  Relabelling is a create plus a delete, so another device can show both for a
+  moment. One update would fix that.
 - `library` (book add/remove): add is idempotent (keyed by content hash);
   remove is a tombstone.
 - `settings`: independent per-field optimistic versions, so simultaneous edits
@@ -184,11 +186,14 @@ hostage. All of it env-gated and currently in the sandbox era.
   tombstones remain until device acknowledgements can prove compaction safe.
 
 - **Admin page** (/admin, `convex/adminPanel.ts`): a dashboard with charts,
-  every account with its own page, emails and what became of them, a record of
-  what was done, service health and a launch checklist. Invites, suspending,
-  free Supporter, password links and deletion. Opens only for the confirmed
+  every account with its own page, storage and its limits, emails and what
+  became of them, a record of what was done, service health and a launch
+  checklist. Invites, suspending, free Supporter, password links and deletion. Opens only for the confirmed
   `ADMIN_EMAIL` account. Shows sizes and counts, never what someone reads.
   It loads every account for its totals, which gets slow at many thousands.
+
+- **Two-step sign-in** is optional for everyone, with an authenticator app and
+  backup codes. The owner can turn it off for someone who lost both.
 
 ### Remaining before opening sign-ups (public launch)
 
