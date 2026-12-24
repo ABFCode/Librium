@@ -92,9 +92,7 @@ Conflict policy per record type:
   the displaced position in a bounded server-side recovery history. Restoring
   first preserves the current position, then creates a new causal write; it
   never rewinds the sync clock.
-- `bookmarks`: append-mostly; LWW on edits; tombstone on delete.
-  Relabelling is a create plus a delete, so another device can show both for a
-  moment. One update would fix that.
+- `bookmarks`: append-mostly; labels are server-versioned; tombstone on delete.
 - `library` (book add/remove): add is idempotent (keyed by content hash);
   remove is a tombstone.
 - `settings`: independent per-field optimistic versions, so simultaneous edits

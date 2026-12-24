@@ -24,6 +24,12 @@ const openPreferences = async (page: Page) => {
 	).toBeVisible();
 };
 
+declare global {
+	interface Window {
+		mostBookmarks: number;
+	}
+}
+
 const openBookmarks = async (page: Page) => {
 	const drawer = page.locator(".reader-drawer");
 	if (!(await drawer.evaluate((node) => node.classList.contains("is-open")))) {
@@ -169,6 +175,22 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 	await expect(deviceA.locator(".reader-bookmark-notice")).toHaveText(
 		/Bookmark added/,
 	);
+	// B watches the list during the rename: it must never show both names.
+	await openBookmarks(deviceB);
+	const editOnB = deviceB.getByRole("button", {
+		name: "Edit bookmark label",
+		exact: true,
+	});
+	await expect(editOnB).toHaveCount(1, { timeout: 20_000 });
+	await deviceB.evaluate(() => {
+		window.mostBookmarks = 1;
+		new MutationObserver(() => {
+			const shown = [...document.querySelectorAll("button")].filter(
+				(button) => button.textContent?.trim() === "Edit bookmark label",
+			).length;
+			window.mostBookmarks = Math.max(window.mostBookmarks, shown);
+		}).observe(document.body, { childList: true, subtree: true });
+	});
 	await openBookmarks(deviceA);
 	await deviceA
 		.getByRole("button", { name: "Edit bookmark label", exact: true })
@@ -180,20 +202,15 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 	await expect(
 		deviceA.getByText("Cross-device marker", { exact: true }),
 	).toBeVisible();
-	await openBookmarks(deviceB);
 	await expect(
 		deviceB.getByText("Cross-device marker", { exact: true }),
 	).toBeVisible({
 		timeout: 20_000,
 	});
-	// A new label is a new bookmark plus a delete of the old one, sent one after
-	// the other. B may see both for a moment, but has to end up with just one.
-	const removeOnB = deviceB.getByRole("button", {
-		name: "Remove bookmark",
-		exact: true,
-	});
-	await expect(removeOnB).toHaveCount(1, { timeout: 20_000 });
-	await removeOnB.click();
+	expect(await deviceB.evaluate(() => window.mostBookmarks)).toBe(1);
+	await deviceB
+		.getByRole("button", { name: "Remove bookmark", exact: true })
+		.click();
 	await expect(deviceB.getByText("No bookmarks yet.")).toBeVisible();
 	await openBookmarks(deviceA);
 	await expect(deviceA.getByText("No bookmarks yet.")).toBeVisible({

@@ -68,6 +68,11 @@ export type LocalBookmark = {
 	// acknowledged (convexId), the server may or may not hold the row, so a
 	// delete cannot be settled by dropping the local copy.
 	createSent?: 1;
+	// Set while a new label waits for the server, fresh for each rename, so an
+	// answer to an earlier one can't settle a later one.
+	renameKey?: string;
+	// Server-issued version of the last label seen here.
+	labelServerTime?: number;
 };
 
 export type LocalProgress = {
