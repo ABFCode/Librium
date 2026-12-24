@@ -1,7 +1,7 @@
 import betterAuthTest from "@convex-dev/better-auth/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, components } from "../../convex/_generated/api";
+import { api, components, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
 
 // The admin page's functions are public endpoints that read across accounts.
@@ -54,6 +54,11 @@ const calls: Record<
 			email: "new@test.local",
 			name: "",
 		}),
+	setFreeSupporter: (who) =>
+		who.mutation(api.adminPanel.setFreeSupporter, {
+			email: "bob@test.local",
+			free: true,
+		}),
 	sendPasswordLink: (who) =>
 		who.action(api.adminPanel.sendPasswordLink, { email: "bob@test.local" }),
 	deleteAccount: (who) =>
@@ -93,6 +98,9 @@ describe("who gets in", () => {
 		expect(accounts.map((a) => a.email)).toEqual(["bob@test.local"]);
 		expect(
 			await t.run((ctx) => ctx.db.query("siteSettings").collect()),
+		).toEqual([]);
+		expect(
+			await t.run((ctx) => ctx.db.query("supporterGrants").collect()),
 		).toEqual([]);
 	});
 
@@ -189,5 +197,97 @@ describe("accounts", () => {
 			as(t, ADMIN).action(api.adminPanel.inviteAccount, { email, name: "" });
 		await expect(invite("Bob@test.local")).rejects.toThrow(/already has/);
 		await expect(invite("not-an-email")).rejects.toThrow(/look like/);
+	});
+});
+
+describe("free Supporter", () => {
+	const MB = 1024 * 1024;
+	const give = (t: T, email: string, free: boolean) =>
+		as(t, ADMIN).mutation(api.adminPanel.setFreeSupporter, { email, free });
+	const row = async (t: T, email: string) =>
+		(await as(t, ADMIN).query(api.adminPanel.listAccounts, page)).page.find(
+			(a) => a.email === email,
+		);
+
+	test("raises the limit, and taking it back keeps every book but blocks new ones", async () => {
+		vi.stubEnv("QUOTA_ENFORCED", "1");
+		vi.stubEnv("FREE_QUOTA_MB", "1");
+		vi.stubEnv("SUPPORTER_QUOTA_MB", "5");
+		const t = setup();
+		const id = await addAuthUser(t, "bob@test.local");
+		const otherId = await addAuthUser(t, "eve@test.local");
+		const bob = t.withIdentity({ subject: id });
+		const eve = t.withIdentity({ subject: otherId });
+		await bob.mutation(api.users.ensureViewer);
+		await eve.mutation(api.users.ensureViewer);
+		let hash = 0;
+		const add = (who: typeof bob) =>
+			who.mutation(api.books.registerImport, {
+				fileName: "b.epub",
+				fileSize: 3 * MB,
+				sectionCount: 1,
+				contentHash: String(++hash).padStart(64, "0"),
+				metadata: { title: "T" },
+			});
+		const storage = (who: typeof bob) => who.query(api.quota.getStorage);
+
+		await expect(add(bob)).rejects.toThrow();
+		await give(t, "bob@test.local", true);
+		await give(t, "bob@test.local", true); // twice is harmless
+		expect(await storage(bob)).toMatchObject({
+			plan: "supporter",
+			isFreeSupporter: true,
+			limitBytes: 5 * MB,
+		});
+		// Nobody else gets it.
+		expect(await storage(eve)).toMatchObject({
+			plan: "free",
+			isFreeSupporter: false,
+		});
+		await expect(add(eve)).rejects.toThrow();
+
+		const { bookId } = await add(bob);
+		await bob.mutation(internal.books.attachVerified, {
+			bookId,
+			kind: "epub",
+			verifiedSize: 3 * MB,
+		});
+		await give(t, "bob@test.local", false);
+		expect(await storage(bob)).toMatchObject({
+			plan: "free",
+			usedBytes: 3 * MB,
+			limitBytes: MB,
+		});
+		expect(await row(t, "bob@test.local")).toMatchObject({
+			bookCount: 1,
+			hasFreeSupporter: false,
+		});
+		await expect(add(bob)).rejects.toThrow();
+	});
+
+	test("works for someone invited who hasn't signed in, and goes with the account", async () => {
+		const t = setup();
+		await addAuthUser(t, "invited@test.local");
+		await give(t, "invited@test.local", true);
+		expect(await row(t, "invited@test.local")).toMatchObject({
+			hasSignedIn: false,
+			plan: "supporter",
+			hasFreeSupporter: true,
+			hasPaidSupporter: false,
+		});
+		await as(t, ADMIN).action(api.adminPanel.deleteAccount, {
+			email: "invited@test.local",
+		});
+		expect(await row(t, "invited@test.local")).toBeUndefined();
+		expect(
+			await t.run((ctx) => ctx.db.query("supporterGrants").collect()),
+		).toEqual([]);
+	});
+
+	test("refuses an account that is gone", async () => {
+		const t = setup();
+		await expect(give(t, "nobody@test.local", true)).rejects.toThrow(
+			/no longer exists/,
+		);
 	});
 });

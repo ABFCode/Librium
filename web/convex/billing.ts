@@ -63,31 +63,59 @@ export const viewerBillingInfo = internalQuery({
 
 const ACTIVE_STATUSES = new Set(["active", "trialing"]);
 
-/**
- * The user's current plan. Reads the component's webhook-synced subscription
- * table (no network call). Fail-open to "free": a missing/errored read must
- * never block anything, and can only under-grant, never over-grant.
- */
-export const getPlan = async (
-	ctx: QueryCtx | MutationCtx | ActionCtx,
+/** The free Supporter plan given on the admin page, if any. */
+export const findSupporterGrant = async (
+	ctx: QueryCtx | MutationCtx,
+	externalId: string,
+) =>
+	await ctx.db
+		.query("supporterGrants")
+		.withIndex("by_external_id", (q) => q.eq("externalId", externalId))
+		.first();
+
+export const hasFreeSupporter = async (
+	ctx: QueryCtx | MutationCtx,
 	userId: Id<"users">,
-): Promise<Plan> => {
+): Promise<boolean> => {
+	const user = await ctx.db.get("users", userId);
+	return user !== null && !!(await findSupporterGrant(ctx, user.externalId));
+};
+
+/** The user's current plan: Supporter if it was given to them or paid for. */
+export const getPlan = async (
+	ctx: QueryCtx | MutationCtx,
+	userId: Id<"users">,
+): Promise<Plan> =>
+	(await hasFreeSupporter(ctx, userId)) || (await hasPaidSupporter(ctx, userId))
+		? "supporter"
+		: "free";
+
+/**
+ * Whether a subscription is active. Reads the component's webhook-synced
+ * subscription table (no network call). Fails open to false: a missing or
+ * errored read must never block anything, and can only under-grant, never
+ * over-grant.
+ */
+export const hasPaidSupporter = async (
+	ctx: QueryCtx | MutationCtx,
+	userId: Id<"users">,
+): Promise<boolean> => {
 	if (!isBillingConfigured()) {
-		return "free";
+		return false;
 	}
 	try {
 		const sub = await polar.getCurrentSubscription(ctx, {
 			userId: userId as string,
 		});
-		return sub && ACTIVE_STATUSES.has(sub.status) ? "supporter" : "free";
+		return sub !== null && ACTIVE_STATUSES.has(sub.status);
 	} catch (err) {
 		// Fail open, but NEVER silently: the known trap is a subscription row
 		// whose product isn't in the component's products table (products sync
 		// via product.* webhooks or billing:syncProducts) — that throws here,
 		// and swallowing it invisibly would leave a PAYING user on the free
 		// plan. The warn is the tripwire.
-		console.warn("[librium] plan lookup failed; treating as free:", err);
-		return "free";
+		console.warn("[librium] plan lookup failed; treating as unpaid:", err);
+		return false;
 	}
 };
 

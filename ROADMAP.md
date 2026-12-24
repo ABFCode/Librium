@@ -172,7 +172,8 @@ hostage. All of it env-gated and currently in the sandbox era.
   is one flag: `QUOTA_ENFORCED=1` on the prod deployment.
 - **Billing:** Polar as merchant of record (they handle tax, receipts,
   refunds) via @convex-dev/polar. Runbook: web/docs/billing-setup.md.
-  Family comps are 100% discount codes in the Polar dashboard, no code.
+  Family and friends get Supporter for free from the admin page, without
+  Polar (`supporterGrants`).
 - **Trust surface:** /terms (bounded retention: two years post-lapse, then
   export-or-trim with three months emailed notice, wind-down clause) and
   /privacy (full data inventory, deletion within 30 days).
@@ -183,7 +184,8 @@ hostage. All of it env-gated and currently in the sandbox era.
   tombstones remain until device acknowledgements can prove compaction safe.
 
 - **Admin page** (/admin, `convex/adminPanel.ts`): sign-up switch, invites,
-  accounts with storage use, password links, account deletion. Opens only for
+  accounts with storage use, free Supporter, password links, account
+  deletion. Opens only for
   the confirmed `ADMIN_EMAIL` account. Shows sizes and counts, never what
   someone reads.
 

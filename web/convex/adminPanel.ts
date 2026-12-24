@@ -8,13 +8,19 @@ import { components, internal } from "./_generated/api";
 import {
 	type ActionCtx,
 	action,
+	type MutationCtx,
 	mutation,
 	type QueryCtx,
 	query,
 } from "./_generated/server";
 import { createAuth, siteUrl } from "./auth";
 import { readSignupsOpen } from "./authPolicy";
-import { getPlan, isBillingConfigured, type Plan } from "./billing";
+import {
+	findSupporterGrant,
+	hasPaidSupporter,
+	isBillingConfigured,
+	type Plan,
+} from "./billing";
 import { isEmailConfigured } from "./email";
 import { limitBytesForPlan, quotaEnforced } from "./quota";
 
@@ -95,6 +101,16 @@ type AuthUser = {
 };
 
 const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
+	const hasFreeSupporter = !!(await findSupporterGrant(ctx, authUser._id));
+	const planOf = (hasPaid: boolean) => {
+		const plan: Plan = hasFreeSupporter || hasPaid ? "supporter" : "free";
+		return {
+			plan,
+			hasFreeSupporter,
+			hasPaidSupporter: hasPaid,
+			limitBytes: limitBytesForPlan(plan),
+		};
+	};
 	const base = {
 		id: authUser._id,
 		email: authUser.email,
@@ -113,11 +129,10 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 	if (!user) {
 		return {
 			...base,
+			...planOf(false),
 			hasSignedIn: false,
-			plan: "free" as Plan,
 			bookCount: 0,
 			usedBytes: 0,
-			limitBytes: limitBytesForPlan("free"),
 			lastReadAt: null,
 		};
 	}
@@ -130,18 +145,16 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		.withIndex("by_user_activity", (q) => q.eq("userId", user._id))
 		.order("desc")
 		.first();
-	const plan = await getPlan(ctx, user._id);
 	return {
 		...base,
+		...planOf(await hasPaidSupporter(ctx, user._id)),
 		hasSignedIn: true,
-		plan,
 		bookCount: books.length,
 		// Same rule as quota.attachedUsageBytes: only backed-up files count.
 		usedBytes: books.reduce(
 			(total, book) => total + (book.epubKey ? (book.fileSize ?? 0) : 0),
 			0,
 		),
-		limitBytes: limitBytesForPlan(plan),
 		lastReadAt: lastRead?.lastActivityAt ?? null,
 	};
 };
@@ -184,7 +197,7 @@ const normalizeEmail = (raw: string): string => {
 };
 
 const findAuthUser = async (
-	ctx: ActionCtx,
+	ctx: QueryCtx | MutationCtx | ActionCtx,
 	email: string,
 ): Promise<AuthUser | null> =>
 	await ctx.runQuery(components.betterAuth.adapter.findOne, {
@@ -226,6 +239,32 @@ export const inviteAccount = action({
 		});
 		await sendLink(ctx, email, true);
 		return { emailSent: isEmailConfigured() };
+	},
+});
+
+/**
+ * Give someone the Supporter plan without a payment, or take it back. Taking
+ * it back never touches their books (see the quota rules); they just can't
+ * add more until they are under the free limit. A paid subscription is
+ * separate and unaffected.
+ */
+export const setFreeSupporter = mutation({
+	args: { email: v.string(), free: v.boolean() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		const user = await findAuthUser(ctx, normalizeEmail(args.email));
+		if (!user) {
+			throw new ConvexError("That account no longer exists.");
+		}
+		const grant = await findSupporterGrant(ctx, user._id);
+		if (args.free && !grant) {
+			await ctx.db.insert("supporterGrants", {
+				externalId: user._id,
+				createdAt: Date.now(),
+			});
+		} else if (!args.free && grant) {
+			await ctx.db.delete("supporterGrants", grant._id);
+		}
 	},
 });
 

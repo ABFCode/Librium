@@ -32,20 +32,37 @@ const account = (page: Page, email: string) =>
 		hasText: email,
 	});
 
+// Without this a wrong click waits for the whole test timeout.
+test.use({ actionTimeout: 15_000 });
+
 test.beforeAll(() => {
 	// This changes backend settings, so never let it reach a real deployment.
 	expect(readFileSync(".env.local", "utf8")).toMatch(
 		/VITE_CONVEX_URL=http:\/\/127\.0\.0\.1/,
 	);
 	convex("env", "set", "ADMIN_EMAIL", admin);
+	// An interrupted earlier run can leave them closed.
+	convex(
+		"run",
+		"adminPanel:setSignupsOpen",
+		JSON.stringify({ open: true }),
+		"--identity",
+		JSON.stringify({
+			subject: "e2e-setup",
+			issuer: "e2e",
+			email: admin,
+			emailVerified: true,
+		}),
+	);
 });
 
 test("the owner runs the site from the admin page and nobody else can", async ({
 	page: owner,
 	browser,
 }) => {
-	test.setTimeout(120_000);
+	test.setTimeout(60_000);
 	const readerPage = await (await browser.newContext()).newPage();
+	readerPage.setDefaultTimeout(15_000);
 	await signUp(readerPage, reader);
 	await readerPage.goto("/import");
 	await readerPage.locator('input[type="file"][accept*="epub"]').setInputFiles({
@@ -118,6 +135,25 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await owner.getByLabel("Their email").fill(invited);
 	await owner.getByRole("button", { name: "Invite", exact: true }).click();
 	await expect(account(owner, invited)).toContainText("Hasn't signed in yet");
+
+	// Free Supporter reaches the person's own storage page.
+	await openMenu(reader);
+	await owner.getByRole("button", { name: "Give free Supporter" }).click();
+	await expect(account(owner, reader)).toContainText("Free Supporter");
+	await expect(account(owner, reader)).toContainText("of 10.0 GB");
+	await readerPage.goto("/library");
+	await readerPage.getByRole("button", { name: "Account & storage" }).click();
+	await expect(readerPage.getByText(/was given to you for free/)).toBeVisible();
+	await openMenu(reader);
+	await owner.getByRole("button", { name: "Remove free Supporter…" }).click();
+	await owner
+		.getByRole("dialog")
+		.getByRole("button", { name: "Remove", exact: true })
+		.click();
+	await expect(account(owner, reader)).toContainText("of 250 MB");
+	await expect(readerPage.getByText(/was given to you for free/)).toHaveCount(
+		0,
+	);
 
 	await owner.getByRole("button", { name: "Open sign-ups" }).click();
 	await owner

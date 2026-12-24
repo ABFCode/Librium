@@ -379,13 +379,16 @@ const AccountItem = ({
 }: SectionProps & { account: AdminAccount }) => {
 	const sendPasswordLink = useAction(api.adminPanel.sendPasswordLink);
 	const deleteAccount = useAction(api.adminPanel.deleteAccount);
-	const [dialog, setDialog] = useState<"link" | "delete" | null>(null);
+	const setFreeSupporter = useMutation(api.adminPanel.setFreeSupporter);
+	const [dialog, setDialog] = useState<"link" | "delete" | "removeFree" | null>(
+		null,
+	);
 	const [isBusy, setIsBusy] = useState(false);
 	const [isMenuOpen, setIsMenuOpen] = useState(false);
 	const menuRef = useRef<HTMLDivElement>(null);
 	useDismissable(menuRef, isMenuOpen, () => setIsMenuOpen(false));
 
-	const openDialog = (next: "link" | "delete") => {
+	const openDialog = (next: "link" | "delete" | "removeFree") => {
 		setIsMenuOpen(false);
 		setDialog(next);
 	};
@@ -423,7 +426,8 @@ const AccountItem = ({
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 					<span className="break-all font-medium">{account.email}</span>
 					{account.isAdmin ? <Badge>You</Badge> : null}
-					{account.plan === "supporter" ? <Badge>Supporter</Badge> : null}
+					{account.hasPaidSupporter ? <Badge>Supporter</Badge> : null}
+					{account.hasFreeSupporter ? <Badge>Free Supporter</Badge> : null}
 				</div>
 				<div className="mt-1 text-xs text-[var(--muted-2)]">
 					{facts.join(" · ")}
@@ -449,6 +453,35 @@ const AccountItem = ({
 						>
 							Send password link…
 						</button>
+						{account.hasFreeSupporter ? (
+							<button
+								type="button"
+								className="menu-item"
+								onClick={() => openDialog("removeFree")}
+							>
+								Remove free Supporter…
+							</button>
+						) : (
+							<button
+								type="button"
+								className="menu-item"
+								onClick={() => {
+									setIsMenuOpen(false);
+									void run(async () => {
+										await setFreeSupporter({
+											email: account.email,
+											free: true,
+										});
+										return {
+											kind: "ok",
+											text: `${account.email} is now a Supporter for free.`,
+										};
+									});
+								}}
+							>
+								Give free Supporter
+							</button>
+						)}
 						{account.isAdmin ? null : (
 							<button
 								type="button"
@@ -503,11 +536,32 @@ const AccountItem = ({
 					}
 				/>
 			) : null}
+			{dialog === "removeFree" ? (
+				<ConfirmDialog
+					title="Remove free Supporter?"
+					message={
+						account.hasPaidSupporter
+							? `${account.email} also has a subscription, so they stay a Supporter through that.`
+							: `${account.email} goes back to the free plan. Their books all stay, but they can't add more while they're over its limit.`
+					}
+					confirmLabel="Remove"
+					onCancel={() => setDialog(null)}
+					onConfirm={() =>
+						void run(async () => {
+							await setFreeSupporter({ email: account.email, free: false });
+							return {
+								kind: "ok",
+								text: `Removed free Supporter from ${account.email}.`,
+							};
+						})
+					}
+				/>
+			) : null}
 			{dialog === "delete" ? (
 				<ConfirmDialog
 					title="Delete this account?"
 					message={`This permanently deletes ${account.email}, their ${account.bookCount} ${account.bookCount === 1 ? "book" : "books"} and all reading progress. It can't be undone.${
-						account.plan === "supporter"
+						account.hasPaidSupporter
 							? " Their subscription is not cancelled, so cancel it in Polar first."
 							: ""
 					}`}
