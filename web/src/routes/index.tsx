@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useEffect } from "react";
 import { api } from "../../convex/_generated/api";
+import { LegalLinks } from "../components/LegalLinks";
 
 export const Route = createFileRoute("/")({ component: Landing });
 
@@ -44,6 +45,7 @@ function Landing() {
 						</Link>
 					)}
 				</div>
+				<LegalLinks className="mt-12" />
 			</div>
 		</div>
 	);

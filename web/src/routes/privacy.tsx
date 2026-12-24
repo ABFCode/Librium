@@ -4,8 +4,9 @@ export const Route = createFileRoute("/privacy")({
 	component: PrivacyPage,
 });
 
-// Complete data inventory, in plain language. Short because the app simply
-// doesn't collect much.
+// Complete data inventory, in plain language. It covers what GDPR article 13
+// and California's Business and Professions Code 22575 ask for. Nobody has to
+// accept it: it informs. Agreement is for the terms.
 function PrivacyPage() {
 	return (
 		<div className="min-h-screen px-6 pb-16 pt-8">
@@ -19,12 +20,13 @@ function PrivacyPage() {
 
 				<section className="flex flex-col gap-4 text-sm leading-relaxed text-[var(--muted)]">
 					<p>
-						Librium stores what it needs to be a reading app that syncs. There
-						are no ads, no analytics or tracking scripts, and your data is never
-						sold.
+						Librium is run by one person, who decides what is described here and
+						answers at <a href="mailto:hello@librium.dev">hello@librium.dev</a>.
+						There are no ads and no tracking, by Librium or anyone else, and
+						your data is never sold.
 					</p>
 
-					<h2 className="mt-2 text-lg text-[var(--ink)]">What is stored</h2>
+					<h2 className="mt-2 text-lg text-[var(--ink)]">What is kept</h2>
 					<p>
 						<strong>Account:</strong> your email address, the name you gave, and
 						a password hash. Your password itself is never stored.
@@ -36,73 +38,79 @@ function PrivacyPage() {
 					</p>
 					<p>
 						<strong>Sign-ins:</strong> for each device you sign in on, the
-						browser, the internet (IP) address, and the time. This is what keeps
-						you signed in. Signing out deletes it for that device. IP addresses
+						browser, the internet (IP) address, and the time. This keeps you
+						signed in, and signing out deletes it for that device. IP addresses
 						are also counted to stop people from guessing passwords.
 					</p>
 					<p>
-						<strong>Emails to you:</strong> invites, password links, and address
-						confirmations. The emails are deleted after a week. A record of what
-						kind was sent, when, and whether it arrived stays with your account.
+						<strong>Emails to you:</strong> the emails themselves are deleted
+						after a week. A record of what kind was sent, when, and whether it
+						arrived stays with your account.
+					</p>
+					<p>
+						<strong>Payments:</strong> if you subscribe, you pay Polar
+						(polar.sh), the seller. Librium never sees your card. It keeps your
+						subscription's status, price, and dates, and your customer number at
+						Polar.
 					</p>
 					<p>
 						<strong>Running the service:</strong> a record of actions taken on
 						your account, such as a suspension, and any notes made while helping
-						you. How many people read each day is counted, without recording
-						who.
+						you. The owner sees each account's address, name, plan, storage,
+						number of books, when it was last used to read, and its signed-in
+						browsers, on a page that doesn't show which books you have.
 					</p>
 					<p>
-						<strong>On your device:</strong> the parsed books live in your
-						browser's local storage (IndexedDB) so reading works offline.
-						Deleting them there never deletes your cloud copy.
+						<strong>In your browser:</strong> your books, so that reading works
+						offline, and what keeps you signed in. Deleting books there never
+						deletes your cloud copy.
+					</p>
+
+					<h2 className="mt-2 text-lg text-[var(--ink)]">Why</h2>
+					<p>
+						Your account, library, sign-ins, emails, and payments are needed to
+						give you the service you signed up for. Without an email address
+						there can be no account. Guarding against abuse, keeping records,
+						and finding faults serve Librium's legitimate interest in staying
+						safe and working. Nothing is used for profiling or automated
+						decisions about you.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">
-						What the owner sees
+						Who else handles it
 					</h2>
 					<p>
-						Whoever runs Librium has a page listing each account's email
-						address, name, plan, number of books, storage used, when it was last
-						used to read, and the browsers it is signed in on. It doesn't show
-						which books you have or what you read.
-					</p>
-
-					<h2 className="mt-2 text-lg text-[var(--ink)]">Payments</h2>
-					<p>
-						If you subscribe, checkout happens on Polar (polar.sh), the merchant
-						of record. Card details go to Polar and its payment processors.
-						Librium never sees or stores them. Librium keeps your subscription's
-						status, price, and dates, and your customer number at Polar.
+						Cloudflare hosts the site and book files, Convex runs the database
+						and sign-in, Resend delivers emails, and Polar takes payments. They
+						are based in or work from the United States, so your data may be
+						handled there. If you look up a book's details, its title, author,
+						or ISBN goes to Open Library and Google Books, with nothing about
+						you.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">
-						Deletion and export
+						How long, and your choices
 					</h2>
 					<p>
-						Deleting a book removes it and its files everywhere, immediately.
-						You can export every book as an EPUB at any time. If you want your
-						whole account and its data deleted, email{" "}
-						<a href="mailto:hello@librium.dev">hello@librium.dev</a> and it will
-						be done within 30 days.
+						Everything stays until you delete it or your account goes. Deleting
+						a book removes it and its files everywhere, immediately. You can
+						export every book as an EPUB at any time.
 					</p>
 					<p>
-						Two things remain after that. Payment records stay, because Polar
-						has to keep them for tax, and Librium's copy has no name or email
-						address in it. The record of actions stays too, without anything
-						that says whose account it was.
+						Write to <a href="mailto:hello@librium.dev">hello@librium.dev</a> to
+						get a copy of your data, correct it, object to a use of it, or have
+						your account deleted. It will be done within 30 days. After a
+						deletion, payment records remain, because Polar must keep them for
+						tax, and so does the record of actions, with nothing that says whose
+						account it was. In Europe and the UK you can also complain to your
+						data protection authority.
 					</p>
 
-					<h2 className="mt-2 text-lg text-[var(--ink)]">
-						Who else handles data
-					</h2>
+					<h2 className="mt-2 text-lg text-[var(--ink)]">Changes</h2>
 					<p>
-						Cloudflare hosts the site and stores book files. Convex runs the
-						database, sign-in, and sync. Resend delivers the emails. They
-						process data on Librium's behalf under their own privacy terms.
-					</p>
-					<p>
-						If you look up a book's details, its title, author, or ISBN is sent
-						to Open Library and Google Books. Nothing about you goes with it.
+						The date at the top changes whenever this page does. If a change
+						affects how your data is used, you'll get an email before it takes
+						effect.
 					</p>
 				</section>
 			</div>

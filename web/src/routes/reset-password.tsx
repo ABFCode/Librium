@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { LegalLinks } from "../components/LegalLinks";
 import { authClient } from "../lib/auth-client";
 
 // Landing page for the emailed password link, which carries ?token=…. Whether
@@ -96,6 +97,7 @@ function ResetPassword() {
 						) : null}
 					</div>
 				)}
+				<LegalLinks className="mt-6" />
 			</div>
 		</div>
 	);
