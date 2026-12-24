@@ -1,0 +1,13 @@
+# Every address the app handles, served by the app's page. Because 404.html
+# exists, anything not listed here and not a file answers "not found".
+# src/test/pagesRouting.test.ts fails if a route is missing.
+/admin / 200
+/forgot-password / 200
+/import / 200
+/library / 200
+/privacy / 200
+/reader/* / 200
+/reset-password / 200
+/sign-in / 200
+/sign-up / 200
+/terms / 200
