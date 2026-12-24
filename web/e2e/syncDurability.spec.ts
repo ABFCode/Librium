@@ -186,9 +186,14 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 	).toBeVisible({
 		timeout: 20_000,
 	});
-	await deviceB
-		.getByRole("button", { name: "Remove bookmark", exact: true })
-		.click();
+	// A new label is a new bookmark plus a delete of the old one, sent one after
+	// the other. B may see both for a moment, but has to end up with just one.
+	const removeOnB = deviceB.getByRole("button", {
+		name: "Remove bookmark",
+		exact: true,
+	});
+	await expect(removeOnB).toHaveCount(1, { timeout: 20_000 });
+	await removeOnB.click();
 	await expect(deviceB.getByText("No bookmarks yet.")).toBeVisible();
 	await openBookmarks(deviceA);
 	await expect(deviceA.getByText("No bookmarks yet.")).toBeVisible({
