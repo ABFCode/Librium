@@ -3,7 +3,7 @@ import { useAction, useConvexAuth, useQuery } from "convex/react";
 // Not the hook from convex/react: that one leaves a page's end open, so an
 // account added or deleted meanwhile would show twice or not at all.
 import { usePaginatedQuery } from "convex-helpers/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { authClient } from "../../lib/auth-client";
 import { Icon } from "../Icon";
@@ -24,7 +24,7 @@ import {
 	useRun,
 } from "./shared";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 100;
 const NOTICE_MS = 8000;
 
 const Message = ({ children }: { children: React.ReactNode }) => (
@@ -79,13 +79,17 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 	const [notice, setNotice] = useState<Notice | null>(null);
 	const [isInviting, setIsInviting] = useState(false);
 	const siteStatus = useQuery(api.adminPanel.siteStatus);
+	const tab = search.tab ?? "overview";
+	// Totals, charts, search and sorting cover every account, so those two tabs
+	// load them all. Once loaded they stay, so that going back is instant.
+	const wantsAll = useRef(false);
+	wantsAll.current ||=
+		tab === "overview" || (tab === "accounts" && !search.account);
 	const { results, status, loadMore } = usePaginatedQuery(
 		api.adminPanel.listAccounts,
-		{},
+		wantsAll.current ? {} : "skip",
 		{ initialNumItems: PAGE_SIZE },
 	);
-	// Totals, charts, search and sorting cover every account, so load them all.
-	// Small pages keep each request far from Convex's read limits.
 	useEffect(() => {
 		if (status === "CanLoadMore") {
 			loadMore(PAGE_SIZE);
@@ -101,7 +105,6 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 	}, [notice]);
 
 	const accounts = { all: results, isLoaded: status === "Exhausted" };
-	const tab = search.tab ?? "overview";
 	const limitsOn = siteStatus?.storageLimitsOn ?? true;
 
 	return (
@@ -151,24 +154,16 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 						<AccountDetail
 							key={search.account}
 							id={search.account}
-							accounts={accounts}
 							limitsOn={limitsOn}
+							search={search}
 						/>
 					) : (
-						<Accounts
-							accounts={accounts}
-							limitsOn={limitsOn}
-							show={search.show}
-						/>
+						<Accounts accounts={accounts} limitsOn={limitsOn} search={search} />
 					)
 				) : null}
-				{tab === "emails" ? (
-					<Emails accounts={accounts} status={siteStatus} />
-				) : null}
-				{tab === "activity" ? <Activity accounts={accounts} /> : null}
-				{tab === "settings" ? (
-					<Settings accounts={accounts} status={siteStatus} />
-				) : null}
+				{tab === "emails" ? <Emails status={siteStatus} /> : null}
+				{tab === "activity" ? <Activity /> : null}
+				{tab === "settings" ? <Settings status={siteStatus} /> : null}
 			</div>
 			<div className="pointer-events-none fixed inset-x-4 bottom-6 z-[60] flex justify-center">
 				<div

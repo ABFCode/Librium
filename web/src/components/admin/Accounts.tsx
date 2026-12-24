@@ -9,6 +9,7 @@ import {
 	AccountBadges,
 	AccountLink,
 	type AccountList,
+	type AdminSearch,
 	Chips,
 	emailProblemText,
 	formatDate,
@@ -86,8 +87,6 @@ const COLUMNS = [
 	},
 ] as const;
 
-type ColumnKey = (typeof COLUMNS)[number]["key"];
-
 const exportAccounts = (accounts: AdminAccount[]) => {
 	const day = (time: number | null) =>
 		time ? new Date(time).toISOString().slice(0, 10) : "";
@@ -126,26 +125,28 @@ const exportAccounts = (accounts: AdminAccount[]) => {
 export const Accounts = ({
 	accounts: { all, isLoaded },
 	limitsOn,
-	show = "all",
+	search,
 }: {
 	accounts: AccountList;
 	limitsOn: boolean;
-	show?: string;
+	search: AdminSearch;
 }) => {
 	const navigate = useNavigate();
-	const [search, setSearch] = useState("");
-	const [sort, setSort] = useState<{ key: ColumnKey; isReversed: boolean }>({
-		key: "joined",
-		isReversed: false,
-	});
+	const { q = "", show = "all", reverse: isReversed = false } = search;
+	const change = (next: Partial<AdminSearch>) =>
+		void navigate({
+			to: "/admin",
+			search: { ...search, ...next },
+			replace: true,
+		});
 	const [shownCount, setShownCount] = useState(SHOWN_STEP);
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
 		new Set(),
 	);
 
-	const needle = search.trim().toLowerCase();
+	const needle = q.trim().toLowerCase();
 	const filter = FILTERS.find((f) => f.key === show) ?? FILTERS[0];
-	const column = COLUMNS.find((c) => c.key === sort.key) ?? COLUMNS[4];
+	const column = COLUMNS.find((c) => c.key === search.sort) ?? COLUMNS[4];
 	const matching = all
 		.filter(
 			(account) =>
@@ -153,7 +154,7 @@ export const Accounts = ({
 				(account.email.toLowerCase().includes(needle) ||
 					account.name.toLowerCase().includes(needle)),
 		)
-		.sort((a, b) => column.compare(a, b) * (sort.isReversed ? -1 : 1));
+		.sort((a, b) => column.compare(a, b) * (isReversed ? -1 : 1));
 
 	// Only what is on screen can be acted on: a filter must not leave hidden
 	// accounts selected.
@@ -180,18 +181,15 @@ export const Accounts = ({
 					type="search"
 					aria-label="Search accounts"
 					placeholder="Search by email or name…"
-					value={search}
-					onChange={(event) => setSearch(event.target.value)}
+					value={q}
+					onChange={(event) => change({ q: event.target.value || undefined })}
 				/>
 				<select
 					className="input h-9 w-auto py-1 text-sm md:hidden"
 					aria-label="Sort by"
-					value={sort.key}
+					value={column.key}
 					onChange={(event) =>
-						setSort({
-							key: event.target.value as ColumnKey,
-							isReversed: false,
-						})
+						change({ sort: event.target.value, reverse: undefined })
 					}
 				>
 					{COLUMNS.map((c) => (
@@ -200,6 +198,16 @@ export const Accounts = ({
 						</option>
 					))}
 				</select>
+				<button
+					type="button"
+					className="btn btn-ghost h-9 px-3 text-xs md:hidden"
+					onClick={() => change({ reverse: !isReversed || undefined })}
+				>
+					<span className="sr-only">Reverse the order</span>
+					<span aria-hidden="true">
+						{(column.key === "email") !== isReversed ? "↑" : "↓"}
+					</span>
+				</button>
 				<span className="text-sm text-[var(--muted-2)]" aria-live="polite">
 					{isLoaded ? plural(matching.length, "account") : "Loading…"}
 				</span>
@@ -222,16 +230,7 @@ export const Accounts = ({
 								(!["plan", "stuck"].includes(f.key) || all.some(f.matches))),
 					)}
 					value={filter.key}
-					onChange={(key) =>
-						void navigate({
-							to: "/admin",
-							search: {
-								tab: "accounts",
-								show: key === "all" ? undefined : key,
-							},
-							replace: true,
-						})
-					}
+					onChange={(key) => change({ show: key === "all" ? undefined : key })}
 				/>
 			</div>
 			{selected.length > 0 ? (
@@ -261,9 +260,9 @@ export const Accounts = ({
 								/>
 							</th>
 							{COLUMNS.map((c) => {
-								const isSorted = c.key === sort.key;
+								const isSorted = c.key === column.key;
 								// Text sorts up and numbers and dates sort down at first.
-								const isUp = (c.key === "email") !== sort.isReversed;
+								const isUp = (c.key === "email") !== isReversed;
 								return (
 									<th
 										key={c.key}
@@ -277,9 +276,9 @@ export const Accounts = ({
 											type="button"
 											className={`hover:text-[var(--ink)] ${isSorted ? "text-[var(--ink)]" : ""}`}
 											onClick={() =>
-												setSort({
-													key: c.key,
-													isReversed: isSorted && !sort.isReversed,
+												change({
+													sort: c.key,
+													reverse: (isSorted && !isReversed) || undefined,
 												})
 											}
 										>
@@ -302,6 +301,7 @@ export const Accounts = ({
 								key={account.id}
 								account={account}
 								limitsOn={limitsOn}
+								from={search}
 								isSelected={selectedIds.has(account.id)}
 								onSelect={(isSelected) => select([account.id], isSelected)}
 							/>
@@ -325,11 +325,13 @@ export const Accounts = ({
 const AccountTableRow = ({
 	account,
 	limitsOn,
+	from,
 	isSelected,
 	onSelect,
 }: {
 	account: AdminAccount;
 	limitsOn: boolean;
+	from: AdminSearch;
 	isSelected: boolean;
 	onSelect: (isSelected: boolean) => void;
 }) => {
@@ -356,7 +358,7 @@ const AccountTableRow = ({
 			</td>
 			<td className="py-3 pr-4 align-top">
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-					<AccountLink account={account} className="font-medium" />
+					<AccountLink account={account} from={from} className="font-medium" />
 					<AccountBadges account={account} />
 				</div>
 				{realName(account) || !account.emailConfirmed ? (

@@ -9,7 +9,6 @@ import {
 	AccountLink,
 	type AccountList,
 	type AdminSearch,
-	buildFeed,
 	Card,
 	Chips,
 	DAY_MS,
@@ -70,7 +69,7 @@ const Tile = ({
 	value: string;
 	detail?: string;
 }) => (
-	<div className="surface px-5 py-4">
+	<div className="surface px-5 py-4 last:col-span-2 md:last:col-span-1">
 		<div className="text-xs text-[var(--muted-2)]">{label}</div>
 		<div className="mt-1 font-[family-name:var(--font-body)] text-2xl font-semibold">
 			{value}
@@ -104,7 +103,15 @@ export const Overview = ({
 		all.reduce((total, account) => total + pick(account), 0);
 	const readSince = (time: number) =>
 		all.filter((account) => (account.lastReadAt ?? 0) >= time).length;
-	const bookTimes = all.flatMap((account) => account.recentBookTimes);
+	const booksBetween = (from: number, to: number) =>
+		all.reduce(
+			(total, account) =>
+				account.addedDays.reduce(
+					(sum, d) => (d.day >= from && d.day < to ? sum + d.count : sum),
+					total,
+				),
+			0,
+		);
 	const countBetween = (times: number[]) => (from: number, to: number) =>
 		times.filter((time) => time >= from && time < to).length;
 	const columns = (valueIn: (from: number, to: number) => number | null) =>
@@ -146,7 +153,7 @@ export const Overview = ({
 	const firstMeasured = measured[0]?.day;
 
 	const newAccounts = all.filter((a) => a.createdAt >= since).length;
-	const newBooks = bookTimes.filter((time) => time >= since).length;
+	const newBooks = booksBetween(since, today + DAY_MS);
 	const readers = readSince(since);
 	const paid = all.filter((a) => a.hasPaidSupporter).length;
 	const free = all.filter(
@@ -237,7 +244,7 @@ export const Overview = ({
 				<ColumnChart
 					title="Books added"
 					isLoading={!isLoaded}
-					columns={columns(countBetween(bookTimes))}
+					columns={columns(booksBetween)}
 					formatValue={(value) => plural(value, "book")}
 				/>
 				<ColumnChart
@@ -292,11 +299,10 @@ export const Overview = ({
 						</Link>
 					}
 				>
-					{actions && isLoaded ? (
-						<Feed
-							entries={buildFeed(actions.page, all).slice(0, 5)}
-							accounts={accounts}
-						/>
+					{actions ? (
+						<div className="-my-2">
+							<Feed entries={actions.page} />
+						</div>
 					) : (
 						<Quiet>Loading…</Quiet>
 					)}

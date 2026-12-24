@@ -160,7 +160,7 @@ export const ColumnChart = ({
 								{columns.map((column, index) => (
 									<div
 										key={column.key}
-										className="flex h-full min-w-0 flex-1 items-end justify-center px-px"
+										className={`flex h-full min-w-0 flex-1 items-end justify-center ${column.value === null ? "" : "px-px"}`}
 										onPointerEnter={() => setActive(index)}
 									>
 										{column.value === null ? (

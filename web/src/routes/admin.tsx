@@ -7,6 +7,9 @@ export const Route = createFileRoute("/admin")({
 		tab: isAdminTab(search.tab) ? search.tab : undefined,
 		show: typeof search.show === "string" ? search.show : undefined,
 		account: typeof search.account === "string" ? search.account : undefined,
+		q: typeof search.q === "string" ? search.q : undefined,
+		sort: typeof search.sort === "string" ? search.sort : undefined,
+		reverse: search.reverse === true || undefined,
 	}),
 	component: Admin,
 });

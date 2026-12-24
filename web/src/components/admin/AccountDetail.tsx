@@ -8,14 +8,13 @@ import { AccountButtons } from "./accountActions";
 import { Notes } from "./Notes";
 import {
 	AccountBadges,
-	type AccountList,
-	actionEntry,
+	AccountFeed,
+	type AdminSearch,
 	Badge,
 	Card,
 	EmailOutcome,
 	emailName,
 	emailProblemText,
-	Feed,
 	formatDate,
 	formatDateTime,
 	Meter,
@@ -24,32 +23,34 @@ import {
 	storedShare,
 } from "./shared";
 
+type DetailData = (typeof api.adminPanel.accountDetail)["_returnType"];
+
 export const AccountDetail = ({
 	id,
-	accounts,
 	limitsOn,
+	search,
 }: {
 	id: string;
-	accounts: AccountList;
 	limitsOn: boolean;
+	search: AdminSearch;
 }) => {
-	const account = accounts.all.find((a) => a.id === id);
+	const detail = useQuery(api.adminPanel.accountDetail, { id });
 	return (
 		<div>
 			<Link
 				to="/admin"
-				search={{ tab: "accounts" }}
+				search={{ ...search, account: undefined }}
 				className="inline-flex items-center gap-1.5 text-sm text-[var(--muted-2)] hover:text-[var(--ink)]"
 			>
 				<Icon name="arrow-left" size={16} />
-				All accounts
+				{search.q || search.show ? "Back to the list" : "All accounts"}
 			</Link>
-			{account ? (
-				<Detail account={account} accounts={accounts} limitsOn={limitsOn} />
+			{detail?.account ? (
+				<Detail account={detail.account} detail={detail} limitsOn={limitsOn} />
 			) : (
 				<div className="surface mt-4 p-5">
 					<Quiet>
-						{accounts.isLoaded ? "This account no longer exists." : "Loading…"}
+						{detail ? "This account no longer exists." : "Loading…"}
 					</Quiet>
 				</div>
 			)}
@@ -59,16 +60,15 @@ export const AccountDetail = ({
 
 const Detail = ({
 	account,
-	accounts,
+	detail,
 	limitsOn,
 }: {
 	account: AdminAccount;
-	accounts: AccountList;
+	detail: DetailData;
 	limitsOn: boolean;
 }) => {
-	const detail = useQuery(api.adminPanel.accountDetail, { id: account.id });
 	const problem = account.lastEmail && emailProblemText(account.lastEmail);
-	const current = detail?.subscriptions?.find((sub) => !sub.endedAt);
+	const current = detail.subscriptions?.find((sub) => !sub.endedAt);
 	const plan = account.isBillingUnknown
 		? "Unknown, check Polar"
 		: account.hasPaidSupporter
@@ -99,7 +99,7 @@ const Detail = ({
 	return (
 		<>
 			<div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-				<h2 className="break-all text-2xl">{account.email}</h2>
+				<h2 className="text-2xl [overflow-wrap:anywhere]">{account.email}</h2>
 				<AccountBadges account={account} />
 			</div>
 			{realName(account) ? (
@@ -114,7 +114,7 @@ const Detail = ({
 				<p className="mt-2 text-sm text-[var(--danger)]">{problem}</p>
 			) : null}
 			<div className="mt-4">
-				<AccountButtons account={account} />
+				<AccountButtons account={account} kind="helpful" />
 			</div>
 			<div className="mt-5 grid items-start gap-4 md:grid-cols-2">
 				<div className="space-y-4">
@@ -138,9 +138,7 @@ const Detail = ({
 						</dl>
 					</Card>
 					<Card title="Payments">
-						{!detail ? (
-							<Quiet>Loading…</Quiet>
-						) : detail.subscriptions === null ? (
+						{detail.subscriptions === null ? (
 							<p className="text-sm text-[var(--danger)]">
 								Couldn't look up their subscriptions. Check Polar.
 							</p>
@@ -179,11 +177,9 @@ const Detail = ({
 							</ul>
 						)}
 					</Card>
-					<Notes accountId={account.id} notes={detail?.notes} />
+					<Notes accountId={account.id} notes={detail.notes} />
 					<Card title="Emails sent">
-						{!detail ? (
-							<Quiet>Loading…</Quiet>
-						) : detail.emails.length === 0 ? (
+						{detail.emails.length === 0 ? (
 							<Quiet>None yet.</Quiet>
 						) : (
 							<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
@@ -207,9 +203,7 @@ const Detail = ({
 				</div>
 				<div className="space-y-4">
 					<Card title="Signed in on">
-						{!detail ? (
-							<Quiet>Loading…</Quiet>
-						) : detail.devices.length === 0 ? (
+						{detail.devices.length === 0 ? (
 							<Quiet>Not signed in anywhere.</Quiet>
 						) : (
 							<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
@@ -227,18 +221,20 @@ const Detail = ({
 							</ul>
 						)}
 					</Card>
-					<Card title="What you did">
-						{!detail ? (
-							<Quiet>Loading…</Quiet>
-						) : detail.actions.length === 0 ? (
+					<Card title="History">
+						{detail.actions.length === 0 ? (
 							<Quiet>Nothing yet.</Quiet>
 						) : (
-							<div className="-my-2">
-								<Feed
-									entries={detail.actions.map(actionEntry)}
-									accounts={accounts}
-								/>
-							</div>
+							<AccountFeed entries={detail.actions} />
+						)}
+					</Card>
+					<Card
+						title={account.isAdmin ? "Your own account" : "Lock out or delete"}
+					>
+						{account.isAdmin ? (
+							<Quiet>It can't be suspended or deleted from here.</Quiet>
+						) : (
+							<AccountButtons account={account} kind="drastic" />
 						)}
 					</Card>
 				</div>

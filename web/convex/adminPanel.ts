@@ -33,6 +33,7 @@ import {
 } from "./email";
 import { testEmail } from "./emailTemplates";
 import { limitBytesForPlan, quotaEnforced } from "./quota";
+import { RECENT_DAYS, usageOf } from "./usage";
 
 // Backend of the /admin page. These functions are PUBLIC endpoints that read
 // across accounts, so every one of them must start with requireAdmin. The page
@@ -143,7 +144,9 @@ const hasPassword = async (
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const RECENT_MS = 92 * DAY_MS;
+const RECENT_MS = RECENT_DAYS * DAY_MS;
+// Enough to see that something is wrong, without counting forever.
+const STUCK_LIMIT = 100;
 
 const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 	const hasFreeSupporter = !!(await findSupporterGrant(ctx, authUser._id));
@@ -160,11 +163,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		};
 	};
 	const lastEmail = await accountEmails(ctx, authUser._id).first();
-	// Someone invited has that as the first thing ever done to their account.
-	const firstAction = await ctx.db
-		.query("adminLog")
-		.withIndex("by_external_id", (q) => q.eq("externalId", authUser._id))
-		.first();
+
 	const suspension = await findSuspension(ctx, authUser._id);
 	const base = {
 		id: authUser._id,
@@ -176,7 +175,6 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		isSuspended: suspension !== null,
 		suspendedReason: suspension?.reason ?? null,
 		lastEmail: lastEmail && (await describeEmail(ctx, lastEmail)),
-		wasInvited: firstAction?.action === "invited",
 	};
 	const user = await ctx.db
 		.query("users")
@@ -193,15 +191,23 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 			isInvitePending: !(await hasPassword(ctx, authUser._id)),
 			bookCount: 0,
 			stuckUploads: 0,
-			recentBookTimes: [],
+			addedDays: [],
 			usedBytes: 0,
 			lastReadAt: null,
 		};
 	}
-	const books = await ctx.db
+	const usage = await usageOf(ctx, user._id);
+	// Listed, but the file never made it to the cloud. A day is generous: a
+	// device that went offline mid-upload finishes when it's back.
+	const stuck = await ctx.db
 		.query("books")
-		.withIndex("by_owner", (q) => q.eq("ownerId", user._id))
-		.collect();
+		.withIndex("by_owner_key", (q) =>
+			q
+				.eq("ownerId", user._id)
+				.eq("epubKey", undefined)
+				.lt("createdAt", Date.now() - DAY_MS),
+		)
+		.take(STUCK_LIMIT);
 	const lastRead = await ctx.db
 		.query("userBooks")
 		.withIndex("by_user_progress", (q) => q.eq("userId", user._id))
@@ -212,21 +218,11 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		...planOf(await paidSubscription(ctx, user._id)),
 		hasSignedIn: true,
 		isInvitePending: false,
-		bookCount: books.length,
-		// Listed, but the file never made it to the cloud. A day is generous: a
-		// device that went offline mid-upload finishes when it's back.
-		stuckUploads: books.filter(
-			(book) => !book.epubKey && book.createdAt < Date.now() - DAY_MS,
-		).length,
-		// When the last three months' books were added, for the chart.
-		recentBookTimes: books
-			.map((book) => book.createdAt)
-			.filter((time) => time > Date.now() - RECENT_MS),
-		// Same rule as quota.attachedUsageBytes: only backed-up files count.
-		usedBytes: books.reduce(
-			(total, book) => total + (book.epubKey ? (book.fileSize ?? 0) : 0),
-			0,
-		),
+		bookCount: usage.books,
+		usedBytes: usage.bytes,
+		// For the chart of books added.
+		addedDays: usage.addedDays,
+		stuckUploads: stuck.length,
 		// Progress, not activity: adding a book counts as activity too.
 		lastReadAt: lastRead?.progressUpdatedAt ?? null,
 	};
@@ -283,7 +279,14 @@ export const serviceHealth = query({
 			.withIndex("by_day", (q) => q.gt("day", Date.now() - RECENT_MS))
 			.collect();
 		const jobs = await ctx.db.query("jobRuns").collect();
+		const stuck = await ctx.db
+			.query("books")
+			.withIndex("by_key", (q) =>
+				q.eq("epubKey", undefined).lt("createdAt", Date.now() - DAY_MS),
+			)
+			.take(STUCK_LIMIT);
 		return {
+			stuckUploads: stuck.length,
 			storage: days.map(({ day, bytes, files }) => ({ day, bytes, files })),
 			jobs: jobs.map(({ name, finishedAt, note }) => ({
 				name,
@@ -305,8 +308,11 @@ export const listEmails = query({
 			.paginate(args.paginationOpts);
 		return {
 			...result,
-			page: await Promise.all(
-				result.page.map((email) => describeEmail(ctx, email)),
+			page: await withAddress(
+				ctx,
+				await Promise.all(
+					result.page.map((email) => describeEmail(ctx, email)),
+				),
 			),
 		};
 	},
@@ -319,16 +325,40 @@ const logEntry = ({ _id, action, externalId, createdAt }: Doc<"adminLog">) => ({
 	createdAt,
 });
 
-/** What was done on this page, newest first. */
+/** Adds each entry's address. Null once the account is deleted. */
+const withAddress = async <Entry extends { externalId?: string }>(
+	ctx: QueryCtx,
+	entries: Entry[],
+): Promise<(Entry & { email: string | null })[]> => {
+	const ids = [...new Set(entries.map((entry) => entry.externalId))];
+	const emails = new Map(
+		await Promise.all(
+			ids.map(async (id) => {
+				const user = id ? await findAuthUser(ctx, "_id", id) : null;
+				return [id, user?.email ?? null] as const;
+			}),
+		),
+	);
+	return entries.map((entry) => ({
+		...entry,
+		email: emails.get(entry.externalId) ?? null,
+	}));
+};
+
+/** What was done on this page and who joined, newest first. */
 export const listActions = query({
 	args: { paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
 		const result = await ctx.db
 			.query("adminLog")
+			.withIndex("by_created")
 			.order("desc")
 			.paginate(args.paginationOpts);
-		return { ...result, page: result.page.map(logEntry) };
+		return {
+			...result,
+			page: await withAddress(ctx, result.page.map(logEntry)),
+		};
 	},
 });
 
@@ -357,7 +387,7 @@ const describeDevice = (userAgent: string): string => {
 		: (browser ?? system ?? "Unknown device");
 };
 
-/** What the account's own page shows beyond its row in the list. */
+/** Everything the account's own page shows. */
 export const accountDetail = query({
 	args: { id: v.string() },
 	handler: async (ctx, args) => {
@@ -392,7 +422,9 @@ export const accountDetail = query({
 			.withIndex("by_external_id", (q) => q.eq("externalId", args.id))
 			.order("desc")
 			.take(20);
+		const authUser = await findAuthUser(ctx, "_id", args.id);
 		return {
+			account: authUser && (await accountRow(ctx, authUser)),
 			subscriptions: user ? await subscriptionHistory(ctx, user._id) : [],
 			notes: notes.map(({ _id, text, createdAt }) => ({
 				id: _id,

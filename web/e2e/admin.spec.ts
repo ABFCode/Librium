@@ -326,9 +326,9 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(
 		owner.getByRole("region", { name: "Signed in on" }),
 	).toContainText(/Chrome|Chromium/);
-	await expect(
-		owner.getByRole("region", { name: "What you did" }),
-	).toContainText(`You suspended ${reader}`);
+	await expect(owner.getByRole("region", { name: "History" })).toContainText(
+		"Suspended",
+	);
 	await owner.getByLabel("New note").fill("Asked about sync.");
 	await owner.getByRole("button", { name: "Add note" }).click();
 	await expect(
@@ -345,6 +345,19 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		owner.getByText(`You signed ${reader} out everywhere`),
 	).toBeVisible();
 	await tab("Accounts");
+
+	// Going back from an account finds the same list.
+	await search.fill(reader);
+	await owner.getByRole("button", { name: "Last read" }).click();
+	await account(owner, reader).getByRole("link", { name: reader }).click();
+	await expect(owner.getByRole("heading", { name: reader })).toBeVisible();
+	await owner.getByRole("link", { name: "Back to the list" }).click();
+	await expect(search).toHaveValue(reader);
+	await expect(
+		owner.getByRole("columnheader", { name: "Last read" }),
+	).toHaveAttribute("aria-sort", "descending");
+	await expect(account(owner, invited)).toHaveCount(0);
+	await search.fill("");
 
 	// Deleting takes the exact address, then the account is really gone.
 	await openMenu(reader);

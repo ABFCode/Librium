@@ -8,6 +8,8 @@
 - **The account list no longer repeats or skips someone** when an account is added or deleted while the admin page is open.
 - **Confirming an email address works from start to finish.** New people get a link when they sign up and see a "Check your email" page if confirming is required. The link opens a page on librium.dev that says it worked, or offers a new one. Signing in with an unconfirmed address offers the link again instead of a dead end, and choosing a password through an emailed link confirms the address too. The admin page lists unconfirmed accounts and can send the email again.
 - **Only a confirmed address can subscribe**, because the payment service finds customers by address.
+- **The admin page is quicker.** It keeps running totals instead of reading everyone's whole library, and loads accounts only on the tabs that need them. An account's page, emails, activity and settings open without waiting for the full list. Your search, filter and sorting stay in the address, so going back finds the same list.
+- **Small text is easier to read** in the paper theme.
 - **Access ends when it should.** Signing out everywhere, suspending or deleting now stops a device from saving anything at once, not up to 15 minutes later, and the admin page stops answering an ended session. Choosing a new password signs out every other device and ends every older link.
 - **Deleting an account can't stop halfway or hit a size limit.** Access ends and the address is free at once, and the library goes in batches in the background. Sent emails, which hold an address and often a link, are now deleted after a week.
 - **Invites say what really happened** when the email couldn't be sent, and an address no email could reach no longer leaves an unusable account behind.
@@ -17,7 +19,7 @@
 - **More on each account's page:** private notes, and every subscription they ever had, with the number to find them in the payment service.
 - **Do one thing to several accounts:** select them in the table to send invites or confirmations again, give free Supporter or suspend. Any that fail are named.
 - **See when an email didn't arrive.** An account shows if its last invite, password or confirmation email bounced, couldn't be sent or was marked as spam. Bounces and spam reports need a webhook set up in Resend (`web/docs/email-setup.md`).
-- **Deploy note:** Convex deploys **before** the web client. Seven new tables, no changes to existing ones.
+- **Deploy note:** Convex deploys **before** the web client. Eight new tables, new indexes on books and reading progress. Afterwards run `usage:recountAll` and `adminLog:backfillJoined` once.
 
 ## 0.20.0 - 2026-12-24
 - **A deploy no longer leaves the site blank.** Just after a deploy, Cloudflare could answer a request for a new script with the app's HTML page, and our own cache rule kept that wrong answer for a year. That rule is gone, the built files moved to a new folder, and a missing file now answers "not found", which browsers and the installed app never mistake for a script. Unknown addresses show a proper 404 page.

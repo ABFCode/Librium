@@ -573,7 +573,9 @@ describe("what became of an email", () => {
 			const detail = await as(t, ADMIN).query(api.adminPanel.accountDetail, {
 				id,
 			});
-			expect(detail.emails).toEqual(log.page);
+			expect(log.page).toEqual(
+				detail.emails.map((entry) => ({ ...entry, email })),
+			);
 			return log.page.map((entry) => entry.outcome);
 		};
 		expect(await outcomes()).toEqual(["spam", "bounced"]);
@@ -903,8 +905,7 @@ describe("activity and devices", () => {
 		const t = setup();
 		const owner = as(t, ADMIN);
 		await invite(t, "sam@test.local");
-		const { id, wasInvited } = await accountOf(t, "sam@test.local");
-		expect(wasInvited).toBe(true);
+		const { id } = await accountOf(t, "sam@test.local");
 		for (const free of [true, true, false, false]) {
 			await owner.mutation(api.adminPanel.setFreeSupporter, { id, free });
 		}
@@ -1010,12 +1011,19 @@ describe("looking after accounts and the service", () => {
 			bookCount: 3,
 			stuckUploads: 1,
 		});
+		expect(
+			await as(t, ADMIN).query(api.adminPanel.serviceHealth),
+		).toMatchObject({ stuckUploads: 1 });
 	});
 
 	test("the daily jobs report when they finish, and the sweep measures storage", async () => {
 		const t = setup();
 		const health = () => as(t, ADMIN).query(api.adminPanel.serviceHealth);
-		expect(await health()).toEqual({ storage: [], jobs: [] });
+		expect(await health()).toEqual({
+			storage: [],
+			jobs: [],
+			stuckUploads: 0,
+		});
 		const file = (key: string, size: number) => ({
 			key,
 			size,
@@ -1115,5 +1123,33 @@ describe("looking after accounts and the service", () => {
 		]);
 		vi.mocked(resend.sendEmail).mockRejectedValueOnce(new Error("down"));
 		expect(await send()).toBe("failed");
+	});
+
+	test("signing up is on record, also for those who came before the record", async () => {
+		const t = setup();
+		await as(t, ADMIN).mutation(api.adminPanel.setSignupsOpen, { open: true });
+		await addAuthUser(t, "early@test.local", 5);
+		await invite(t, "invited@test.local");
+		await post(t, "/sign-up/email", {
+			name: "x",
+			email: "new@test.local",
+			password: "a-password",
+		});
+		await t.mutation(internal.adminLog.backfillJoined, {});
+		await t.mutation(internal.adminLog.backfillJoined, {}); // twice is harmless
+		const entries = async () => {
+			const log = await as(t, ADMIN).query(api.adminPanel.listActions, page);
+			return log.page.map((entry) => `${entry.action} ${entry.email}`);
+		};
+		expect(await entries()).toEqual([
+			"joined new@test.local",
+			"invited invited@test.local",
+			"signupsOpened null",
+			"joined early@test.local",
+		]);
+		await as(t, ADMIN).mutation(api.adminPanel.deleteAccount, {
+			id: (await accountOf(t, "new@test.local")).id,
+		});
+		expect(await entries()).toContain("joined null");
 	});
 });

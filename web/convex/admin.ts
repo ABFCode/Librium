@@ -58,6 +58,10 @@ export const resetAllData = internalMutation({
 			await ctx.db.delete(book._id);
 		}
 
+		const usages = await ctx.db.query("accountUsage").collect();
+		for (const usage of usages) {
+			await ctx.db.delete(usage._id);
+		}
 		const users = await ctx.db.query("users").collect();
 		for (const user of users) {
 			await ctx.db.delete(user._id);
@@ -260,6 +264,13 @@ export const eraseLibraryInternal = internalMutation({
 				await again();
 				return;
 			}
+		}
+		const usage = await db
+			.query("accountUsage")
+			.withIndex("by_user", (q) => q.eq("userId", userId))
+			.first();
+		if (usage) {
+			await db.delete("accountUsage", usage._id);
 		}
 		await db.delete("users", userId);
 	},
