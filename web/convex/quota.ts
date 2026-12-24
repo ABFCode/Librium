@@ -3,10 +3,16 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { query } from "./_generated/server";
 import { getViewerUserId } from "./authHelpers";
-import { getPlan, isBillingConfigured, type Plan } from "./billing";
+import {
+	getPlan,
+	hasPaidSupporter,
+	isBillingConfigured,
+	type Plan,
+} from "./billing";
 
 // Cloud-storage quota plane. The free tier gets a fixed allowance of stored
-// EPUB bytes; supporters (Polar subscription) get a bigger one. Design rules,
+// EPUB bytes; supporters (a Polar subscription, or given on the admin page)
+// get a bigger one. Design rules,
 // in order of importance:
 //
 //   1. NEVER harm existing data. Quota gates NEW uploads only — sync,
@@ -145,6 +151,10 @@ export const getStorage = query({
 			usedBytes: await attachedUsageBytes(ctx, userId),
 			limitBytes: enforced ? limitBytesForPlan(plan) : null,
 			plan,
+			// Given on the admin page and not also paid for: there is no
+			// subscription to manage.
+			isFreeSupporter:
+				plan === "supporter" && !(await hasPaidSupporter(ctx, userId)),
 			enforced,
 			billingConfigured: isBillingConfigured(),
 			// Both plans' allowances, independent of enforcement — the account

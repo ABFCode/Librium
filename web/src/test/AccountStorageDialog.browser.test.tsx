@@ -105,6 +105,27 @@ describe("AccountStorageDialog", () => {
 		await expect.element(screen.getByText("1.0 GB of 10.0 GB")).toBeVisible();
 	});
 
+	it("tells a free supporter there is nothing to manage or pay", async () => {
+		state.storage = {
+			...baseStorage,
+			plan: "supporter",
+			isFreeSupporter: true,
+		};
+		state.billing = {
+			configured: true,
+			supporterProductId: "prod_1",
+			price: null,
+		};
+		const screen = await render(<AccountStorageDialog onClose={() => {}} />);
+
+		await expect
+			.element(screen.getByText(/was given to you for free/))
+			.toBeVisible();
+		// They have no Polar customer, so the portal link would fail.
+		expect(screen.container.textContent).not.toContain("Manage subscription");
+		expect(screen.container.textContent).not.toContain("Become a supporter");
+	});
+
 	it("closes on Escape", async () => {
 		const onClose = vi.fn();
 		await render(<AccountStorageDialog onClose={onClose} />);

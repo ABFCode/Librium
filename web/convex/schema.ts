@@ -239,8 +239,17 @@ const siteSettings = defineTable({
 	updatedAt: v.number(),
 });
 
+// Accounts given Supporter for free on the admin page. Keyed by the auth
+// user, not the app's users row, so an invited person can have it before they
+// first sign in.
+const supporterGrants = defineTable({
+	externalId: v.string(),
+	createdAt: v.number(),
+}).index("by_external_id", ["externalId"]);
+
 export default defineSchema({
 	siteSettings,
+	supporterGrants,
 	users,
 	books,
 	userBooks,

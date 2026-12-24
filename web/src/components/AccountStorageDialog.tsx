@@ -79,7 +79,9 @@ export const AccountStorageDialog = ({
 				</div>
 				<div className="mt-1 text-xs text-[var(--muted-2)]">
 					{plan === "supporter"
-						? (priceLabel ?? "Yearly subscription")
+						? storage?.isFreeSupporter
+							? "Given to you for free"
+							: (priceLabel ?? "Yearly subscription")
 						: "No cost, no time limit"}
 				</div>
 			</div>
@@ -138,7 +140,12 @@ export const AccountStorageDialog = ({
 			</div>
 
 			<div className="mt-4">
-				{isSupporter ? (
+				{storage?.isFreeSupporter ? (
+					<p className="text-xs text-[var(--muted-2)]">
+						Your Supporter plan was given to you for free. There's nothing to
+						pay or renew.
+					</p>
+				) : isSupporter ? (
 					<>
 						<CustomerPortalLink
 							polarApi={{

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { internalAction, internalMutation } from "./_generated/server";
+import { findSupporterGrant } from "./billing";
 import { bookAssetKey } from "./books";
 import { r2 } from "./r2";
 
@@ -58,6 +59,11 @@ export const resetAllData = internalMutation({
 		const users = await ctx.db.query("users").collect();
 		for (const user of users) {
 			await ctx.db.delete(user._id);
+		}
+
+		const grants = await ctx.db.query("supporterGrants").collect();
+		for (const grant of grants) {
+			await ctx.db.delete(grant._id);
 		}
 
 		// Legacy tables from pre-R2 schemas: rows here block pushing a schema
@@ -176,6 +182,17 @@ export const deleteUserRowsInternal = internalMutation({
 	},
 });
 
+/** Separate from the rows above: an account can have this and no app row. */
+export const deleteSupporterGrantInternal = internalMutation({
+	args: { externalId: v.string() },
+	handler: async (ctx, args) => {
+		const grant = await findSupporterGrant(ctx, args.externalId);
+		if (grant) {
+			await ctx.db.delete("supporterGrants", grant._id);
+		}
+	},
+});
+
 export const deleteUserAccount = internalAction({
 	args: { email: v.string(), confirm: v.string() },
 	// Explicit annotations break the internal.admin self-reference cycle
@@ -240,6 +257,9 @@ export const deleteUserAccount = internalAction({
 			}
 		};
 		if (authUserId) {
+			await ctx.runMutation(internal.admin.deleteSupporterGrantInternal, {
+				externalId: authUserId,
+			});
 			await deleteAuthRows("session", "userId", authUserId);
 			await deleteAuthRows("account", "userId", authUserId);
 		}
