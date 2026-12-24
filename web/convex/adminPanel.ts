@@ -100,6 +100,25 @@ type AuthUser = {
 	createdAt: number;
 };
 
+// An invited account has no password until its owner chooses one.
+const hasPassword = async (
+	ctx: QueryCtx | ActionCtx,
+	authUserId: string,
+): Promise<boolean> => {
+	const account: unknown = await ctx.runQuery(
+		components.betterAuth.adapter.findOne,
+		{
+			model: "account",
+			where: [
+				{ field: "userId", value: authUserId },
+				{ field: "providerId", value: "credential" },
+			],
+			select: ["_id"],
+		},
+	);
+	return account !== null;
+};
+
 const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 	const hasFreeSupporter = !!(await findSupporterGrant(ctx, authUser._id));
 	const planOf = (hasPaid: boolean) => {
@@ -131,6 +150,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 			...base,
 			...planOf(false),
 			hasSignedIn: false,
+			isInvitePending: !(await hasPassword(ctx, authUser._id)),
 			bookCount: 0,
 			usedBytes: 0,
 			lastReadAt: null,
@@ -149,6 +169,7 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 		...base,
 		...planOf(await hasPaidSupporter(ctx, user._id)),
 		hasSignedIn: true,
+		isInvitePending: false,
 		bookCount: books.length,
 		// Same rule as quota.attachedUsageBytes: only backed-up files count.
 		usedBytes: books.reduce(
@@ -275,6 +296,10 @@ export const setFreeSupporter = mutation({
 });
 
 /** Email someone a link to choose a new password. */
+/**
+ * Someone who was invited and never chose a password gets the invite again,
+ * with a fresh week-long link. Everyone else gets a password reset.
+ */
 export const sendPasswordLink = action({
 	args: { email: v.string() },
 	handler: async (ctx, args): Promise<{ emailSent: boolean }> => {
@@ -284,7 +309,13 @@ export const sendPasswordLink = action({
 		if (!user) {
 			throw new ConvexError("That account no longer exists.");
 		}
-		await sendLink(ctx, email);
+		// Without a name, the start of the address was saved as one.
+		const name = user.name === user.email.split("@")[0] ? "" : user.name;
+		await sendLink(
+			ctx,
+			email,
+			(await hasPassword(ctx, user._id)) ? undefined : { name },
+		);
 		return { emailSent: isEmailConfigured() };
 	},
 });

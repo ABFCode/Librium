@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **Send an invite again.** On the admin page, someone who was invited and hasn't chosen a password yet can get the invite email again with a new 7-day link, instead of a password reset email that lasts an hour.
+- **Deploy note:** Convex deploys **before** the web client.
+
 ## 0.20.0 - 2026-12-24
 - **A deploy no longer leaves the site blank.** Just after a deploy, Cloudflare could answer a request for a new script with the app's HTML page, and our own cache rule kept that wrong answer for a year. That rule is gone, the built files moved to a new folder, and a missing file now answers "not found", which browsers and the installed app never mistake for a script. Unknown addresses show a proper 404 page.
 - **An admin page for the site's owner.** Open or close sign-ups, invite someone by email while sign-ups are closed, see totals and every account with its book count and storage, send a password link, or delete an account. It shows sizes and counts, never what someone reads. Only the account set as `ADMIN_EMAIL` on the backend gets in, and only once that email is confirmed. Every function checks this on the server.

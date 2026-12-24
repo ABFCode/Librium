@@ -72,7 +72,10 @@ const calls: Record<
 };
 
 beforeEach(() => vi.stubEnv("ADMIN_EMAIL", ADMIN));
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+	vi.unstubAllEnvs();
+	vi.useRealTimers();
+});
 
 describe("who gets in", () => {
 	test("every public admin function is in the refusal list below", async () => {
@@ -207,14 +210,22 @@ describe("accounts", () => {
 });
 
 describe("password links", () => {
-	test("both emails open librium.dev itself, and the link sets a password once", async () => {
+	test("an invite repeats until a password is chosen, and each link opens librium.dev and works once", async () => {
 		vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
 		const t = setup();
 		const owner = as(t, ADMIN);
 		const email = "sam@test.local";
-		const lastLink = () => {
+		const INVITE = "Your Librium account is ready";
+		const RESET = "Reset your Librium password";
+		const DAY = 24 * 60 * 60 * 1000;
+		const isPending = async () =>
+			(await owner.query(api.adminPanel.listAccounts, page)).page[0]
+				.isInvitePending;
+		const lastLink = (subject: string) => {
 			const mail = vi.mocked(sendAuthEmail).mock.lastCall?.[1];
 			expect(mail?.to).toBe(email);
+			expect(mail?.subject).toBe(subject);
+			expect(mail?.text.includes("Hi Sam,")).toBe(subject === INVITE);
 			const links = mail?.text.match(/https?:\S+/g) ?? [];
 			expect(links).toHaveLength(1);
 			const link = new URL(links[0] ?? "");
@@ -236,16 +247,26 @@ describe("password links", () => {
 		};
 
 		await owner.action(api.adminPanel.inviteAccount, { email, name: "Sam" });
-		const inviteToken = lastLink();
-		await owner.action(api.adminPanel.sendPasswordLink, { email });
-		const resetToken = lastLink();
-		expect(resetToken).not.toBe(inviteToken);
+		const firstToken = lastLink(INVITE);
+		expect(await isPending()).toBe(true);
 
+		// The first link runs out, so the invite goes out again for another week.
+		vi.useFakeTimers({ now: Date.now() + 8 * DAY, toFake: ["Date"] });
+		expect(await setPassword(firstToken)).toMatchObject({
+			code: "INVALID_TOKEN",
+		});
+		await owner.action(api.adminPanel.sendPasswordLink, { email });
+		const inviteToken = lastLink(INVITE);
+		vi.setSystemTime(Date.now() + 6 * DAY);
 		expect(await setPassword(inviteToken)).toEqual({ status: true });
 		expect(await setPassword(inviteToken)).toMatchObject({
 			code: "INVALID_TOKEN",
 		});
-		expect(await setPassword(resetToken)).toEqual({ status: true });
+
+		// They have a password now, so from here on it is a reset.
+		expect(await isPending()).toBe(false);
+		await owner.action(api.adminPanel.sendPasswordLink, { email });
+		expect(await setPassword(lastLink(RESET))).toEqual({ status: true });
 	});
 });
 
