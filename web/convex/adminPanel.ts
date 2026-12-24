@@ -1,4 +1,8 @@
-import { type PaginationResult, paginationOptsValidator } from "convex/server";
+import {
+	type PaginationResult,
+	paginationOptsValidator,
+	type WithoutSystemFields,
+} from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -32,7 +36,7 @@ import {
 	sendAuthEmail,
 } from "./email";
 import { testEmail } from "./emailTemplates";
-import { limitBytesForPlan, quotaEnforced } from "./quota";
+import { findAccountLimit, type StorageLimits, storageLimits } from "./quota";
 import { RECENT_DAYS, usageOf } from "./usage";
 
 // Backend of the /admin page. These functions are PUBLIC endpoints that read
@@ -78,6 +82,7 @@ export const siteStatus = query({
 	args: {},
 	handler: async (ctx) => {
 		await requireAdmin(ctx);
+		const limits = await storageLimits(ctx);
 		const payments: "off" | "test" | "incomplete" | "live" =
 			!isBillingConfigured()
 				? "off"
@@ -90,7 +95,7 @@ export const siteStatus = query({
 			signupsOpen: await readSignupsOpen(ctx),
 			payments,
 			missingBillingSettings: missingBillingSettings(),
-			storageLimitsOn: quotaEnforced(),
+			storageLimitsOn: limits.isOn,
 			emailConfirmationRequired:
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
 			emailConfigured: isEmailConfigured(),
@@ -99,23 +104,37 @@ export const siteStatus = query({
 				(await findAuthUser(ctx, "email", adminEmail() ?? ""))
 					?.twoFactorEnabled,
 			),
-			freeLimitBytes: limitBytesForPlan("free"),
-			supporterLimitBytes: limitBytesForPlan("supporter"),
+			freeLimitBytes: limits.free,
+			supporterLimitBytes: limits.supporter,
 		};
 	},
 });
+
+const changeSettings = async (
+	ctx: MutationCtx,
+	change: Partial<WithoutSystemFields<Doc<"siteSettings">>>,
+) => {
+	const existing = await ctx.db.query("siteSettings").first();
+	if (existing) {
+		await ctx.db.patch("siteSettings", existing._id, {
+			...change,
+			updatedAt: Date.now(),
+		});
+	} else {
+		await ctx.db.insert("siteSettings", {
+			// What applies now, so that setting something else doesn't change it.
+			signupsOpen: await readSignupsOpen(ctx),
+			...change,
+			updatedAt: Date.now(),
+		});
+	}
+};
 
 export const setSignupsOpen = mutation({
 	args: { open: v.boolean() },
 	handler: async (ctx, args) => {
 		await requireAdmin(ctx);
-		const next = { signupsOpen: args.open, updatedAt: Date.now() };
-		const existing = await ctx.db.query("siteSettings").first();
-		if (existing) {
-			await ctx.db.patch("siteSettings", existing._id, next);
-		} else {
-			await ctx.db.insert("siteSettings", next);
-		}
+		await changeSettings(ctx, { signupsOpen: args.open });
 		await logAdminAction(ctx, args.open ? "signupsOpened" : "signupsClosed");
 	},
 });
@@ -153,8 +172,13 @@ const RECENT_MS = RECENT_DAYS * DAY_MS;
 // Enough to see that something is wrong, without counting forever.
 const STUCK_LIMIT = 100;
 
-const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
+const accountRow = async (
+	ctx: QueryCtx,
+	authUser: AuthUser,
+	limits: StorageLimits,
+) => {
 	const hasFreeSupporter = !!(await findSupporterGrant(ctx, authUser._id));
+	const ownLimit = await findAccountLimit(ctx, authUser._id);
 	const planOf = (subscription: PaidSubscription | "none" | "unknown") => {
 		const hasPaid = typeof subscription === "object";
 		const plan: Plan = hasFreeSupporter || hasPaid ? "supporter" : "free";
@@ -164,7 +188,8 @@ const accountRow = async (ctx: QueryCtx, authUser: AuthUser) => {
 			hasPaidSupporter: hasPaid,
 			// The lookup failed: they may be paying, so don't call them Free.
 			isBillingUnknown: subscription === "unknown",
-			limitBytes: limitBytesForPlan(plan),
+			limitBytes: ownLimit ? ownLimit.bytes : limits[plan],
+			hasOwnLimit: ownLimit !== null,
 		};
 	};
 	const lastEmail = await accountEmails(ctx, authUser._id).first();
@@ -244,6 +269,7 @@ export const listAccounts = query({
 	args: { paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args): Promise<PaginationResult<AdminAccount>> => {
 		await requireAdmin(ctx);
+		const limits = await storageLimits(ctx);
 		const result: PaginationResult<AuthUser> = await ctx.runQuery(
 			components.betterAuth.adapter.findMany,
 			{
@@ -255,7 +281,9 @@ export const listAccounts = query({
 			},
 		);
 		return {
-			page: await Promise.all(result.page.map((u) => accountRow(ctx, u))),
+			page: await Promise.all(
+				result.page.map((u) => accountRow(ctx, u, limits)),
+			),
 			isDone: result.isDone,
 			continueCursor: result.continueCursor,
 		};
@@ -293,7 +321,12 @@ export const serviceHealth = query({
 			.take(STUCK_LIMIT);
 		return {
 			stuckUploads: stuck.length,
-			storage: days.map(({ day, bytes, files }) => ({ day, bytes, files })),
+			storage: days.map(({ day, bytes, files, coverBytes }) => ({
+				day,
+				bytes,
+				files,
+				coverBytes,
+			})),
 			jobs: jobs.map(({ name, finishedAt, note }) => ({
 				name,
 				finishedAt,
@@ -430,7 +463,8 @@ export const accountDetail = query({
 			.take(20);
 		const authUser = await findAuthUser(ctx, "_id", args.id);
 		return {
-			account: authUser && (await accountRow(ctx, authUser)),
+			account:
+				authUser && (await accountRow(ctx, authUser, await storageLimits(ctx))),
 			subscriptions: user ? await subscriptionHistory(ctx, user._id) : [],
 			notes: notes.map(({ _id, text, createdAt }) => ({
 				id: _id,
@@ -616,6 +650,71 @@ export const setSuspended = mutation({
 			args.suspended ? "suspended" : "unsuspended",
 			args.id,
 		);
+	},
+});
+
+const MB = 1024 * 1024;
+// 100 TB, to catch a slip of the keyboard.
+const MAX_LIMIT_MB = 100 * 1024 * 1024;
+
+const limitBytes = (mb: number): number => {
+	if (!Number.isInteger(mb) || mb < 0 || mb > MAX_LIMIT_MB) {
+		throw new ConvexError("That isn't a size Librium can use as a limit.");
+	}
+	return mb * MB;
+};
+
+/**
+ * What each plan may store, and whether that applies. Lowering a limit never
+ * touches a book: people over it just can't add more (see quota.ts).
+ */
+export const setStorageLimits = mutation({
+	args: { isOn: v.boolean(), freeMb: v.number(), supporterMb: v.number() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		await changeSettings(ctx, {
+			limitsOn: args.isOn,
+			freeLimitBytes: limitBytes(args.freeMb),
+			supporterLimitBytes: limitBytes(args.supporterMb),
+		});
+		await logAdminAction(ctx, "limitsChanged");
+	},
+});
+
+/** Give one account a limit of its own. Null goes back to its plan's. */
+export const setAccountLimit = mutation({
+	args: { id: v.string(), mb: v.union(v.number(), v.null()) },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		await requireAccount(ctx, args.id);
+		const existing = await findAccountLimit(ctx, args.id);
+		if (args.mb === null) {
+			if (existing) {
+				await ctx.db.delete("accountLimits", existing._id);
+				await logAdminAction(ctx, "accountLimitCleared", args.id);
+			}
+			return;
+		}
+		const limit = {
+			externalId: args.id,
+			bytes: limitBytes(args.mb),
+			createdAt: Date.now(),
+		};
+		if (existing) {
+			await ctx.db.replace("accountLimits", existing._id, limit);
+		} else {
+			await ctx.db.insert("accountLimits", limit);
+		}
+		await logAdminAction(ctx, "accountLimitSet", args.id);
+	},
+});
+
+/** The daily file sweep, now: removes files no book uses and measures. */
+export const cleanUpFiles = action({
+	args: {},
+	handler: async (ctx): Promise<{ removed: number }> => {
+		await requireAdmin(ctx);
+		return await ctx.runAction(internal.maintenance.sweepOrphanedObjects, {});
 	},
 });
 

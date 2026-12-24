@@ -289,6 +289,44 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(account(owner, invited)).toContainText("Free Supporter");
 	await search.fill(reader);
 
+	// Storage limits, for everyone and for one person. Off again afterwards.
+	const saveLimits = async (isOn: boolean) => {
+		await tab("Storage");
+		await owner
+			.getByLabel("Stop uploads that go over the limit")
+			.setChecked(isOn);
+		if (isOn) {
+			await owner.getByLabel("Free accounts, amount").fill("300");
+		}
+		await owner.getByRole("button", { name: "Save limits" }).click();
+		if (!isOn) {
+			await owner
+				.getByRole("dialog")
+				.getByRole("button", { name: "Turn off" })
+				.click();
+		}
+		await expect(owner.getByRole("status")).toHaveText(
+			isOn ? "Storage limits saved." : "Storage limits are off.",
+		);
+	};
+	await saveLimits(true);
+	await owner.getByRole("button", { name: "Clean up now" }).click();
+	await expect(owner.getByRole("status")).toHaveText(
+		/Nothing to clean up|Removed/,
+	);
+	await tab("Accounts");
+	await search.fill(reader);
+	await openMenu(reader);
+	await owner.getByRole("button", { name: "Change storage limit…" }).click();
+	const limitDialog = owner.getByRole("dialog");
+	await limitDialog.getByLabel("Limit, amount").fill("3");
+	await limitDialog.getByLabel("Limit, unit").selectOption("GB");
+	await limitDialog.getByRole("button", { name: "Save" }).click();
+	await expect(account(owner, reader)).toContainText("of 3.0 GB");
+	await saveLimits(false);
+	await tab("Accounts");
+	await search.fill(reader);
+
 	// Suspending locks them out and keeps their books.
 	const signInAsReader = async () => {
 		await readerPage.getByPlaceholder("Email").fill(reader);

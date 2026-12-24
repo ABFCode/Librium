@@ -3,8 +3,9 @@ import { useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { formatStorage } from "../../lib/quotaErrors";
-import { BarList, type Column, ColumnChart } from "./charts";
+import { BarList, ColumnChart } from "./charts";
 import { overdueJobs } from "./Health";
+import { makeColumns, RANGES, type RangeKey, utcDate } from "./periods";
 import {
 	AccountLink,
 	type AccountList,
@@ -21,45 +22,6 @@ import {
 	type SiteStatus,
 } from "./shared";
 
-const MB = 1024 * 1024;
-const GB = 1024 * MB;
-
-const RANGES = [
-	{ key: "7", label: "7 days", days: 7, bucketDays: 1 },
-	{ key: "30", label: "30 days", days: 30, bucketDays: 1 },
-	{ key: "91", label: "3 months", days: 91, bucketDays: 7 },
-] as const;
-
-const utcDate = (time: number): string =>
-	new Date(time).toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-		timeZone: "UTC",
-	});
-
-/** Splits the last `days` UTC days, today included, into equal columns. */
-export const makeColumns = (
-	now: number,
-	days: number,
-	bucketDays: number,
-	valueIn: (from: number, to: number) => number | null,
-): Column[] => {
-	const end = Math.floor(now / DAY_MS) * DAY_MS + DAY_MS;
-	const size = bucketDays * DAY_MS;
-	return Array.from({ length: days / bucketDays }, (_, i) => {
-		const from = end - days * DAY_MS + i * size;
-		return {
-			key: from,
-			short: utcDate(from),
-			label:
-				bucketDays === 1
-					? utcDate(from)
-					: `${utcDate(from)} to ${utcDate(from + size - DAY_MS)}`,
-			value: valueIn(from, from + size),
-		};
-	});
-};
-
 const Tile = ({
 	label,
 	value,
@@ -67,7 +29,7 @@ const Tile = ({
 }: {
 	label: string;
 	value: string;
-	detail?: string;
+	detail?: React.ReactNode;
 }) => (
 	<div className="surface px-5 py-4 last:col-span-2 md:last:col-span-1">
 		<div className="text-xs text-[var(--muted-2)]">{label}</div>
@@ -85,8 +47,7 @@ export const Overview = ({
 	accounts: AccountList;
 	status: SiteStatus | undefined;
 }) => {
-	const [rangeKey, setRangeKey] =
-		useState<(typeof RANGES)[number]["key"]>("30");
+	const [rangeKey, setRangeKey] = useState<RangeKey>("30");
 	const range = RANGES.find((r) => r.key === rangeKey) ?? RANGES[1];
 	const recorded = useQuery(api.adminPanel.dailyReaders);
 	const health = useQuery(api.adminPanel.serviceHealth);
@@ -141,16 +102,6 @@ export const Overview = ({
 			? `Recorded since ${utcDate(firstRecorded)}. Shaded days are unknown.`
 			: null,
 	].filter((note) => note !== null);
-
-	// The bucket is measured once a day, so a week shows its last measurement.
-	const measured = health?.storage ?? [];
-	const isBig = measured.some((d) => d.bytes >= 5 * GB);
-	const unit = isBig ? GB : MB;
-	const storedAt = (from: number, to: number) => {
-		const inside = measured.filter((d) => d.day >= from && d.day < to);
-		return inside.length ? inside[inside.length - 1].bytes / unit : null;
-	};
-	const firstMeasured = measured[0]?.day;
 
 	const newAccounts = all.filter((a) => a.createdAt >= since).length;
 	const newBooks = booksBetween(since, today + DAY_MS);
@@ -211,7 +162,15 @@ export const Overview = ({
 				<Tile
 					label="Stored"
 					value={known(formatStorage(sum((a) => a.usedBytes)))}
-					detail="Right now"
+					detail={
+						<Link
+							to="/admin"
+							search={{ tab: "storage" }}
+							className="hover:underline"
+						>
+							Manage
+						</Link>
+					}
 				/>
 				<Tile
 					label="Supporters"
@@ -223,7 +182,7 @@ export const Overview = ({
 					)}
 				/>
 			</div>
-			<div className="grid gap-4 md:grid-cols-2">
+			<div className="grid gap-4 md:grid-cols-3">
 				<ColumnChart
 					title="New accounts"
 					isLoading={!isLoaded}
@@ -246,19 +205,6 @@ export const Overview = ({
 					isLoading={!isLoaded}
 					columns={columns(booksBetween)}
 					formatValue={(value) => plural(value, "book")}
-				/>
-				<ColumnChart
-					title={`File storage, in ${isBig ? "GB" : "MB"}`}
-					isLoading={!health}
-					note={
-						firstMeasured === undefined
-							? "Measured every morning. The first number comes tomorrow."
-							: firstMeasured > since
-								? `Measured every morning since ${utcDate(firstMeasured)}. Shaded days are unknown.`
-								: "Measured every morning, covers included."
-					}
-					columns={columns(storedAt)}
-					formatValue={(value) => formatStorage(value * unit)}
 				/>
 			</div>
 			<p className="text-xs text-[var(--muted-2)]">

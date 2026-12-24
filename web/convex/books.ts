@@ -18,7 +18,7 @@ import {
 	assertWithinQuota,
 	checkQuota,
 	MAX_COVER_BYTES,
-	quotaEnforced,
+	storageLimits,
 } from "./quota";
 import { r2 } from "./r2";
 import { changeUsage } from "./usage";
@@ -164,7 +164,7 @@ export const attachFiles = mutation({
 		coverKey: v.optional(v.string()),
 	},
 	handler: async (ctx, args) => {
-		if (quotaEnforced()) {
+		if ((await storageLimits(ctx)).isOn) {
 			throw new ConvexError({
 				code: "update_required" as const,
 				message: "Please reload Librium to finish this import.",

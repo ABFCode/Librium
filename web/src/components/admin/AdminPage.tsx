@@ -16,6 +16,7 @@ import { Activity } from "./Activity";
 import { Emails } from "./Emails";
 import { Overview } from "./Overview";
 import { Settings } from "./Settings";
+import { Storage } from "./Storage";
 import {
 	ADMIN_TABS,
 	type AdminSearch,
@@ -80,11 +81,13 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 	const [isInviting, setIsInviting] = useState(false);
 	const siteStatus = useQuery(api.adminPanel.siteStatus);
 	const tab = search.tab ?? "overview";
-	// Totals, charts, search and sorting cover every account, so those two tabs
+	// Totals, charts, search and sorting cover every account, so these tabs
 	// load them all. Once loaded they stay, so that going back is instant.
 	const wantsAll = useRef(false);
 	wantsAll.current ||=
-		tab === "overview" || (tab === "accounts" && !search.account);
+		tab === "overview" ||
+		tab === "storage" ||
+		(tab === "accounts" && !search.account);
 	const { results, status, loadMore } = usePaginatedQuery(
 		api.adminPanel.listAccounts,
 		wantsAll.current ? {} : "skip",
@@ -136,7 +139,7 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 								borderBottomColor:
 									key === tab ? "var(--accent)" : "transparent",
 							}}
-							className={`-mb-px shrink-0 border-b-2 px-2 py-2.5 sm:px-3 text-sm font-medium transition ${
+							className={`-mb-px shrink-0 border-b-2 px-1 py-2.5 text-[13px] sm:px-3 sm:text-sm font-medium transition ${
 								key === tab
 									? "text-[var(--ink)]"
 									: "text-[var(--muted-2)] hover:text-[var(--ink)]"
@@ -160,6 +163,9 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 					) : (
 						<Accounts accounts={accounts} limitsOn={limitsOn} search={search} />
 					)
+				) : null}
+				{tab === "storage" ? (
+					<Storage accounts={accounts} status={siteStatus} />
 				) : null}
 				{tab === "emails" ? <Emails status={siteStatus} /> : null}
 				{tab === "activity" ? <Activity /> : null}

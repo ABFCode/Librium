@@ -60,12 +60,10 @@ Webhook (subscription state reaches Convex ONLY via this — checkout will
 Only after billing works (otherwise free users hit the limit with no
 upgrade path — existing data is safe either way):
 
-```sh
-npx convex env set --prod QUOTA_ENFORCED 1
-# optional overrides (MB):
-npx convex env set --prod FREE_QUOTA_MB 250
-npx convex env set --prod SUPPORTER_QUOTA_MB 10240
-```
+Admin page → Storage: tick "Stop uploads that go over the limit", set the
+two sizes and save. From the first save on, the page decides and the
+environment variables that did before (`QUOTA_ENFORCED`, `FREE_QUOTA_MB`,
+`SUPPORTER_QUOTA_MB`) no longer do anything.
 
 Frontends deployed before this feature will get "Please reload Librium to
 finish this import." on their next import (the legacy unverified attach
@@ -90,6 +88,7 @@ first payout; their onboarding covers identity/payout details.
 - `web/src/routes/privacy.tsx` lists `hello@librium.dev` as the
   deletion-request contact — make sure that address (or a replacement)
   actually receives mail.
-- Kill switch: unsetting `QUOTA_ENFORCED` returns to unlimited uploads;
+- Kill switch: turning limits off under Admin → Storage returns to
+  unlimited uploads;
   unsetting `POLAR_ORGANIZATION_TOKEN` hides all billing UI. Both are safe
   at any time; neither touches data.

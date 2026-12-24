@@ -124,7 +124,7 @@ const Detail = ({
 							<span>{formatStorage(account.usedBytes)} stored</span>
 							<span className="text-[var(--muted-2)]">
 								{limitsOn
-									? `of ${formatStorage(account.limitBytes)}`
+									? `of ${formatStorage(account.limitBytes)}${account.hasOwnLimit ? ", own limit" : ""}`
 									: "Limits are off"}
 							</span>
 						</div>

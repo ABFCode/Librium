@@ -4,7 +4,7 @@ import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { limitBytesForPlan, quotaEnforced } from "../../convex/quota";
+import { storageLimits } from "../../convex/quota";
 import schema from "../../convex/schema";
 
 // Adversarial + property tests for the storage-quota plane — the code that
@@ -89,16 +89,20 @@ const attachedState = (t: Awaited<ReturnType<typeof seed>>["t"]) =>
 	});
 
 describe("config", () => {
-	test("limits resolve from env with sane fallbacks", () => {
-		expect(quotaEnforced()).toBe(true);
-		expect(limitBytesForPlan("free")).toBe(1 * MB);
+	test("limits resolve from env with sane fallbacks", async () => {
+		const { t } = await seed();
+		const limits = () => t.run((ctx) => storageLimits(ctx));
 		// Supporter default (env unset): 10 GB.
-		expect(limitBytesForPlan("supporter")).toBe(10 * 1024 * MB);
+		expect(await limits()).toEqual({
+			isOn: true,
+			free: 1 * MB,
+			supporter: 10 * 1024 * MB,
+		});
 		// Garbage env values fall back to defaults instead of exploding.
-		process.env.FREE_QUOTA_MB = "banana";
-		expect(limitBytesForPlan("free")).toBe(250 * MB);
-		process.env.FREE_QUOTA_MB = "-5";
-		expect(limitBytesForPlan("free")).toBe(250 * MB);
+		for (const garbage of ["banana", "-5"]) {
+			process.env.FREE_QUOTA_MB = garbage;
+			expect((await limits()).free).toBe(250 * MB);
+		}
 		process.env.FREE_QUOTA_MB = "1";
 	});
 });

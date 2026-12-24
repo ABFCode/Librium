@@ -120,6 +120,15 @@ const calls: Record<
 	listEmails: (who) => who.query(api.adminPanel.listEmails, page),
 	listActions: (who) => who.query(api.adminPanel.listActions, page),
 	accountDetail: (who, id) => who.query(api.adminPanel.accountDetail, { id }),
+	setStorageLimits: (who) =>
+		who.mutation(api.adminPanel.setStorageLimits, {
+			isOn: false,
+			freeMb: 1,
+			supporterMb: 1,
+		}),
+	setAccountLimit: (who, id) =>
+		who.mutation(api.adminPanel.setAccountLimit, { id, mb: 1 }),
+	cleanUpFiles: (who) => who.action(api.adminPanel.cleanUpFiles, {}),
 	turnOffTwoStep: (who, id) =>
 		who.mutation(api.adminPanel.turnOffTwoStep, { id }),
 	signOutEverywhere: (who, id) =>
@@ -219,7 +228,7 @@ describe("who gets in", () => {
 		expect(
 			await t.run((ctx) => ctx.db.query("accountNotes").collect()),
 		).toMatchObject([{ text: "kept" }]);
-		for (const table of ["adminLog", "suspensions"] as const) {
+		for (const table of ["adminLog", "suspensions", "accountLimits"] as const) {
 			expect(await t.run((ctx) => ctx.db.query(table).collect())).toEqual([]);
 		}
 		expect(sent).toEqual([]);
@@ -746,6 +755,113 @@ describe("confirming an email address", () => {
 	});
 });
 
+describe("storage limits", () => {
+	const MB = 1024 * 1024;
+	const start = async () => {
+		vi.stubEnv("QUOTA_ENFORCED", "1");
+		vi.stubEnv("FREE_QUOTA_MB", "10");
+		const t = setup();
+		const { id, who } = await signedIn(t, "bob@test.local");
+		await who.mutation(api.users.ensureViewer);
+		let hash = 0;
+		return {
+			t,
+			id,
+			owner: as(t, ADMIN),
+			storage: () => who.query(api.quota.getStorage),
+			/** Imports and uploads a book, or says it was refused. */
+			add: async (mb: number) => {
+				try {
+					const { bookId } = await who.mutation(api.books.registerImport, {
+						fileName: "b.epub",
+						fileSize: mb * MB,
+						sectionCount: 1,
+						contentHash: String(++hash).padStart(64, "0"),
+						metadata: { title: "T" },
+					});
+					const result = await who.mutation(internal.books.attachVerified, {
+						bookId,
+						kind: "epub",
+						verifiedSize: mb * MB,
+					});
+					return result.ok ? "added" : "refused";
+				} catch {
+					return "refused";
+				}
+			},
+		};
+	};
+
+	test("the page takes over from the environment, and changes nothing else", async () => {
+		const { t, owner, add, storage } = await start();
+		const signups = await t.query(api.config.signupEnabled);
+		expect(await add(8)).toBe("added");
+		const set = (isOn: boolean, freeMb: number) =>
+			owner.mutation(api.adminPanel.setStorageLimits, {
+				isOn,
+				freeMb,
+				supporterMb: 500,
+			});
+		await set(true, 5);
+		// Over the new limit: every book stays, nothing more fits.
+		expect(await add(1)).toBe("refused");
+		expect(await storage()).toMatchObject({
+			usedBytes: 8 * MB,
+			limitBytes: 5 * MB,
+			freeLimitBytes: 5 * MB,
+			supporterLimitBytes: 500 * MB,
+		});
+		await set(true, 20);
+		expect(await add(1)).toBe("added");
+		await set(false, 5);
+		expect(await add(100)).toBe("added");
+		expect(await storage()).toMatchObject({
+			enforced: false,
+			limitBytes: null,
+		});
+		expect(await t.query(api.config.signupEnabled)).toBe(signups);
+	});
+
+	test("one account's own limit beats its plan's until it is taken back", async () => {
+		const { id, owner, add, storage } = await start();
+		const own = (mb: number | null) =>
+			owner.mutation(api.adminPanel.setAccountLimit, { id, mb });
+		expect(await add(30)).toBe("refused");
+		await own(40);
+		expect(await add(30)).toBe("added");
+		// Also when the plan would give more.
+		await owner.mutation(api.adminPanel.setFreeSupporter, { id, free: true });
+		expect((await storage())?.limitBytes).toBe(40 * MB);
+		await own(0);
+		expect(await add(1)).toBe("refused");
+		await own(null);
+		await own(null); // twice is harmless
+		expect((await storage())?.limitBytes).toBe(10 * 1024 * MB);
+		const detail = await owner.query(api.adminPanel.accountDetail, { id });
+		expect(detail.account).toMatchObject({ hasOwnLimit: false });
+		expect(detail.actions.map((entry) => entry.action)).toEqual([
+			"accountLimitCleared",
+			"accountLimitSet",
+			"supporterGiven",
+			"accountLimitSet",
+		]);
+	});
+
+	test("refuses a size that can't be meant, and forgets a deleted account's", async () => {
+		const { t, id, owner } = await start();
+		for (const mb of [-1, 0.5, Number.NaN, 1e12]) {
+			await expect(
+				owner.mutation(api.adminPanel.setAccountLimit, { id, mb }),
+			).rejects.toThrow();
+		}
+		await owner.mutation(api.adminPanel.setAccountLimit, { id, mb: 5 });
+		await owner.mutation(api.adminPanel.deleteAccount, { id });
+		expect(
+			await t.run((ctx) => ctx.db.query("accountLimits").collect()),
+		).toEqual([]);
+	});
+});
+
 describe("free Supporter", () => {
 	const MB = 1024 * 1024;
 	const give = async (t: T, email: string, free: boolean) =>
@@ -1048,7 +1164,12 @@ describe("looking after accounts and the service", () => {
 		await t.mutation(internal.email.deleteOldEmails);
 		const { storage, jobs } = await health();
 		expect(storage).toEqual([
-			{ day: Math.floor(Date.now() / DAY) * DAY, bytes: 12, files: 2 },
+			{
+				day: Math.floor(Date.now() / DAY) * DAY,
+				bytes: 12,
+				coverBytes: 0,
+				files: 2,
+			},
 		]);
 		expect(jobs).toMatchObject([
 			{ name: "files", note: "Removed 1 leftover file" },
