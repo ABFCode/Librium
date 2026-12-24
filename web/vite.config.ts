@@ -7,6 +7,10 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 const config = defineConfig({
+	// Not the default "assets": for some seconds after a deploy Cloudflare can
+	// answer a new file with index.html, and those answers were once cached for
+	// a year under /assets (2026-12-24). See securityHeaders.test.ts.
+	build: { assetsDir: "static" },
 	resolve: {
 		tsconfigPaths: true,
 		alias: {
