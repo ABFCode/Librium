@@ -2,7 +2,13 @@ import betterAuthTest from "@convex-dev/better-auth/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "../../convex/_generated/api";
+import { sendAuthEmail } from "../../convex/email";
 import schema from "../../convex/schema";
+
+vi.mock("../../convex/email", async (original) => ({
+	...(await original<typeof import("../../convex/email")>()),
+	sendAuthEmail: vi.fn(async () => {}),
+}));
 
 // The admin page's functions are public endpoints that read across accounts.
 // The property that matters: only the confirmed ADMIN_EMAIL account gets
@@ -197,6 +203,49 @@ describe("accounts", () => {
 			as(t, ADMIN).action(api.adminPanel.inviteAccount, { email, name: "" });
 		await expect(invite("Bob@test.local")).rejects.toThrow(/already has/);
 		await expect(invite("not-an-email")).rejects.toThrow(/look like/);
+	});
+});
+
+describe("password links", () => {
+	test("both emails open librium.dev itself, and the link sets a password once", async () => {
+		vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-test-secret-test-secret");
+		const t = setup();
+		const owner = as(t, ADMIN);
+		const email = "sam@test.local";
+		const lastLink = () => {
+			const mail = vi.mocked(sendAuthEmail).mock.lastCall?.[1];
+			expect(mail?.to).toBe(email);
+			const links = mail?.text.match(/https?:\S+/g) ?? [];
+			expect(links).toHaveLength(1);
+			const link = new URL(links[0] ?? "");
+			expect(link.origin + link.pathname).toBe(
+				"http://localhost:3000/reset-password",
+			);
+			return link.searchParams.get("token");
+		};
+		const setPassword = async (token: string | null) => {
+			const response = await t.fetch("/api/auth/reset-password", {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					origin: "http://localhost:3000",
+				},
+				body: JSON.stringify({ token, newPassword: "a-new-password" }),
+			});
+			return await response.json();
+		};
+
+		await owner.action(api.adminPanel.inviteAccount, { email, name: "Sam" });
+		const inviteToken = lastLink();
+		await owner.action(api.adminPanel.sendPasswordLink, { email });
+		const resetToken = lastLink();
+		expect(resetToken).not.toBe(inviteToken);
+
+		expect(await setPassword(inviteToken)).toEqual({ status: true });
+		expect(await setPassword(inviteToken)).toMatchObject({
+			code: "INVALID_TOKEN",
+		});
+		expect(await setPassword(resetToken)).toEqual({ status: true });
 	});
 });
 

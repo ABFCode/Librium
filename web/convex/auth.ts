@@ -28,6 +28,11 @@ const authBaseUrl =
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
+// Better Auth's own link opens the backend's address first, which looks foreign
+// in an email. The page takes the token directly.
+const passwordLink = (token: string): string =>
+	`${siteUrl}/reset-password?token=${encodeURIComponent(token)}`;
+
 const INVITE_LINK_SECONDS = 7 * 24 * 60 * 60;
 
 // `invite` is only for adminPanel.ts: the same password link, worded as an
@@ -53,7 +58,8 @@ export const createAuth = (
 			requireEmailVerification:
 				process.env.REQUIRE_EMAIL_VERIFICATION === "true",
 			...(invite ? { resetPasswordTokenExpiresIn: INVITE_LINK_SECONDS } : {}),
-			sendResetPassword: async ({ user, url }) => {
+			sendResetPassword: async ({ user, token }) => {
+				const url = passwordLink(token);
 				await sendAuthEmail(requireActionCtx(ctx), {
 					to: user.email,
 					...(invite ? inviteEmail(url, invite.name) : resetPasswordEmail(url)),

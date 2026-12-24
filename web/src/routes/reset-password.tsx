@@ -2,8 +2,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { authClient } from "../lib/auth-client";
 
-// Landing page for the emailed reset link. Better Auth appends ?token=…
-// (or ?error=… when the link is expired or already used).
+// Landing page for the emailed password link, which carries ?token=…. Whether
+// it still works is only known once a password is submitted. Emails sent before
+// v0.20.0 come through Better Auth, which answers ?error=… for a dead link.
 export const Route = createFileRoute("/reset-password")({
 	validateSearch: (search: Record<string, unknown>) => ({
 		token: typeof search.token === "string" ? search.token : undefined,
@@ -18,8 +19,9 @@ function ResetPassword() {
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
+	const [expired, setExpired] = useState(false);
 
-	const invalidLink = !token || Boolean(linkError);
+	const invalidLink = !token || Boolean(linkError) || expired;
 
 	const submit = async () => {
 		if (!token) {
@@ -33,6 +35,10 @@ function ResetPassword() {
 				token,
 				fetchOptions: { throw: false },
 			});
+			if (result?.error?.code === "INVALID_TOKEN") {
+				setExpired(true);
+				return;
+			}
 			if (result?.error) {
 				setError(
 					result.error.message ||
