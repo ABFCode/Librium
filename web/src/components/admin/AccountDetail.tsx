@@ -4,22 +4,25 @@ import { api } from "../../../convex/_generated/api";
 import type { AdminAccount } from "../../../convex/adminPanel";
 import { formatStorage } from "../../lib/quotaErrors";
 import { Icon } from "../Icon";
-import { AccountButtons } from "./accountActions";
+import { AccountButtons, ChangeLimit } from "./accountActions";
 import { Notes } from "./Notes";
 import {
 	AccountBadges,
-	AccountFeed,
 	type AdminSearch,
-	Badge,
+	Ago,
 	Card,
 	EmailOutcome,
 	emailName,
 	emailProblemText,
 	formatDate,
-	formatDateTime,
 	Meter,
+	ownActionText,
+	planName,
+	plural,
 	Quiet,
+	Recent,
 	realName,
+	State,
 	storedShare,
 } from "./shared";
 
@@ -69,86 +72,104 @@ const Detail = ({
 }) => {
 	const problem = account.lastEmail && emailProblemText(account.lastEmail);
 	const current = detail.subscriptions?.find((sub) => !sub.endedAt);
-	const plan = account.isBillingUnknown
-		? "Unknown, check Polar"
-		: account.hasPaidSupporter
-			? `Supporter${
-					current?.periodEndsAt
-						? `, ${current.willCancel ? "ends" : "renews"} ${formatDate(Date.parse(current.periodEndsAt))}`
-						: ""
-				}`
-			: account.hasFreeSupporter
-				? "Supporter, given for free"
-				: "Free";
-	const facts: [string, React.ReactNode][] = [
-		["Plan", plan],
-		["Joined", formatDate(account.createdAt)],
-		[
-			"Last read",
-			account.lastReadAt ? formatDateTime(account.lastReadAt) : "Never",
-		],
-		["Email confirmed", account.emailConfirmed ? "Yes" : "No"],
-		["Two-step sign-in", account.hasTwoStep ? "On" : "Off"],
-		[
-			"Books",
-			account.stuckUploads
-				? `${account.bookCount.toLocaleString()}, ${account.stuckUploads} never finished uploading`
-				: account.bookCount.toLocaleString(),
-		],
-	];
 
 	return (
 		<>
-			<div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-				<h2 className="text-2xl [overflow-wrap:anywhere]">{account.email}</h2>
-				<AccountBadges account={account} />
+			<div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+				<div className="min-w-0">
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+						<h2 className="text-2xl [overflow-wrap:anywhere]">
+							{account.email}
+						</h2>
+						<AccountBadges account={account} />
+					</div>
+					{realName(account) ? (
+						<p className="mt-1 text-[var(--muted)]">{realName(account)}</p>
+					) : null}
+				</div>
+				<AccountButtons account={account} only={["link"]} />
 			</div>
-			{realName(account) ? (
-				<p className="mt-1 text-[var(--muted)]">{realName(account)}</p>
-			) : null}
-			{account.isSuspended && account.suspendedReason ? (
+			{account.isSuspended ? (
 				<p className="mt-2 text-sm text-[var(--danger)]">
-					Suspended: {account.suspendedReason}
+					Suspended
+					{account.suspendedReason ? `: ${account.suspendedReason}` : ""}
 				</p>
 			) : null}
 			{problem ? (
 				<p className="mt-2 text-sm text-[var(--danger)]">{problem}</p>
 			) : null}
-			<div className="mt-4">
-				<AccountButtons account={account} kind="helpful" />
-			</div>
-			<div className="mt-5 grid items-start gap-4 md:grid-cols-2">
-				<div className="space-y-4">
-					<Card title="Usage">
-						<div className="mb-2 flex justify-between text-sm">
-							<span>{formatStorage(account.usedBytes)} stored</span>
-							<span className="text-[var(--muted-2)]">
-								{limitsOn
-									? `of ${formatStorage(account.limitBytes)}${account.hasOwnLimit ? ", own limit" : ""}`
-									: "Limits are off"}
-							</span>
-						</div>
-						{limitsOn ? <Meter share={storedShare(account)} /> : null}
-						<dl className="mt-4 divide-y divide-[var(--outline)] text-sm">
-							{facts.map(([label, value]) => (
-								<div key={label} className="flex justify-between gap-4 py-2">
-									<dt className="text-[var(--muted-2)]">{label}</dt>
-									<dd className="text-right">{value}</dd>
+			<dl className="surface mt-5 grid grid-cols-3 gap-x-4 gap-y-5 p-5 md:grid-cols-[2fr_1fr_1fr_1fr] md:gap-x-8">
+				<div className="col-span-3 md:col-span-1">
+					<dt className="flex justify-between gap-4 text-xs text-[var(--muted-2)]">
+						Stored
+						{limitsOn ? (
+							<ChangeLimit account={account} className="text-xs" />
+						) : null}
+					</dt>
+					<dd className="mt-1">
+						<span className="text-xl font-semibold">
+							{account.usedBytes ? formatStorage(account.usedBytes) : "Nothing"}
+						</span>
+						{limitsOn ? (
+							<>
+								<span className="ml-2 text-sm text-[var(--muted-2)]">
+									of {formatStorage(account.limitBytes)}
+									{account.hasOwnLimit ? ", their own limit" : ""}
+								</span>
+								<div className="mt-2.5">
+									<Meter share={storedShare(account)} />
 								</div>
-							))}
-						</dl>
-					</Card>
-					<Card title="Payments">
+							</>
+						) : null}
+					</dd>
+				</div>
+				<Fact label="Books">
+					{account.bookCount.toLocaleString()}
+					{account.stuckUploads ? (
+						<span className="mt-0.5 block text-xs font-normal text-[var(--danger)]">
+							{account.stuckUploads} never finished uploading
+						</span>
+					) : null}
+				</Fact>
+				<Fact label="Last read">
+					{account.lastReadAt ? <Ago time={account.lastReadAt} /> : "Never"}
+				</Fact>
+				<Fact label="Joined">
+					<Ago time={account.createdAt} />
+				</Fact>
+			</dl>
+			<div className="mt-4 grid items-start gap-4 md:grid-cols-2">
+				<div className="space-y-4">
+					<Card
+						title="Plan"
+						aside={
+							<AccountButtons
+								account={account}
+								only={["giveFree", "removeFree"]}
+							/>
+						}
+					>
+						<p className="text-sm">
+							{planName(account)}
+							{account.hasPaidSupporter && current?.periodEndsAt ? (
+								<span className="text-[var(--muted-2)]">
+									, {current.willCancel ? "ends" : "renews"}{" "}
+									{formatDate(Date.parse(current.periodEndsAt))}
+								</span>
+							) : null}
+						</p>
 						{detail.subscriptions === null ? (
-							<p className="text-sm text-[var(--danger)]">
+							<p className="mt-1 text-sm text-[var(--danger)]">
 								Couldn't look up their subscriptions. Check Polar.
 							</p>
 						) : detail.subscriptions.length === 0 ? (
-							<Quiet>Never subscribed.</Quiet>
+							<p className="mt-1 text-xs text-[var(--muted-2)]">
+								Never subscribed.
+							</p>
 						) : (
-							<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
+							<ul className="mt-3 divide-y divide-[var(--outline)] border-t border-[var(--outline)] text-sm">
 								{detail.subscriptions.map((sub) => (
-									<li key={sub.id} className="py-2.5">
+									<li key={sub.id} className="pt-3 not-last:pb-3">
 										<div className="flex items-center justify-between gap-4">
 											<span>
 												{sub.amountCents !== null && sub.currency
@@ -159,16 +180,19 @@ const Detail = ({
 													: "Subscription"}
 												{sub.interval ? ` a ${sub.interval}` : ""}
 											</span>
-											<Badge tone={sub.endedAt ? "plain" : "ok"}>
-												{sub.status.replaceAll("_", " ")}
-											</Badge>
+											<State tone={sub.endedAt ? "plain" : "ok"}>
+												<span className="first-letter:uppercase">
+													{sub.status.replaceAll("_", " ")}
+												</span>
+											</State>
 										</div>
 										<p className="mt-1 text-xs text-[var(--muted-2)]">
 											Since {formatDate(Date.parse(sub.startedAt))}
 											{sub.endedAt
 												? `, ended ${formatDate(Date.parse(sub.endedAt))}`
 												: ""}
-											. To find it in Polar:{" "}
+											<br />
+											Polar customer:{" "}
 											<span className="select-all break-all">
 												{sub.customerId}
 											</span>
@@ -179,67 +203,120 @@ const Detail = ({
 						)}
 					</Card>
 					<Notes accountId={account.id} notes={detail.notes} />
-					<Card title="Emails sent">
-						{detail.emails.length === 0 ? (
-							<Quiet>None yet.</Quiet>
-						) : (
-							<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
-								{detail.emails.map((email) => (
-									<li
-										key={email.id}
-										className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
-									>
-										<span className="flex items-center gap-2">
-											{emailName(email)}
-											<EmailOutcome email={email} />
-										</span>
-										<span className="text-xs text-[var(--muted-2)]">
-											{formatDateTime(email.sentAt)}
-										</span>
-									</li>
-								))}
-							</ul>
-						)}
-					</Card>
-				</div>
-				<div className="space-y-4">
-					<Card title="Signed in on">
-						{detail.devices.length === 0 ? (
-							<Quiet>Not signed in anywhere.</Quiet>
-						) : (
-							<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
-								{detail.devices.map((device) => (
-									<li
-										key={device.id}
-										className="flex justify-between gap-4 py-2"
-									>
-										<span>{device.name}</span>
-										<span className="text-[var(--muted-2)]">
-											Seen {formatDate(device.lastSeenAt)}
-										</span>
-									</li>
-								))}
-							</ul>
-						)}
-					</Card>
 					<Card title="History">
 						{detail.actions.length === 0 ? (
 							<Quiet>Nothing yet.</Quiet>
 						) : (
-							<AccountFeed entries={detail.actions} />
+							<Recent
+								rows={detail.actions.map((entry) => ({
+									key: entry.id,
+									what: ownActionText(entry.action),
+									time: entry.createdAt,
+								}))}
+							/>
 						)}
 					</Card>
-					<Card
-						title={account.isAdmin ? "Your own account" : "Lock out or delete"}
-					>
-						{account.isAdmin ? (
-							<Quiet>It can't be suspended or deleted from here.</Quiet>
+				</div>
+				<div className="space-y-4">
+					<Card title="Sign-in">
+						<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
+							<li className="flex min-h-11 items-center justify-between gap-4 py-2">
+								Email
+								{account.emailConfirmed ? (
+									<State tone="ok">Confirmed</State>
+								) : (
+									<span className="flex flex-wrap items-center justify-end gap-3">
+										<State tone="plain">Not confirmed</State>
+										<AccountButtons account={account} only={["confirmEmail"]} />
+									</span>
+								)}
+							</li>
+							<li className="flex min-h-11 items-center justify-between gap-4 py-2">
+								Two-step sign-in
+								<span className="flex flex-wrap items-center justify-end gap-3">
+									<State tone={account.hasTwoStep ? "ok" : "plain"}>
+										{account.hasTwoStep ? "On" : "Off"}
+									</State>
+									{account.hasTwoStep && !account.isAdmin ? (
+										<AccountButtons account={account} only={["twoStep"]} />
+									) : null}
+								</span>
+							</li>
+							{detail.devices.map((device) => (
+								<li
+									key={device.id}
+									className="flex min-h-11 items-center justify-between gap-4 py-2"
+								>
+									{device.name}
+									<span className="text-xs text-[var(--muted-2)]">
+										Seen <Ago time={device.lastSeenAt} />
+									</span>
+								</li>
+							))}
+							<li className="flex min-h-11 items-center justify-between gap-4 py-2 text-[var(--muted-2)]">
+								{detail.devices.length === 0
+									? "Not signed in anywhere."
+									: `Signed in on ${plural(detail.devices.length, "device")}`}
+								{detail.devices.length === 0 ? null : (
+									<AccountButtons account={account} only={["signOut"]} />
+								)}
+							</li>
+						</ul>
+					</Card>
+					<Card title="Emails sent">
+						{detail.emails.length === 0 ? (
+							<Quiet>None yet.</Quiet>
 						) : (
-							<AccountButtons account={account} kind="drastic" />
+							<Recent
+								rows={detail.emails.map((email) => ({
+									key: email.id,
+									what: (
+										<span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+											{emailName(email)}
+											<EmailOutcome email={email} />
+										</span>
+									),
+									time: email.sentAt,
+								}))}
+							/>
 						)}
 					</Card>
 				</div>
 			</div>
+			{account.isAdmin ? (
+				<p className="mt-4 px-1 text-xs text-[var(--muted-2)]">
+					Your own account can't be suspended or deleted from here.
+				</p>
+			) : (
+				<section
+					aria-label="Lock out or delete"
+					className="surface mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 p-5"
+				>
+					<div>
+						<h2 className="text-lg">Lock out or delete</h2>
+						<p className="mt-1 text-xs text-[var(--muted-2)]">
+							Suspending keeps everything and can be undone. Deleting can't.
+						</p>
+					</div>
+					<AccountButtons
+						account={account}
+						only={["suspend", "lift", "delete"]}
+					/>
+				</section>
+			)}
 		</>
 	);
 };
+
+const Fact = ({
+	label,
+	children,
+}: {
+	label: string;
+	children: React.ReactNode;
+}) => (
+	<div className="md:border-l md:border-[var(--outline)] md:pl-5">
+		<dt className="text-xs text-[var(--muted-2)]">{label}</dt>
+		<dd className="mt-1 text-base font-semibold md:text-xl">{children}</dd>
+	</div>
+);

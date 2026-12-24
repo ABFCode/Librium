@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import { createContext, useContext, useState } from "react";
 import type { api } from "../../../convex/_generated/api";
 import type { AdminAccount } from "../../../convex/adminPanel";
+import { Icon } from "../Icon";
 
 export const ADMIN_TABS = [
 	{ key: "overview", label: "Overview" },
@@ -53,6 +54,56 @@ export const formatDateTime = (time: number): string =>
 		dateStyle: "medium",
 		timeStyle: "short",
 	});
+
+const startOfDay = (time: number): number =>
+	new Date(time).setHours(0, 0, 0, 0);
+
+/** Whole calendar days before today, by this device's clock. */
+const daysAgo = (time: number): number =>
+	Math.round((startOfDay(Date.now()) - startOfDay(time)) / DAY_MS);
+
+const isThisYear = (time: number): boolean =>
+	new Date(time).getFullYear() === new Date().getFullYear();
+
+/** Short enough to scan down a list: "5 min ago", "Yesterday", "Dec 3". */
+export const formatAgo = (time: number): string => {
+	const minutes = Math.floor((Date.now() - time) / 60_000);
+	if (minutes < 1) {
+		return "Just now";
+	}
+	if (minutes < 60) {
+		return `${minutes} min ago`;
+	}
+	const days = daysAgo(time);
+	if (days === 0) {
+		return `${Math.floor(minutes / 60)} h ago`;
+	}
+	if (days === 1) {
+		return "Yesterday";
+	}
+	if (days < 7) {
+		return `${days} days ago`;
+	}
+	return isThisYear(time)
+		? new Date(time).toLocaleDateString(undefined, {
+				month: "short",
+				day: "numeric",
+			})
+		: formatDate(time);
+};
+
+const dayHeading = (time: number): string => {
+	const days = daysAgo(time);
+	if (days < 2) {
+		return days === 1 ? "Yesterday" : "Today";
+	}
+	return new Date(time).toLocaleDateString(undefined, {
+		weekday: "short",
+		month: "short",
+		day: "numeric",
+		year: isThisYear(time) ? undefined : "numeric",
+	});
+};
 
 export const plural = (count: number, word: string): string =>
 	`${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
@@ -150,13 +201,106 @@ export const AccountBadges = ({ account }: { account: AdminAccount }) => (
 	<>
 		{account.isAdmin ? <Badge>You</Badge> : null}
 		{account.isSuspended ? <Badge tone="danger">Suspended</Badge> : null}
-		{account.hasPaidSupporter ? <Badge>Supporter</Badge> : null}
-		{account.isBillingUnknown ? (
-			<Badge tone="danger">Plan unknown</Badge>
-		) : null}
-		{account.hasFreeSupporter ? <Badge>Free Supporter</Badge> : null}
 		{account.isInvitePending ? <Badge tone="plain">Invited</Badge> : null}
 	</>
+);
+
+export const planName = (account: AdminAccount): string =>
+	account.isBillingUnknown
+		? "Unknown"
+		: account.hasPaidSupporter
+			? "Supporter"
+			: account.hasFreeSupporter
+				? "Free Supporter"
+				: "Free";
+
+/** A moment ago in words, with the exact time on hover. */
+export const Ago = ({
+	time,
+	className,
+}: {
+	time: number;
+	className?: string;
+}) => (
+	<time
+		className={className}
+		dateTime={new Date(time).toISOString()}
+		title={formatDateTime(time)}
+	>
+		{formatAgo(time)}
+	</time>
+);
+
+/** Good news and plain facts stay quiet, so that a problem stands out. */
+export const State = ({
+	tone,
+	children,
+}: {
+	tone: "ok" | "plain" | "danger";
+	children: React.ReactNode;
+}) =>
+	tone === "danger" ? (
+		<Badge tone="danger">{children}</Badge>
+	) : (
+		<span className="inline-flex items-baseline gap-1.5 whitespace-nowrap text-xs text-[var(--muted-2)]">
+			{tone === "ok" ? (
+				<span className="self-center text-[var(--ok)]">
+					<Icon name="check" size={13} />
+				</span>
+			) : null}
+			{children}
+		</span>
+	);
+
+/** A long list, newest first, with each day named once. */
+export const ByDay = <Entry extends { id: string }>({
+	entries,
+	timeOf,
+	children,
+}: {
+	entries: Entry[];
+	timeOf: (entry: Entry) => number;
+	children: (entry: Entry) => React.ReactNode;
+}) => {
+	const days: { heading: string; entries: Entry[] }[] = [];
+	for (const entry of entries) {
+		const heading = dayHeading(timeOf(entry));
+		const last = days[days.length - 1];
+		if (last?.heading === heading) {
+			last.entries.push(entry);
+		} else {
+			days.push({ heading, entries: [entry] });
+		}
+	}
+	return (
+		<div className="-my-2 divide-y divide-[var(--outline)]">
+			{days.map((day) => (
+				<section
+					key={day.entries[0].id}
+					className="py-2 md:grid md:grid-cols-[9rem_minmax(0,1fr)]"
+				>
+					<h3 className="pt-2 pb-1 font-[family-name:var(--font-body)] text-xs font-medium leading-5 text-[var(--muted-2)] md:pb-2">
+						{day.heading}
+					</h3>
+					<ul className="text-sm">
+						{day.entries.map((entry) => (
+							<li key={entry.id}>{children(entry)}</li>
+						))}
+					</ul>
+				</section>
+			))}
+		</div>
+	);
+};
+
+export const TimeOfDay = ({ time }: { time: number }) => (
+	<time
+		className="whitespace-nowrap text-xs tabular-nums text-[var(--muted-2)]"
+		dateTime={new Date(time).toISOString()}
+		title={formatDateTime(time)}
+	>
+		{new Date(time).toLocaleTimeString(undefined, { timeStyle: "short" })}
+	</time>
 );
 
 export const AccountLink = ({
@@ -211,13 +355,18 @@ export const Chips = <Key extends string>({
 	options,
 	value,
 	onChange,
+	isOneRow = false,
 }: {
 	label: string;
-	options: readonly { key: Key; label: string }[];
+	// On a phone, scrolls sideways instead of wrapping.
+	isOneRow?: boolean;
+	options: readonly { key: Key; label: string; count?: number }[];
 	value: Key;
 	onChange: (key: Key) => void;
 }) => (
-	<fieldset className="flex flex-wrap items-center gap-1">
+	<fieldset
+		className={`flex min-w-0 items-center gap-1 ${isOneRow ? "-mx-5 overflow-x-auto px-5 md:mx-0 md:flex-wrap md:px-0 [&>button]:shrink-0" : "flex-wrap"}`}
+	>
 		<legend className="sr-only">{label}</legend>
 		{options.map((option) => (
 			<button
@@ -228,6 +377,11 @@ export const Chips = <Key extends string>({
 				onClick={() => onChange(option.key)}
 			>
 				{option.label}
+				{option.count === undefined ? null : (
+					<span className="ml-1.5 font-normal tabular-nums opacity-70">
+						{option.count.toLocaleString()}
+					</span>
+				)}
 			</button>
 		))}
 	</fieldset>
@@ -242,7 +396,10 @@ const EMAIL_NAMES = {
 
 export const emailName = (email: AdminEmail): string => EMAIL_NAMES[email.kind];
 
-const OUTCOMES: Record<AdminEmail["outcome"], [string, keyof typeof TONES]> = {
+const OUTCOMES: Record<
+	AdminEmail["outcome"],
+	[string, "ok" | "plain" | "danger"]
+> = {
 	queued: ["Queued", "plain"],
 	sent: ["Sent", "plain"],
 	delayed: ["Delayed", "plain"],
@@ -255,7 +412,7 @@ const OUTCOMES: Record<AdminEmail["outcome"], [string, keyof typeof TONES]> = {
 
 export const EmailOutcome = ({ email }: { email: AdminEmail }) => {
 	const [label, tone] = OUTCOMES[email.outcome];
-	return <Badge tone={tone}>{label}</Badge>;
+	return <State tone={tone}>{label}</State>;
 };
 
 export const emailProblemText = (email: AdminEmail): string | null => {
@@ -304,69 +461,58 @@ const ACTION_TEXT: Record<AdminAction["action"], [string, string, string]> = {
 	limitsChanged: ["You changed the storage limits", "", ""],
 	accountLimitSet: [
 		"You gave",
-		"its own storage limit",
-		"Set its own storage limit",
+		"their own storage limit",
+		"Set their own storage limit",
 	],
 	accountLimitCleared: [
 		"You put",
-		"back on its plan's storage limit",
-		"Went back to the plan's storage limit",
+		"back on their plan's storage limit",
+		"Put back on the plan's storage limit",
 	],
 };
 
-export const Feed = ({ entries }: { entries: AdminAction[] }) => (
-	<ul className="divide-y divide-[var(--outline)] text-sm">
-		{entries.map((entry) => {
-			const [before, after] = ACTION_TEXT[entry.action];
-			return (
-				<FeedRow key={entry.id} time={entry.createdAt}>
-					{before}{" "}
-					{entry.externalId ? (
-						entry.email ? (
-							<AccountLink
-								account={{ id: entry.externalId, email: entry.email }}
-								className="font-medium"
-							/>
-						) : (
-							<span className="text-[var(--muted-2)]">a deleted account</span>
-						)
-					) : null}{" "}
-					{after}
-				</FeedRow>
-			);
-		})}
-	</ul>
-);
+export const ActionText = ({ entry }: { entry: AdminAction }) => {
+	const [before, after] = ACTION_TEXT[entry.action];
+	return (
+		<>
+			{before}{" "}
+			{entry.externalId ? (
+				entry.email ? (
+					<AccountLink
+						account={{ id: entry.externalId, email: entry.email }}
+						className="font-medium"
+					/>
+				) : (
+					<span className="text-[var(--muted-2)]">a deleted account</span>
+				)
+			) : null}{" "}
+			{after}
+		</>
+	);
+};
 
-/** The same, on the account's own page, which already says whose it is. */
-export const AccountFeed = ({
-	entries,
+/** On the account's own page, which already says whose it is. */
+export const ownActionText = (action: AdminAction["action"]): string =>
+	ACTION_TEXT[action][2];
+
+/** A short list of things that happened, each with how long ago. */
+export const Recent = ({
+	rows,
 }: {
-	entries: Omit<AdminAction, "email">[];
+	rows: { key: string; what: React.ReactNode; time: number }[];
 }) => (
 	<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
-		{entries.map((entry) => (
-			<FeedRow key={entry.id} time={entry.createdAt}>
-				{ACTION_TEXT[entry.action][2]}
-			</FeedRow>
+		{rows.map((row) => (
+			<li
+				key={row.key}
+				className="flex items-baseline justify-between gap-4 py-2.5"
+			>
+				<span className="min-w-0">{row.what}</span>
+				<Ago
+					time={row.time}
+					className="shrink-0 text-xs text-[var(--muted-2)]"
+				/>
+			</li>
 		))}
 	</ul>
-);
-
-const FeedRow = ({
-	time,
-	children,
-}: {
-	time: number;
-	children: React.ReactNode;
-}) => (
-	<li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
-		<span className="min-w-0">{children}</span>
-		<time
-			className="shrink-0 text-xs text-[var(--muted-2)]"
-			dateTime={new Date(time).toISOString()}
-		>
-			{formatDateTime(time)}
-		</time>
-	</li>
 );

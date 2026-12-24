@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { Card, Quiet } from "./shared";
 
+// Fewer known columns than this say nothing as a chart.
+const MIN_KNOWN = 3;
+
 // Two chart forms are all the Overview needs, so no chart library. Each has a
 // table twin, and each value is reachable by pointer and keyboard.
 
@@ -46,12 +49,17 @@ const TableToggle = ({
 
 export const ColumnChart = ({
 	title,
+	headline,
+	detail,
 	note,
 	columns,
 	isLoading,
 	formatValue,
 }: {
 	title: string;
+	// The whole period in one number, above the chart.
+	headline: string;
+	detail: string;
 	note?: string;
 	columns: Column[];
 	isLoading: boolean;
@@ -71,25 +79,36 @@ export const ColumnChart = ({
 	if (isLoading) {
 		return (
 			<Card title={title}>
-				<div className="h-48">
+				<div className="h-64">
 					<Quiet>Loading…</Quiet>
 				</div>
 			</Card>
 		);
 	}
 
+	const isDrawn =
+		columns.filter((column) => column.value !== null).length >= MIN_KNOWN;
+
 	return (
 		<Card
 			title={title}
 			aside={
-				<TableToggle
-					isTable={isTable}
-					onToggle={() => setIsTable(!isTable)}
-					title={title}
-				/>
+				isDrawn ? (
+					<TableToggle
+						isTable={isTable}
+						onToggle={() => setIsTable(!isTable)}
+						title={title}
+					/>
+				) : null
 			}
 		>
-			{isTable ? (
+			<p className="-mt-2 mb-5 flex items-baseline gap-2">
+				<span className="text-3xl font-semibold">{headline}</span>
+				<span className="text-sm text-[var(--muted-2)]">{detail}</span>
+			</p>
+			{!isDrawn ? (
+				<Quiet>The chart starts once there are a few days to show.</Quiet>
+			) : isTable ? (
 				<div className="max-h-48 overflow-y-auto">
 					<table className="w-full text-sm">
 						<tbody>
@@ -160,12 +179,10 @@ export const ColumnChart = ({
 								{columns.map((column, index) => (
 									<div
 										key={column.key}
-										className={`flex h-full min-w-0 flex-1 items-end justify-center ${column.value === null ? "" : "px-px"}`}
+										className={`flex h-full min-w-0 flex-1 items-end justify-center px-px`}
 										onPointerEnter={() => setActive(index)}
 									>
-										{column.value === null ? (
-											<div className="h-full w-full bg-[var(--surface-2)]" />
-										) : column.value ? (
+										{column.value ? (
 											<div
 												className={`w-full max-w-6 rounded-t-[4px] bg-[var(--chart)] transition-opacity ${
 													active !== null && active !== index
@@ -200,18 +217,11 @@ export const ColumnChart = ({
 					</div>
 				</div>
 			)}
-			{note ? (
+			{note && isDrawn ? (
 				<p className="mt-3 text-xs text-[var(--muted-2)]">{note}</p>
 			) : null}
 		</Card>
 	);
-};
-
-export type BarRow = {
-	key: string;
-	label: React.ReactNode;
-	value: number;
-	display: string;
 };
 
 /** Sideways bars with every value printed, so it needs no axis or table. */
@@ -223,7 +233,7 @@ export const BarList = ({
 }: {
 	title: string;
 	isLoading: boolean;
-	rows: BarRow[];
+	rows: { key: string; label: string; value: number }[];
 	empty: string;
 }) => {
 	const max = Math.max(...rows.map((row) => row.value), 0);
@@ -232,23 +242,21 @@ export const BarList = ({
 			{isLoading || max === 0 ? (
 				<Quiet>{isLoading ? "Loading…" : empty}</Quiet>
 			) : (
-				<ul className="space-y-3 text-sm">
+				<ul className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3.5 text-sm">
 					{rows.map((row) => (
-						<li key={row.key}>
-							<div className="flex items-baseline justify-between gap-3">
-								<span className="min-w-0 truncate text-[var(--muted)]">
-									{row.label}
-								</span>
-								<span className="shrink-0 tabular-nums">{row.display}</span>
-							</div>
-							<div className="mt-1.5 h-2">
+						<li key={row.key} className="contents">
+							<span className="text-[var(--muted)]">{row.label}</span>
+							<span className="h-2.5">
 								{row.value > 0 ? (
-									<div
-										className="h-full min-w-1 rounded-r-[4px] bg-[var(--chart)]"
+									<span
+										className="block h-full min-w-1 rounded-r-[4px] bg-[var(--chart)]"
 										style={{ width: `${(row.value / max) * 100}%` }}
 									/>
 								) : null}
-							</div>
+							</span>
+							<span className="text-right tabular-nums">
+								{row.value.toLocaleString()}
+							</span>
 						</li>
 					))}
 				</ul>

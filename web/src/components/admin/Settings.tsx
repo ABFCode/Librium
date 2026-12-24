@@ -1,11 +1,11 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
-
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
 import { Health } from "./Health";
-import { Badge, Card, Quiet, type SiteStatus, useRun } from "./shared";
+import { Switch } from "./Switch";
+import { Card, Quiet, type SiteStatus, State, useRun } from "./shared";
 
 export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 	const health = useQuery(api.adminPanel.serviceHealth);
@@ -25,7 +25,7 @@ export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 			<div className="space-y-4">
 				<Health health={health} status={status} />
 				<Card title="Where the rest lives">
-					<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
+					<ul className="grid gap-x-6 text-sm sm:grid-cols-2">
 						{[
 							PLACES.convex,
 							PLACES.resend,
@@ -37,13 +37,19 @@ export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 									href={href}
 									target="_blank"
 									rel="noreferrer"
-									className="flex items-center justify-between py-2.5 hover:text-[var(--accent)]"
+									className="group flex items-center justify-between py-2"
 								>
 									<span>
-										{name}
-										<span className="ml-2 text-[var(--muted-2)]">{what}</span>
+										<span className="font-medium group-hover:underline">
+											{name}
+										</span>
+										<span className="block text-xs text-[var(--muted-2)]">
+											{what}
+										</span>
 									</span>
-									<Icon name="external-link" size={14} />
+									<span className="text-[var(--muted-2)]">
+										<Icon name="external-link" size={14} />
+									</span>
 								</a>
 							</li>
 						))}
@@ -127,42 +133,51 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 			where: polarPlace(status),
 		},
 	];
-	const left = steps.filter((step) => !step.isDone).length;
+	const todo = steps.filter((step) => !step.isDone);
+	const done = steps.filter((step) => step.isDone);
 	return (
 		<Card
 			title="Ready for the public?"
 			aside={
-				<Badge tone={left ? "danger" : "ok"}>
-					{left ? `${left} left` : "Ready"}
-				</Badge>
+				todo.length ? (
+					<span className="text-sm text-[var(--muted-2)]">
+						{done.length} of {steps.length} done
+					</span>
+				) : (
+					<State tone="ok">Ready</State>
+				)
 			}
 		>
 			<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
-				{steps.map((step) => (
-					<li key={step.name} className="py-2.5">
-						<div className="flex items-center justify-between gap-4">
-							<span>{step.name}</span>
-							<Badge tone={step.isDone ? "ok" : "danger"}>
-								{step.isDone ? "Done" : "To do"}
-							</Badge>
+				{todo.map((step) => (
+					<li key={step.name} className="py-3">
+						<div className="flex items-baseline justify-between gap-4 font-medium">
+							{step.name}
+							{step.where ? (
+								<a
+									href={step.where.href}
+									target="_blank"
+									rel="noreferrer"
+									className="whitespace-nowrap text-xs text-[var(--accent)] hover:underline"
+								>
+									Open {step.where.name}
+								</a>
+							) : null}
 						</div>
-						{step.isDone ? null : (
-							<p className="mt-1 text-xs text-[var(--muted-2)]">
-								{step.todo}{" "}
-								{step.where ? (
-									<a
-										href={step.where.href}
-										target="_blank"
-										rel="noreferrer"
-										className="whitespace-nowrap text-[var(--accent)] hover:underline"
-									>
-										Open {step.where.name}
-									</a>
-								) : null}
-							</p>
-						)}
+						<p className="mt-1 text-[13px] text-[var(--muted-2)] [overflow-wrap:anywhere]">
+							{step.todo}
+						</p>
 					</li>
 				))}
+				{done.length ? (
+					<li className="flex flex-wrap gap-x-5 gap-y-1.5 py-3">
+						{done.map((step) => (
+							<State key={step.name} tone="ok">
+								{step.name}
+							</State>
+						))}
+					</li>
+				) : null}
 			</ul>
 		</Card>
 	);
@@ -199,9 +214,15 @@ const SignUps = ({ status }: { status: SiteStatus }) => {
 		<Card
 			title="Sign-ups"
 			aside={
-				<Badge tone={status.signupsOpen ? "ok" : "plain"}>
+				<span className="flex items-center gap-2.5 text-sm text-[var(--muted-2)]">
 					{status.signupsOpen ? "Open" : "Closed"}
-				</Badge>
+					<Switch
+						label="Sign-ups"
+						isOn={status.signupsOpen}
+						isDisabled={isBusy}
+						onChange={(open) => (open ? setIsConfirming(true) : change(false))}
+					/>
+				</span>
 			}
 		>
 			<p className="text-sm text-[var(--muted)]">
@@ -209,16 +230,6 @@ const SignUps = ({ status }: { status: SiteStatus }) => {
 					? "Anyone can make an account."
 					: "Only people you invite can get an account."}
 			</p>
-			<button
-				type="button"
-				className="btn btn-ghost mt-4 text-xs"
-				disabled={isBusy}
-				onClick={() =>
-					status.signupsOpen ? change(false) : setIsConfirming(true)
-				}
-			>
-				{status.signupsOpen ? "Close sign-ups" : "Open sign-ups"}
-			</button>
 			{isConfirming ? (
 				<ConfirmDialog
 					title="Open sign-ups?"

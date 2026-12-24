@@ -125,7 +125,7 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 				</div>
 				<nav
 					aria-label="Admin"
-					className="-mx-4 mt-4 mb-5 flex overflow-x-auto sm:gap-1 border-b border-[var(--outline)] px-4 sm:mx-0 sm:px-0"
+					className="-mx-4 mt-4 mb-5 flex overflow-x-auto px-4 shadow-[inset_0_-1px_0_var(--outline)] sm:gap-1 sm:mx-0 sm:px-0"
 				>
 					{ADMIN_TABS.map(({ key, label }) => (
 						<Link
@@ -139,7 +139,7 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 								borderBottomColor:
 									key === tab ? "var(--accent)" : "transparent",
 							}}
-							className={`-mb-px shrink-0 border-b-2 px-1 py-2.5 text-[13px] sm:px-3 sm:text-sm font-medium transition ${
+							className={`shrink-0 border-b-2 px-1 py-2.5 text-[13px] sm:px-3 sm:text-sm font-medium transition ${
 								key === tab
 									? "text-[var(--ink)]"
 									: "text-[var(--muted-2)] hover:text-[var(--ink)]"

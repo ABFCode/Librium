@@ -10,12 +10,13 @@ import {
 	AccountLink,
 	type AccountList,
 	type AdminSearch,
+	Ago,
 	Chips,
 	emailProblemText,
-	formatDate,
 	isInviteExpired,
 	isNearlyFull,
 	Meter,
+	planName,
 	plural,
 	realName,
 	storedShare,
@@ -63,6 +64,12 @@ const COLUMNS = [
 		label: "Account",
 		compare: (a: AdminAccount, b: AdminAccount) =>
 			a.email.localeCompare(b.email),
+	},
+	{
+		key: "plan",
+		label: "Plan",
+		compare: (a: AdminAccount, b: AdminAccount) =>
+			planName(b).localeCompare(planName(a)) || a.email.localeCompare(b.email),
 	},
 	{
 		key: "books",
@@ -146,7 +153,9 @@ export const Accounts = ({
 
 	const needle = q.trim().toLowerCase();
 	const filter = FILTERS.find((f) => f.key === show) ?? FILTERS[0];
-	const column = COLUMNS.find((c) => c.key === search.sort) ?? COLUMNS[4];
+	const column =
+		COLUMNS.find((c) => c.key === (search.sort ?? "joined")) ??
+		COLUMNS[COLUMNS.length - 1];
 	const matching = all
 		.filter(
 			(account) =>
@@ -208,12 +217,15 @@ export const Accounts = ({
 						{(column.key === "email") !== isReversed ? "↑" : "↓"}
 					</span>
 				</button>
-				<span className="text-sm text-[var(--muted-2)]" aria-live="polite">
+				<span
+					className="sr-only text-sm text-[var(--muted-2)] md:not-sr-only"
+					aria-live="polite"
+				>
 					{isLoaded ? plural(matching.length, "account") : "Loading…"}
 				</span>
 				<button
 					type="button"
-					className="btn btn-ghost ml-auto text-xs"
+					className="btn btn-ghost ml-auto h-9 text-xs"
 					disabled={!isLoaded || matching.length === 0}
 					onClick={() => exportAccounts(matching)}
 				>
@@ -223,11 +235,15 @@ export const Accounts = ({
 			<div className="mt-3">
 				<Chips
 					label="Show"
-					options={FILTERS.filter(
+					isOneRow
+					options={FILTERS.map((f) => ({
+						...f,
+						count: isLoaded ? all.filter(f.matches).length : undefined,
+					})).filter(
+						// Only what would show someone.
 						(f) =>
-							f.key === filter.key ||
-							((f.key !== "full" || limitsOn) &&
-								(!["plan", "stuck"].includes(f.key) || all.some(f.matches))),
+							["all", filter.key].includes(f.key) ||
+							(f.count && (f.key !== "full" || limitsOn)),
 					)}
 					value={filter.key}
 					onChange={(key) => change({ show: key === "all" ? undefined : key })}
@@ -242,13 +258,13 @@ export const Accounts = ({
 			{isLoaded && matching.length === 0 ? (
 				<p className="mt-4 text-sm text-[var(--muted-2)]">No accounts match.</p>
 			) : (
-				<table className="mt-3 w-full text-left text-sm">
+				<table className="mt-3 w-full text-left text-sm md:[&_td:nth-child(2)]:w-[36%]">
 					<thead className="hidden text-xs text-[var(--muted-2)] md:table-header-group">
 						<tr>
 							<th scope="col" className="w-8 py-2">
 								<input
 									type="checkbox"
-									className="accent-[var(--accent)]"
+									className="checkbox"
 									aria-label="Select all shown"
 									checked={shown.length > 0 && selected.length === shown.length}
 									onChange={(event) =>
@@ -336,21 +352,32 @@ const AccountTableRow = ({
 	onSelect: (isSelected: boolean) => void;
 }) => {
 	const problem = account.lastEmail && emailProblemText(account.lastEmail);
-	const lastRead = account.lastReadAt
-		? formatDate(account.lastReadAt)
-		: account.hasSignedIn
-			? "Never"
-			: "Never signed in";
+	const lastRead = account.lastReadAt ? (
+		<Ago time={account.lastReadAt} />
+	) : account.hasSignedIn ? (
+		"Never"
+	) : (
+		"Never signed in"
+	);
 	const stored = account.usedBytes
 		? `${formatStorage(account.usedBytes)}${limitsOn ? ` of ${formatStorage(account.limitBytes)}` : ""}`
 		: "Nothing";
+	const details = [
+		realName(account),
+		// Someone who never used their invite is already marked as invited.
+		account.emailConfirmed || account.isInvitePending
+			? null
+			: "Email not confirmed",
+	]
+		.filter(Boolean)
+		.join(" · ");
 	const cell = "hidden py-3 pr-4 align-top md:table-cell";
 	return (
 		<tr className="border-t border-[var(--outline)]">
 			<td className="w-8 py-3.5 align-top">
 				<input
 					type="checkbox"
-					className="accent-[var(--accent)]"
+					className="checkbox"
 					aria-label={`Select ${account.email}`}
 					checked={isSelected}
 					onChange={(event) => onSelect(event.target.checked)}
@@ -361,25 +388,23 @@ const AccountTableRow = ({
 					<AccountLink account={account} from={from} className="font-medium" />
 					<AccountBadges account={account} />
 				</div>
-				{realName(account) || !account.emailConfirmed ? (
-					<div className="mt-0.5 text-xs text-[var(--muted)]">
-						{[
-							realName(account),
-							account.emailConfirmed ? null : "Email not confirmed",
-						]
-							.filter(Boolean)
-							.join(" · ")}
-					</div>
+				{details ? (
+					<div className="mt-0.5 text-xs text-[var(--muted-2)]">{details}</div>
 				) : null}
 				{problem ? (
 					<div className="mt-1 text-xs text-[var(--danger)]">{problem}</div>
 				) : null}
 				{/* The other columns, for screens too narrow to hold them. */}
 				<div className="mt-1 text-xs text-[var(--muted-2)] md:hidden">
-					{plural(account.bookCount, "book")} · {stored} stored
+					{planName(account)} · {plural(account.bookCount, "book")} · {stored}
 					<br />
-					Last read: {lastRead} · Joined {formatDate(account.createdAt)}
+					Last read: {lastRead} · Joined: <Ago time={account.createdAt} />
 				</div>
+			</td>
+			<td
+				className={`${cell} whitespace-nowrap ${account.isBillingUnknown ? "text-[var(--danger)]" : account.plan === "supporter" ? "" : "text-[var(--muted-2)]"}`}
+			>
+				{planName(account)}
 			</td>
 			<td className={`${cell} tabular-nums`}>
 				{account.bookCount.toLocaleString()}
@@ -390,7 +415,7 @@ const AccountTableRow = ({
 			</td>
 			<td className={`${cell} whitespace-nowrap`}>{lastRead}</td>
 			<td className={`${cell} whitespace-nowrap`}>
-				{formatDate(account.createdAt)}
+				<Ago time={account.createdAt} />
 			</td>
 			<td className="w-9 py-2 text-right align-top">
 				<AccountMenu account={account} />

@@ -3,41 +3,50 @@ import { useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { formatStorage } from "../../lib/quotaErrors";
+import { Icon } from "../Icon";
 import { BarList, ColumnChart } from "./charts";
 import { overdueJobs } from "./Health";
 import { makeColumns, RANGES, type RangeKey, utcDate } from "./periods";
 import {
-	AccountLink,
 	type AccountList,
+	ActionText,
 	type AdminSearch,
 	Card,
 	Chips,
 	DAY_MS,
-	Feed,
 	isInviteExpired,
 	isNearlyFull,
 	plural,
 	Quiet,
+	Recent,
 	type ServiceHealth,
 	type SiteStatus,
 } from "./shared";
 
-const Tile = ({
+const Total = ({
 	label,
 	value,
 	detail,
+	search,
 }: {
 	label: string;
 	value: string;
-	detail?: React.ReactNode;
+	detail?: string;
+	search: AdminSearch;
 }) => (
-	<div className="surface px-5 py-4 last:col-span-2 md:last:col-span-1">
-		<div className="text-xs text-[var(--muted-2)]">{label}</div>
-		<div className="mt-1 font-[family-name:var(--font-body)] text-2xl font-semibold">
-			{value}
-		</div>
-		<div className="mt-1 min-h-4 text-xs text-[var(--muted-2)]">{detail}</div>
-	</div>
+	<Link
+		to="/admin"
+		search={search}
+		className="group border-[var(--outline)] px-5 py-4 odd:border-r md:border-r md:last:border-r-0 [&:nth-child(n+3)]:border-t md:[&:nth-child(n+3)]:border-t-0"
+	>
+		<span className="block text-xs text-[var(--muted-2)] group-hover:text-[var(--ink)]">
+			{label}
+		</span>
+		<span className="mt-1 flex flex-wrap items-baseline gap-x-2">
+			<span className="text-2xl font-semibold">{value}</span>
+			<span className="text-xs text-[var(--muted-2)]">{detail}</span>
+		</span>
+	</Link>
 );
 
 export const Overview = ({
@@ -97,10 +106,10 @@ export const Overview = ({
 		return total / ((end - start) / DAY_MS);
 	};
 	const readerNotes = [
-		range.bucketDays > 1 ? "The average day of each week." : null,
-		firstRecorded > since
-			? `Recorded since ${utcDate(firstRecorded)}. Shaded days are unknown.`
-			: null,
+		range.bucketDays > 1
+			? "Bars show an average day of each week."
+			: "Bars show people per day.",
+		firstRecorded > since ? `Counted since ${utcDate(firstRecorded)}.` : null,
 	].filter((note) => note !== null);
 
 	const newAccounts = all.filter((a) => a.createdAt >= since).length;
@@ -125,13 +134,39 @@ export const Overview = ({
 			const time = account.lastReadAt ?? 0;
 			return time >= row.from && time < to;
 		}).length;
-		return { ...row, value, display: value.toLocaleString() };
+		return { key: row.key, label: row.label, value };
 	});
 
 	return (
 		<div className="space-y-4">
 			<Attention accounts={accounts} status={status} health={health} />
-			<div className="pt-2">
+			<div className="surface grid grid-cols-2 overflow-hidden md:grid-cols-4">
+				<Total
+					label="Accounts"
+					value={known(all.length.toLocaleString())}
+					search={{ tab: "accounts" }}
+				/>
+				<Total
+					label="Supporters"
+					value={known((paid + free).toLocaleString())}
+					detail={known(
+						`${paid.toLocaleString()} paying${status?.payments === "test" && paid ? " (test)" : ""}, ${free.toLocaleString()} free`,
+					)}
+					search={{ tab: "accounts", show: "supporters" }}
+				/>
+				<Total
+					label="Books"
+					value={known(sum((a) => a.bookCount).toLocaleString())}
+					search={{ tab: "accounts", sort: "books" }}
+				/>
+				<Total
+					label="Stored"
+					value={known(formatStorage(sum((a) => a.usedBytes)))}
+					search={{ tab: "storage" }}
+				/>
+			</div>
+			<div className="flex flex-wrap items-center justify-between gap-3 pt-4">
+				<h2 className="text-xl">The last {range.label}</h2>
 				<Chips
 					label="Period"
 					options={RANGES}
@@ -139,60 +174,13 @@ export const Overview = ({
 					onChange={setRangeKey}
 				/>
 			</div>
-			<div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-				<Tile
-					label="Accounts"
-					value={known(all.length.toLocaleString())}
-					detail={known(`${newAccounts.toLocaleString()} new`)}
-				/>
-				<Tile
-					label="Readers"
-					value={known(readers.toLocaleString())}
-					detail={known(
-						all.length
-							? `${Math.round((readers / all.length) * 100)}% of accounts`
-							: "",
-					)}
-				/>
-				<Tile
-					label="Books"
-					value={known(sum((a) => a.bookCount).toLocaleString())}
-					detail={known(`${newBooks.toLocaleString()} added`)}
-				/>
-				<Tile
-					label="Stored"
-					value={known(formatStorage(sum((a) => a.usedBytes)))}
-					detail={
-						<Link
-							to="/admin"
-							search={{ tab: "storage" }}
-							className="hover:underline"
-						>
-							Manage
-						</Link>
-					}
-				/>
-				<Tile
-					label="Supporters"
-					value={known(
-						all.filter((a) => a.plan === "supporter").length.toLocaleString(),
-					)}
-					detail={known(
-						`${paid} paying${status?.payments === "test" && paid ? " (test)" : ""}, ${free} free`,
-					)}
-				/>
-			</div>
 			<div className="grid gap-4 md:grid-cols-3">
 				<ColumnChart
-					title="New accounts"
-					isLoading={!isLoaded}
-					columns={columns(countBetween(all.map((a) => a.createdAt)))}
-					formatValue={(value) => plural(value, "account")}
-				/>
-				<ColumnChart
-					title="Readers per day"
-					isLoading={!recorded}
-					note={readerNotes.join(" ") || undefined}
+					title="Readers"
+					headline={known(readers.toLocaleString())}
+					detail={known(`of ${plural(all.length, "account")}`)}
+					isLoading={!recorded || !isLoaded}
+					note={readerNotes.join(" ")}
 					columns={columns(readersBetween)}
 					formatValue={(value) =>
 						Number.isInteger(value)
@@ -201,7 +189,17 @@ export const Overview = ({
 					}
 				/>
 				<ColumnChart
-					title="Books added"
+					title="New accounts"
+					headline={newAccounts.toLocaleString()}
+					detail="joined"
+					isLoading={!isLoaded}
+					columns={columns(countBetween(all.map((a) => a.createdAt)))}
+					formatValue={(value) => plural(value, "account")}
+				/>
+				<ColumnChart
+					title="New books"
+					headline={newBooks.toLocaleString()}
+					detail="added"
 					isLoading={!isLoaded}
 					columns={columns(booksBetween)}
 					formatValue={(value) => plural(value, "book")}
@@ -211,27 +209,12 @@ export const Overview = ({
 				Days start at midnight UTC, and today isn't over. New accounts and books
 				leave out any deleted since.
 			</p>
-			<div className="grid gap-4 pt-2 md:grid-cols-3">
+			<div className="grid items-start gap-4 pt-2 md:grid-cols-2">
 				<BarList
-					title="Last time people read"
+					title="When people last read"
 					isLoading={!isLoaded}
 					rows={recency}
 					empty="No accounts yet."
-				/>
-				<BarList
-					title="Using the most storage"
-					isLoading={!isLoaded}
-					rows={[...all]
-						.sort((a, b) => b.usedBytes - a.usedBytes)
-						.slice(0, 5)
-						.filter((account) => account.usedBytes > 0)
-						.map((account) => ({
-							key: account.id,
-							label: <AccountLink account={account} />,
-							value: account.usedBytes,
-							display: formatStorage(account.usedBytes),
-						}))}
-					empty="Nothing is stored yet."
 				/>
 				<Card
 					title="Recent activity"
@@ -245,12 +228,18 @@ export const Overview = ({
 						</Link>
 					}
 				>
-					{actions ? (
-						<div className="-my-2">
-							<Feed entries={actions.page} />
-						</div>
-					) : (
+					{!actions ? (
 						<Quiet>Loading…</Quiet>
+					) : actions.page.length === 0 ? (
+						<Quiet>Nothing yet.</Quiet>
+					) : (
+						<Recent
+							rows={actions.page.map((entry) => ({
+								key: entry.id,
+								what: <ActionText entry={entry} />,
+								time: entry.createdAt,
+							}))}
+						/>
 					)}
 				</Card>
 			</div>
@@ -276,11 +265,13 @@ const Attention = ({
 	const unconfirmed = count((a) => !a.emailConfirmed);
 	const nearlyFull = status?.storageLimitsOn ? count(isNearlyFull) : 0;
 	const unknownPlans = count((a) => a.isBillingUnknown);
-	const items: { text: string; search: AdminSearch }[] = [];
+	// Something is wrong, or it can wait.
+	const items: { text: string; isUrgent: boolean; search: AdminSearch }[] = [];
 	const overdue = health ? overdueJobs(health) : [];
 	if (overdue.length) {
 		items.push({
 			text: `A daily job hasn't finished: ${overdue.join(", ")}`,
+			isUrgent: true,
 			search: { tab: "settings" },
 		});
 	}
@@ -288,91 +279,117 @@ const Attention = ({
 	if (stuck) {
 		items.push({
 			text: `${plural(stuck, "account")} with a book that never finished uploading`,
+			isUrgent: true,
 			search: { tab: "accounts", show: "stuck" },
 		});
 	}
 	if (unknownPlans) {
 		items.push({
 			text: `Couldn't look up the plan of ${plural(unknownPlans, "account")}, who may be paying`,
+			isUrgent: true,
 			search: { tab: "accounts", show: "plan" },
 		});
 	}
 	if (lostEmails) {
 		items.push({
 			text: `${plural(lostEmails, "account")} didn't get our last email`,
+			isUrgent: true,
 			search: { tab: "accounts", show: "email" },
 		});
 	}
 	if (spam) {
 		items.push({
 			text: `${plural(spam, "account")} marked our last email as spam`,
+			isUrgent: true,
 			search: { tab: "accounts", show: "email" },
 		});
 	}
 	if (status?.emailConfirmationRequired && unconfirmed) {
 		items.push({
 			text: `${plural(unconfirmed, "account")} can't sign in before confirming their email`,
+			isUrgent: true,
 			search: { tab: "accounts", show: "unconfirmed" },
 		});
 	}
 	if (staleInvites) {
 		items.push({
 			text: `${plural(staleInvites, "invite")} ran out before being used`,
+			isUrgent: false,
 			search: { tab: "accounts", show: "expired" },
 		});
 	}
 	if (nearlyFull) {
 		items.push({
 			text: `${plural(nearlyFull, "account")} nearly out of storage`,
+			isUrgent: false,
 			search: { tab: "accounts", show: "full" },
 		});
 	}
 	if (status && !status.emailConfigured) {
 		items.push({
 			text: "Email isn't set up, so nobody can be invited or reset a password",
+			isUrgent: true,
 			search: { tab: "settings" },
 		});
 	} else if (status && !status.bounceReportsOn) {
 		items.push({
-			text: "Bounce reports aren't set up, so emails that never arrive go unnoticed",
+			text: "Bounce reports aren't set up, so lost emails go unnoticed",
+			isUrgent: false,
 			search: { tab: "settings" },
 		});
 	}
 	if (status?.signupsOpen && !status.emailConfirmationRequired) {
 		items.push({
-			text: "Sign-ups are open and people don't have to confirm their email",
+			text: "Sign-ups are open without email confirmation",
+			isUrgent: false,
 			search: { tab: "settings" },
 		});
 	}
 
+	if (status && isLoaded && items.length === 0) {
+		return (
+			<p className="surface flex items-center gap-2.5 px-5 py-4 text-sm">
+				<span className="text-[var(--ok)]">
+					<Icon name="check" size={16} />
+				</span>
+				Nothing needs attention.
+			</p>
+		);
+	}
 	return (
 		<Card title="Needs attention">
 			{!status || !isLoaded ? (
 				<Quiet>Checking…</Quiet>
-			) : items.length === 0 ? (
-				<Quiet>Nothing right now.</Quiet>
 			) : (
-				<ul className="-my-2 divide-y divide-[var(--outline)] text-sm">
-					{items.map((item) => (
-						<li key={item.text}>
-							<Link
-								to="/admin"
-								search={item.search}
-								className="flex items-center justify-between gap-4 py-2.5 hover:text-[var(--accent)]"
-							>
-								<span className="flex items-baseline gap-2.5">
-									<span aria-hidden="true" className="text-[var(--danger)]">
-										●
-									</span>
-									{item.text}
-								</span>
-								<span className="shrink-0 text-xs text-[var(--muted-2)]">
-									Review
-								</span>
-							</Link>
-						</li>
-					))}
-				</ul>
+				<div className="-mt-2 -mb-3 overflow-hidden">
+					<ul className="-mt-px grid text-sm md:grid-cols-2 md:gap-x-10">
+						{items
+							.sort((a, b) => Number(b.isUrgent) - Number(a.isUrgent))
+							.map((item) => (
+								<li
+									key={item.text}
+									className="border-t border-[var(--outline)]"
+								>
+									<Link
+										to="/admin"
+										search={item.search}
+										className="group flex h-full items-center gap-3 py-3"
+									>
+										<span
+											aria-hidden="true"
+											className={`h-2 w-2 shrink-0 rounded-full ${item.isUrgent ? "bg-[var(--danger)]" : "border border-[var(--muted-2)]"}`}
+										/>
+										<span className="min-w-0 flex-1 group-hover:underline">
+											{item.text}
+										</span>
+										<span className="text-[var(--muted-2)]">
+											<Icon name="chevron-right" size={16} />
+										</span>
+									</Link>
+								</li>
+							))}
+					</ul>
+				</div>
 			)}
 		</Card>
 	);

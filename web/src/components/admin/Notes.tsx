@@ -1,7 +1,7 @@
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
-import { Card, formatDateTime, useRun } from "./shared";
+import { Ago, Card, useRun } from "./shared";
 
 type Note =
 	(typeof api.adminPanel.accountDetail)["_returnType"]["notes"][number];
@@ -43,13 +43,15 @@ export const Notes = ({
 					value={text}
 					onChange={(event) => setText(event.target.value)}
 				/>
-				<button
-					type="submit"
-					className="btn btn-ghost mt-2 text-xs"
-					disabled={isBusy || !text.trim()}
-				>
-					Add note
-				</button>
+				{text.trim() ? (
+					<button
+						type="submit"
+						className="btn btn-primary mt-2 text-xs"
+						disabled={isBusy}
+					>
+						Add note
+					</button>
+				) : null}
 			</form>
 			{notes && notes.length > 0 ? (
 				<ul className="mt-3 divide-y divide-[var(--outline)] text-sm">
@@ -57,7 +59,7 @@ export const Notes = ({
 						<li key={note.id} className="py-2.5">
 							<p className="whitespace-pre-wrap break-words">{note.text}</p>
 							<div className="mt-1 flex justify-between text-xs text-[var(--muted-2)]">
-								<span>{formatDateTime(note.createdAt)}</span>
+								<Ago time={note.createdAt} />
 								<button
 									type="button"
 									className="hover:text-[var(--danger)] hover:underline"
@@ -69,7 +71,7 @@ export const Notes = ({
 										})
 									}
 								>
-									Delete note
+									Delete<span className="sr-only"> note</span>
 								</button>
 							</div>
 						</li>

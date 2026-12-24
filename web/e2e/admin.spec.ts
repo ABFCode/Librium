@@ -144,7 +144,8 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		return (await response.json()).code;
 	};
 	await tab("Settings");
-	await owner.getByRole("button", { name: "Close sign-ups" }).click();
+	const signUps = owner.getByRole("switch", { name: "Sign-ups" });
+	await signUps.click();
 	await expect(owner.getByRole("status")).toHaveText("Sign-ups are closed.");
 	expect(await trySignUp()).toBe("EMAIL_PASSWORD_SIGN_UP_DISABLED");
 
@@ -247,7 +248,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	);
 
 	await tab("Settings");
-	await owner.getByRole("button", { name: "Open sign-ups" }).click();
+	await signUps.click();
 	await owner
 		.getByRole("dialog")
 		.getByRole("button", { name: "Open sign-ups" })
@@ -264,12 +265,12 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await search.fill(reader.toUpperCase());
 	await expect(account(owner, reader)).toBeVisible();
 	const showSuspended = owner.getByRole("button", {
-		name: "Suspended",
-		exact: true,
+		name: /^Suspended/,
 	});
-	await showSuspended.click();
+	// A filter that would show nobody isn't offered.
+	await expect(showSuspended).toHaveCount(0);
+	await search.fill(`nobody-${stamp}`);
 	await expect(owner.getByText("No accounts match.")).toBeVisible();
-	await owner.getByRole("button", { name: "Everyone" }).click();
 
 	// Several at once, and the owner's own account is left out of a suspension.
 	await search.fill(String(stamp));
@@ -365,9 +366,9 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 
 	// One account's own page: devices, and what was done to it.
 	await account(owner, reader).getByRole("link", { name: reader }).click();
-	await expect(
-		owner.getByRole("region", { name: "Signed in on" }),
-	).toContainText(/Chrome|Chromium/);
+	await expect(owner.getByRole("region", { name: "Sign-in" })).toContainText(
+		/Chrome|Chromium/,
+	);
 	await expect(owner.getByRole("region", { name: "History" })).toContainText(
 		"Suspended",
 	);
