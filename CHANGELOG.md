@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- **The privacy policy lists everything Librium keeps**, including sign-in details, email records, what the owner sees, what stays after an account is deleted, and the services that handle data.
+- **The privacy policy lists everything Librium keeps**, including sign-in details, email records, why it is kept, what the owner sees, your choices, and the services that handle it. It is now linked from the front page and wherever people sign in.
 
 ## 0.21.0 - 2026-12-24
 - **The admin page is now a dashboard with tabs.** *Overview* has key numbers, charts over 7 days, 30 days or 3 months (new accounts, readers per day, books added, file storage), who read when, who stores the most, and what needs attention. *Accounts* is a sortable table with search, filters and a spreadsheet export. *Emails* lists every email and what became of it. *Activity* records what was done and who joined. *Settings* has the sign-up switch and a checklist for opening to the public.

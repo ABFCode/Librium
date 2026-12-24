@@ -40,3 +40,14 @@ test("sign-up page loads", async ({ page }) => {
 		form.getByRole("button", { name: "Create account" }),
 	).toHaveAttribute("type", "submit");
 });
+
+test("the front page links the privacy policy, which covers what it must", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await page.getByRole("link", { name: "Privacy policy" }).click();
+	for (const heading of ["What is kept", "Why", "Who else handles it"]) {
+		await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+	}
+	await expect(page.getByText(/data protection authority/)).toBeVisible();
+});

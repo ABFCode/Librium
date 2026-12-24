@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { LegalLinks } from "../components/LegalLinks";
 import { SendConfirmation } from "../components/SendConfirmation";
 import { authClient } from "../lib/auth-client";
 
@@ -103,6 +104,7 @@ function SignIn() {
 						</Link>
 					</p>
 				</form>
+				<LegalLinks className="mt-6" />
 			</div>
 		</div>
 	);

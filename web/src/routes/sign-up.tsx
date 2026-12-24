@@ -156,12 +156,12 @@ function SignUp() {
 								By creating an account you agree to the{" "}
 								<Link className="underline" to="/terms">
 									terms
-								</Link>{" "}
-								and{" "}
+								</Link>
+								. The{" "}
 								<Link className="underline" to="/privacy">
 									privacy policy
-								</Link>
-								.
+								</Link>{" "}
+								says what Librium keeps about you.
 							</p>
 						</form>
 					</>
