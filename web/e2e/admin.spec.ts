@@ -83,9 +83,18 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await owner.reload();
 	await expect(account(owner, admin)).toContainText("You");
 	await expect(account(owner, reader)).toContainText("1 book");
+	const openMenu = (email: string) =>
+		account(owner, email)
+			.getByRole("button", { name: /^Actions for/ })
+			.click();
+	await openMenu(admin);
 	await expect(
-		account(owner, admin).getByRole("button", { name: "Delete account" }),
+		owner.getByRole("button", { name: "Send password link…" }),
+	).toBeVisible();
+	await expect(
+		owner.getByRole("button", { name: "Delete account…" }),
 	).toHaveCount(0);
+	await owner.keyboard.press("Escape");
 
 	// Closing sign-ups is enforced by the server, not just hidden.
 	const siteUrl = /VITE_CONVEX_SITE_URL=(\S+)/.exec(
@@ -102,7 +111,7 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		return (await response.json()).code;
 	};
 	await owner.getByRole("button", { name: "Close sign-ups" }).click();
-	await expect(owner.getByText("Sign-ups are closed.")).toBeVisible();
+	await expect(owner.getByRole("status")).toHaveText("Sign-ups are closed.");
 	expect(await trySignUp()).toBe("EMAIL_PASSWORD_SIGN_UP_DISABLED");
 
 	// Inviting still works while they are closed.
@@ -115,20 +124,19 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 		.getByRole("dialog")
 		.getByRole("button", { name: "Open sign-ups" })
 		.click();
-	await expect(owner.getByText("Sign-ups are open.")).toBeVisible();
+	await expect(owner.getByRole("status")).toHaveText("Sign-ups are open.");
 	expect(await trySignUp()).toBe("PASSWORD_TOO_SHORT");
 
 	// Deleting takes the exact address, then the account is really gone.
-	await account(owner, reader)
-		.getByRole("button", { name: "Delete account" })
-		.click();
+	await openMenu(reader);
+	await owner.getByRole("button", { name: "Delete account…" }).click();
 	const dialog = owner.getByRole("dialog");
 	const confirm = dialog.getByRole("button", { name: "Delete account" });
 	await dialog.getByRole("textbox").fill("DELETE");
 	await expect(confirm).toBeDisabled();
 	await dialog.getByRole("textbox").fill(reader);
 	await confirm.click();
-	await expect(owner.getByText(`Deleted ${reader}.`)).toBeVisible();
+	await expect(owner.getByRole("status")).toHaveText(`Deleted ${reader}.`);
 	await expect(account(owner, reader)).toHaveCount(0);
 	await readerPage.context().clearCookies();
 	await readerPage.evaluate(() => localStorage.clear());

@@ -6,15 +6,18 @@ import {
 	useQuery,
 } from "convex/react";
 import { ConvexError } from "convex/values";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import type { AdminAccount } from "../../convex/adminPanel";
+import { useDismissable } from "../hooks/useDismissable";
 import { authClient } from "../lib/auth-client";
 import { formatStorage } from "../lib/quotaErrors";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Icon } from "./Icon";
 import { RequireAuth } from "./RequireAuth";
 
 const PAGE_SIZE = 20;
+const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 
 type Notice = { kind: "ok" | "error"; text: string };
 
@@ -100,8 +103,13 @@ const ConfirmEmail = () => {
 
 const Dashboard = () => {
 	const [notice, setNotice] = useState<Notice | null>(null);
+	const accounts = usePaginatedQuery(
+		api.adminPanel.listAccounts,
+		{},
+		{ initialNumItems: PAGE_SIZE },
+	);
 	return (
-		<div className="mx-auto w-full max-w-4xl">
+		<div className="mx-auto w-full max-w-5xl">
 			<h1 className="text-3xl">Admin</h1>
 			<p
 				role="status"
@@ -111,10 +119,45 @@ const Dashboard = () => {
 			>
 				{notice?.text}
 			</p>
-			<SiteSection setNotice={setNotice} />
-			<InviteSection setNotice={setNotice} />
-			<AccountsSection setNotice={setNotice} />
+			<Totals accounts={accounts} />
+			<div className="mt-4 grid gap-4 md:grid-cols-2">
+				<SiteSection setNotice={setNotice} />
+				<InviteSection setNotice={setNotice} />
+			</div>
+			<AccountsSection accounts={accounts} setNotice={setNotice} />
 		</div>
+	);
+};
+
+type Accounts = {
+	results: AdminAccount[];
+	status: "LoadingFirstPage" | "CanLoadMore" | "LoadingMore" | "Exhausted";
+	loadMore: (count: number) => void;
+};
+
+const Totals = ({ accounts: { results, status } }: { accounts: Accounts }) => {
+	const since = Date.now() - MONTH_MS;
+	const sum = (pick: (account: AdminAccount) => number) =>
+		results.reduce((total, account) => total + pick(account), 0);
+	const totals: [string, string | number][] = [
+		["Accounts", results.length],
+		["Read in the last 30 days", sum((a) => +((a.lastReadAt ?? 0) > since))],
+		["Books", sum((a) => a.bookCount)],
+		["Stored", formatStorage(sum((a) => a.usedBytes))],
+	];
+	// Until every account is loaded these would be partial counts.
+	const isKnown = status === "Exhausted";
+	return (
+		<dl className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4">
+			{totals.map(([label, value]) => (
+				<div key={label} className="surface flex flex-col-reverse px-5 py-4">
+					<dt className="mt-1 text-xs text-[var(--muted-2)]">{label}</dt>
+					<dd className="font-[family-name:var(--font-display)] text-2xl">
+						{isKnown ? value : "–"}
+					</dd>
+				</div>
+			))}
+		</dl>
 	);
 };
 
@@ -169,7 +212,7 @@ const SiteSection = ({ setNotice }: SectionProps) => {
 		: [];
 
 	return (
-		<section className="surface mt-4 p-5" aria-label="Site">
+		<section className="surface p-5" aria-label="Site">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
 					<h2 className="text-lg">
@@ -198,7 +241,7 @@ const SiteSection = ({ setNotice }: SectionProps) => {
 					{status?.signupsOpen ? "Close sign-ups" : "Open sign-ups"}
 				</button>
 			</div>
-			<dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--outline)] pt-4 text-sm sm:grid-cols-4">
+			<dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-[var(--outline)] pt-4 text-sm">
 				{facts.map(([label, value]) => (
 					<div key={label}>
 						<dt className="text-xs text-[var(--muted-2)]">{label}</dt>
@@ -249,14 +292,15 @@ const InviteSection = ({ setNotice }: SectionProps) => {
 	};
 
 	return (
-		<section className="surface mt-4 p-5" aria-label="Invite">
+		<section className="surface p-5" aria-label="Invite">
 			<h2 className="text-lg">Invite someone</h2>
 			<p className="mt-1 text-sm text-[var(--muted-2)]">
 				They get an email with a link to choose a password. This works while
 				sign-ups are closed.
 			</p>
 			<form
-				className="mt-4 flex flex-col gap-2 sm:flex-row"
+				className="mt-4 flex flex-col gap-2"
+				autoComplete="off"
 				onSubmit={(event) => {
 					event.preventDefault();
 					void submit();
@@ -280,7 +324,7 @@ const InviteSection = ({ setNotice }: SectionProps) => {
 				/>
 				<button
 					type="submit"
-					className="btn btn-primary shrink-0"
+					className="btn btn-primary self-end"
 					disabled={isSending || !email.trim()}
 				>
 					{isSending ? "Inviting…" : "Invite"}
@@ -290,26 +334,13 @@ const InviteSection = ({ setNotice }: SectionProps) => {
 	);
 };
 
-const AccountsSection = ({ setNotice }: SectionProps) => {
-	const { results, status, loadMore } = usePaginatedQuery(
-		api.adminPanel.listAccounts,
-		{},
-		{ initialNumItems: PAGE_SIZE },
-	);
-	const everythingLoaded = status === "Exhausted";
-	const usedBytes = results.reduce((sum, a) => sum + a.usedBytes, 0);
-
+const AccountsSection = ({
+	accounts: { results, status, loadMore },
+	setNotice,
+}: SectionProps & { accounts: Accounts }) => {
 	return (
 		<section className="surface mt-4 p-5" aria-label="Accounts">
-			<div className="flex flex-wrap items-baseline justify-between gap-2">
-				<h2 className="text-lg">Accounts</h2>
-				{everythingLoaded ? (
-					<span className="text-sm text-[var(--muted-2)]">
-						{results.length} {results.length === 1 ? "account" : "accounts"},{" "}
-						{formatStorage(usedBytes)} stored
-					</span>
-				) : null}
-			</div>
+			<h2 className="text-lg">Accounts</h2>
 			{status === "LoadingFirstPage" ? (
 				<p className="mt-4 text-sm text-[var(--muted-2)]">Loading…</p>
 			) : null}
@@ -336,6 +367,12 @@ const AccountsSection = ({ setNotice }: SectionProps) => {
 	);
 };
 
+const Badge = ({ children }: { children: React.ReactNode }) => (
+	<span className="rounded-full border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] px-2 py-px text-[11px] text-[var(--accent)]">
+		{children}
+	</span>
+);
+
 const AccountItem = ({
 	account,
 	setNotice,
@@ -344,6 +381,14 @@ const AccountItem = ({
 	const deleteAccount = useAction(api.adminPanel.deleteAccount);
 	const [dialog, setDialog] = useState<"link" | "delete" | null>(null);
 	const [isBusy, setIsBusy] = useState(false);
+	const [isMenuOpen, setIsMenuOpen] = useState(false);
+	const menuRef = useRef<HTMLDivElement>(null);
+	useDismissable(menuRef, isMenuOpen, () => setIsMenuOpen(false));
+
+	const openDialog = (next: "link" | "delete") => {
+		setIsMenuOpen(false);
+		setDialog(next);
+	};
 
 	const run = async (work: () => Promise<Notice>) => {
 		setDialog(null);
@@ -358,8 +403,11 @@ const AccountItem = ({
 		}
 	};
 
+	const usedPercent =
+		account.limitBytes > 0
+			? Math.min(100, (account.usedBytes / account.limitBytes) * 100)
+			: 0;
 	const facts = [
-		account.plan === "supporter" ? "Supporter" : null,
 		`Joined ${formatDate(account.createdAt)}`,
 		!account.hasSignedIn
 			? "Hasn't signed in yet"
@@ -370,49 +418,66 @@ const AccountItem = ({
 	].filter((fact) => fact !== null);
 
 	return (
-		<li className="py-4">
-			<div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-				<div className="min-w-0">
-					<div className="break-all font-medium">
-						{account.email}
-						{account.isAdmin ? (
-							<span className="ml-2 whitespace-nowrap break-normal text-xs text-[var(--accent)]">
-								You
-							</span>
-						) : null}
-					</div>
-					<div className="mt-1 text-xs text-[var(--muted-2)]">
-						{facts.join(" · ")}
-					</div>
+		<li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 py-3.5 md:grid-cols-[minmax(0,1fr)_5rem_11rem_auto]">
+			<div className="min-w-0">
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+					<span className="break-all font-medium">{account.email}</span>
+					{account.isAdmin ? <Badge>You</Badge> : null}
+					{account.plan === "supporter" ? <Badge>Supporter</Badge> : null}
 				</div>
-				<div className="text-sm sm:text-right">
+				<div className="mt-1 text-xs text-[var(--muted-2)]">
+					{facts.join(" · ")}
+				</div>
+			</div>
+			<div className="relative md:order-last" ref={menuRef}>
+				<button
+					type="button"
+					className="icon-btn"
+					aria-expanded={isMenuOpen}
+					disabled={isBusy}
+					onClick={() => setIsMenuOpen((open) => !open)}
+				>
+					<span className="sr-only">Actions for {account.email}</span>
+					<Icon name="dots-vertical" />
+				</button>
+				{isMenuOpen ? (
+					<div className="menu absolute top-full right-0 z-20 mt-1">
+						<button
+							type="button"
+							className="menu-item"
+							onClick={() => openDialog("link")}
+						>
+							Send password link…
+						</button>
+						{account.isAdmin ? null : (
+							<button
+								type="button"
+								className="menu-item is-danger"
+								onClick={() => openDialog("delete")}
+							>
+								Delete account…
+							</button>
+						)}
+					</div>
+				) : null}
+			</div>
+			<div className="col-span-2 flex items-center gap-4 text-xs text-[var(--muted-2)] md:contents">
+				<span className="whitespace-nowrap md:text-right">
 					{account.bookCount} {account.bookCount === 1 ? "book" : "books"}
-					<div className="mt-1 text-xs text-[var(--muted-2)]">
+				</span>
+				<div className="min-w-0 flex-1">
+					<div className="whitespace-nowrap">
 						{account.usedBytes === 0
 							? "Nothing stored"
 							: `${formatStorage(account.usedBytes)} of ${formatStorage(account.limitBytes)}`}
 					</div>
+					<div className="mt-1.5 h-1 overflow-hidden rounded bg-[var(--surface-3)]">
+						<div
+							className="h-full rounded bg-[var(--accent)]"
+							style={{ width: `${usedPercent}%` }}
+						/>
+					</div>
 				</div>
-			</div>
-			<div className="mt-3 flex flex-wrap gap-2">
-				<button
-					type="button"
-					className="btn btn-ghost text-xs"
-					disabled={isBusy}
-					onClick={() => setDialog("link")}
-				>
-					Send password link
-				</button>
-				{account.isAdmin ? null : (
-					<button
-						type="button"
-						className="btn btn-danger text-xs"
-						disabled={isBusy}
-						onClick={() => setDialog("delete")}
-					>
-						{isBusy ? "Working…" : "Delete account"}
-					</button>
-				)}
 			</div>
 			{dialog === "link" ? (
 				<ConfirmDialog
