@@ -434,6 +434,16 @@
 			padding: 24px;
 		}
 
+		/* They lie on the hills here, which are too close to the ink. */
+		.gate > .gate-card > .legal-links {
+			width: fit-content;
+			margin-inline: auto;
+			padding: 5px 14px;
+			border-radius: 99px;
+			background: var(--surface);
+			color: var(--ink);
+		}
+
 		.scene-welcome {
 			padding-bottom: 34vh;
 		}

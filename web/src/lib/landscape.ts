@@ -42,10 +42,10 @@ export const PALETTES: Record<Sky, Palette> = {
 	dusk: {
 		top: "#33285e",
 		middle: "#8d3662",
-		bottom: "#ea8450",
+		bottom: "#d86d44",
 		sun: "#ffd693",
-		glow: "#ff9c5c",
-		hills: ["#94456f", "#703562", "#4d2856", "#321d45"],
+		glow: "#f2814a",
+		hills: ["#863b65", "#703562", "#4d2856", "#321d45"],
 		mist: "#ffa07c",
 		isDark: true,
 		sunHeight: 0.43,
@@ -228,7 +228,9 @@ export const drawLandscape = (
 		const y = next() ** 1.4 * height * 0.5;
 		const size = next();
 		const isClear = hasTrail
-			? x > 0.47 && y > (isPhone ? height * 0.29 : 64)
+			? x > 0.47 &&
+				y > (isPhone ? height * 0.29 : 64) &&
+				!(isPhone && view === "adding")
 			: y > 70 && y < height * 0.2;
 		if (isClear) {
 			stars.push({
