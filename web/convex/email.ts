@@ -46,22 +46,3 @@ export const sendAuthEmail = async (
 		text: options.text,
 	});
 };
-
-// Minimal, functional templates. One message, one link, plain sentences.
-export const resetPasswordEmail = (url: string) => ({
-	subject: "Reset your Librium password",
-	text: `Someone asked to reset the password for this Librium account. If that was you, open this link to choose a new password:\n\n${url}\n\nIf it wasn't you, ignore this email. The link expires in an hour and nothing changes until it's used.`,
-	html: `<p>Someone asked to reset the password for this Librium account. If that was you, choose a new password here:</p><p><a href="${url}">Reset password</a></p><p>If it wasn't you, ignore this email. The link expires in an hour and nothing changes until it's used.</p>`,
-});
-
-export const verifyEmailEmail = (url: string) => ({
-	subject: "Confirm your Librium email",
-	text: `Confirm this email address for your Librium account by opening this link:\n\n${url}\n\nIf you didn't create a Librium account, ignore this email.`,
-	html: `<p>Confirm this email address for your Librium account:</p><p><a href="${url}">Confirm email</a></p><p>If you didn't create a Librium account, ignore this email.</p>`,
-});
-
-export const inviteEmail = (url: string) => ({
-	subject: "Your Librium account is ready",
-	text: `An account was made for you on Librium, an ebook reader. Open this link to choose a password and start reading:\n\n${url}\n\nThe link works for 7 days. If you weren't expecting this, ignore this email.`,
-	html: `<p>An account was made for you on Librium, an ebook reader. Choose a password to start reading:</p><p><a href="${url}">Choose a password</a></p><p>The link works for 7 days. If you weren't expecting this, ignore this email.</p>`,
-});

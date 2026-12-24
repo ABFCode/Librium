@@ -7,12 +7,12 @@ import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import authConfig from "./auth.config";
 import { isDeployedInstance } from "./authPolicy";
+import { sendAuthEmail } from "./email";
 import {
 	inviteEmail,
 	resetPasswordEmail,
-	sendAuthEmail,
 	verifyEmailEmail,
-} from "./email";
+} from "./emailTemplates";
 
 // Public frontend origin (cross-domain trust) and auth HTTP origin (callback /
 // token URL) are different. Convex supplies CONVEX_SITE_URL in deployments;
@@ -34,7 +34,7 @@ const INVITE_LINK_SECONDS = 7 * 24 * 60 * 60;
 // invitation and valid for a week instead of an hour.
 export const createAuth = (
 	ctx: GenericCtx<DataModel>,
-	{ invite = false }: { invite?: boolean } = {},
+	{ invite }: { invite?: { name: string } } = {},
 ) => {
 	return betterAuth({
 		...(authBaseUrl ? { baseURL: authBaseUrl } : {}),
@@ -56,7 +56,7 @@ export const createAuth = (
 			sendResetPassword: async ({ user, url }) => {
 				await sendAuthEmail(requireActionCtx(ctx), {
 					to: user.email,
-					...(invite ? inviteEmail(url) : resetPasswordEmail(url)),
+					...(invite ? inviteEmail(url, invite.name) : resetPasswordEmail(url)),
 				});
 			},
 		},

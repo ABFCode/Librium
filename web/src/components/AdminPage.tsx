@@ -425,6 +425,10 @@ const AccountItem = ({
 			<div className="min-w-0">
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 					<span className="break-all font-medium">{account.email}</span>
+					{/* Without a name, the start of the address was saved as one. */}
+					{account.name && account.name !== account.email.split("@")[0] ? (
+						<span className="text-sm text-[var(--muted)]">{account.name}</span>
+					) : null}
 					{account.isAdmin ? <Badge>You</Badge> : null}
 					{account.hasPaidSupporter ? <Badge>Supporter</Badge> : null}
 					{account.hasFreeSupporter ? <Badge>Free Supporter</Badge> : null}
