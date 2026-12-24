@@ -33,6 +33,7 @@ export default defineConfig({
 			"react/jsx-runtime",
 			"react/jsx-dev-runtime",
 			"vitest-browser-react",
+			"convex-helpers/react",
 			"convex/react",
 			"convex/server",
 		],
