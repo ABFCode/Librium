@@ -94,10 +94,11 @@ export async function seedBookFromR2(
 	// user-edited metadata and a replaced cover (server-authoritative, mirrored
 	// locally) that the EPUB's embedded values must not resurrect.
 	const existing = await targetDb.books.get(bookId);
-	await saveImportedBook(payloadToLocalBookInput(bookId, payload), targetDb);
-	if (existing) {
-		await targetDb.books.update(bookId, bookIdentityPatch(existing));
-	}
+	await saveImportedBook(
+		payloadToLocalBookInput(bookId, payload),
+		targetDb,
+		existing && bookIdentityPatch(existing),
+	);
 	// A book's content now lives on this device — the moment persistence is
 	// worth asking for (Safari evicts IndexedDB after ~7 idle days otherwise).
 	// Deferred to here (not login) so the browser's prompt is self-explanatory.

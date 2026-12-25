@@ -1,9 +1,11 @@
+import { liveQuery } from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	coverRound,
 	fetchCovers,
 	forgetCovers,
 	knownCovers,
+	saveCovers,
 } from "../lib/covers";
 import { db, saveImportedBook } from "../lib/db";
 
@@ -36,17 +38,30 @@ describe("covers from the server", () => {
 		fetchCovers(["a", "b", "c"].map((id) => ask(id)));
 		// Every cover that comes in changes the books, and the addresses with them.
 		fetchCovers(["a", "b", "c"].map((id) => ask(id, 1, "new-signature")));
-		await expect
-			.poll(async () =>
-				(await db.books.toArray()).filter((book) => book.coverBlob),
-			)
-			.toHaveLength(3);
+		await expect.poll(() => Object.keys(knownCovers([]))).toHaveLength(3);
+		await saveCovers(await db.books.toArray());
+		expect(
+			(await db.books.toArray()).filter((book) => book.coverBlob),
+		).toHaveLength(3);
 		fetchCovers(["b", "c"].map((id) => ask(id)));
 		expect(answer).toHaveBeenCalledTimes(3);
 
 		// The address stays the same when the cover comes from this device.
 		const shown = knownCovers([]);
 		expect(knownCovers(await db.books.toArray())).toEqual(shown);
+	});
+
+	it("wait for a book's row, and stay when the book itself is downloaded", async () => {
+		fetchCovers([ask("a", 5)]);
+		await expect.poll(() => knownCovers([]).a).toBeDefined();
+		const shown = knownCovers([]).a;
+		// The row comes later, with the cover from inside the file.
+		await db.books.put({ ...row("a"), coverBlob: new Blob(["inside"]) });
+		expect(knownCovers(await db.books.toArray()).a).toBe(shown);
+		await saveCovers(await db.books.toArray());
+		const [saved] = await db.books.toArray();
+		expect(saved.coverVersion).toBe(5);
+		expect(knownCovers([saved]).a).toBe(shown);
 	});
 
 	it("come again when they were replaced on another device", async () => {
@@ -86,4 +101,30 @@ it("keeps a book's words where files can't be kept, as in a private tab", async 
 	expect(await db.sections.count()).toBe(1);
 	expect((await db.books.get("book"))?.coverBlob).toBeUndefined();
 	put.mockRestore();
+});
+
+it("never shows a downloaded book without what was known about it", async () => {
+	await Promise.all(db.tables.map((table) => table.clear()));
+	const seen: (number | undefined)[] = [];
+	const watching = liveQuery(() => db.books.get("book")).subscribe((book) => {
+		if (book) {
+			seen.push(book.coverVersion);
+		}
+	});
+	await saveImportedBook(
+		{
+			bookId: "book",
+			title: "From the file",
+			cover: { blob: new Blob(["inside"]) },
+			sections: [],
+			images: [],
+		},
+		db,
+		{ title: "Renamed", coverBlob: new Blob(["replaced"]), coverVersion: 5 },
+	);
+	await expect.poll(() => seen.length).toBeGreaterThan(0);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	watching.unsubscribe();
+	expect(seen).toEqual([5]);
+	expect((await db.books.get("book"))?.title).toBe("Renamed");
 });

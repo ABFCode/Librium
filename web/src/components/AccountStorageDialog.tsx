@@ -3,6 +3,7 @@ import { useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { authClient } from "../lib/auth-client";
+import { useLastAnswer } from "../lib/keep";
 import { formatStorage } from "../lib/quotaErrors";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
@@ -31,8 +32,8 @@ const formatPrice = (price: {
 export const AccountStorageDialog = ({
 	onClose,
 }: AccountStorageDialogProps) => {
-	const storage = useQuery(api.quota.getStorage);
-	const billing = useQuery(api.billing.getConfig);
+	const storage = useLastAnswer("storage", useQuery(api.quota.getStorage));
+	const billing = useLastAnswer("billing", useQuery(api.billing.getConfig));
 	const user = authClient.useSession().data?.user;
 	const [isTwoStepOpen, setIsTwoStepOpen] = useState(false);
 
@@ -133,14 +134,12 @@ export const AccountStorageDialog = ({
 							: `${formatStorage(used)} of ${formatStorage(allowance)}`}
 					</span>
 				</div>
-				{fraction !== null ? (
-					<div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-[var(--surface-2)]">
-						<div
-							className="h-full rounded bg-[var(--accent)]"
-							style={{ width: `${Math.round(fraction * 100)}%` }}
-						/>
-					</div>
-				) : null}
+				<div className="mt-2 h-1.5 w-full overflow-hidden rounded bg-[var(--surface-2)]">
+					<div
+						className="h-full rounded bg-[var(--accent)]"
+						style={{ width: `${Math.round((fraction ?? 0) * 100)}%` }}
+					/>
+				</div>
 				{storage && !storage.enforced ? (
 					<p className="mt-1.5 text-xs text-[var(--muted-2)]">
 						Storage limits aren't enforced yet. This shows what your plan

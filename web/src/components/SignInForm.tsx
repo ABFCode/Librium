@@ -21,6 +21,7 @@ export const SignInForm = () => {
 		setError(null);
 		setIsUnconfirmed(false);
 		setIsLoading(true);
+		let isDone = false;
 		try {
 			const result = await authClient.signIn.email({
 				email,
@@ -40,6 +41,8 @@ export const SignInForm = () => {
 				);
 				return;
 			}
+			// Still "Signing in…" until the library is there.
+			isDone = true;
 			navigate({ to: "/library" });
 		} catch (err) {
 			const message =
@@ -50,7 +53,7 @@ export const SignInForm = () => {
 						: "Unable to sign in";
 			setError(message);
 		} finally {
-			setIsLoading(false);
+			setIsLoading(isDone);
 		}
 	};
 

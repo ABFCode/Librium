@@ -44,7 +44,11 @@ export function Modal({
 		const previouslyFocused = document.activeElement as HTMLElement | null;
 		if (bodyLockCount === 0) {
 			previousBodyOverflow = document.body.style.overflow;
+			// The scrollbar goes, and the page behind must not move into its place.
+			const scrollbar =
+				window.innerWidth - document.documentElement.clientWidth;
 			document.body.style.overflow = "hidden";
+			document.body.style.paddingRight = `${scrollbar}px`;
 		}
 		bodyLockCount += 1;
 		modalStack.push(modalId.current);
@@ -74,6 +78,7 @@ export function Modal({
 			bodyLockCount = Math.max(0, bodyLockCount - 1);
 			if (bodyLockCount === 0) {
 				document.body.style.overflow = previousBodyOverflow;
+				document.body.style.paddingRight = "";
 			}
 			previouslyFocused?.focus();
 		};
