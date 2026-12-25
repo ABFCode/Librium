@@ -8,8 +8,11 @@ const storedUserId = () =>
 
 export function LocalDatabaseBoundary({
 	children,
+	isGate = false,
 }: {
 	children: React.ReactNode;
+	// A page for people who aren't signed in. It shows nothing from the database.
+	isGate?: boolean;
 }) {
 	const { data: session, isPending, error } = authClient.useSession();
 	const userId = session?.user.id ?? null;
@@ -80,5 +83,11 @@ export function LocalDatabaseBoundary({
 		return <div className="min-h-screen" aria-busy="true" />;
 	}
 
-	return <div key={mountedUserId ?? "signed-out"}>{children}</div>;
+	// Someone can be typing their email while the server is still finding out
+	// that the last session is over. Starting the form again would lose it.
+	return (
+		<div key={isGate ? "gate" : (mountedUserId ?? "signed-out")}>
+			{children}
+		</div>
+	);
 }

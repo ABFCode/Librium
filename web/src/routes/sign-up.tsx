@@ -8,7 +8,7 @@ import { authClient } from "../lib/auth-client";
 
 export const Route = createFileRoute("/sign-up")({
 	component: SignUp,
-	staticData: { scene: true },
+	staticData: { scene: true, gate: true },
 });
 
 function SignUp() {

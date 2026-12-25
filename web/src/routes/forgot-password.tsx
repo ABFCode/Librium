@@ -5,7 +5,7 @@ import { authClient } from "../lib/auth-client";
 
 export const Route = createFileRoute("/forgot-password")({
 	component: ForgotPassword,
-	staticData: { scene: true },
+	staticData: { scene: true, gate: true },
 });
 
 function ForgotPassword() {
