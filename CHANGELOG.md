@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **Only the text moves on a phone.** With the browser's address bar showing, the whole reader could be dragged up a little, in Pages and in Scroll. Pulling down at the start of a chapter no longer reloads the page either.
+- **Text doesn't jump when you scroll up past pictures.** On iPhones a picture had no height until it was loaded. Now each has its room from the start, which also keeps the page count steady.
+- **Scrolling right after opening a book works from the first moment.** While one page faded into the next, a finger did nothing.
+
 ## 0.23.0 - 2026-12-25
 - **Books no longer lose text.** Librium only kept the parts of a book its contents list points to. Many lists have a single entry, such as "Start", and those books opened with little more than a cover: 169 of 681 books tried had lost more than half their text. Now every book has all of it. Where the list is of no use, the chapters are found in the text itself. Books you already have are read again, and repaired, the next time you open them online. Chapter numbers, and so your saved places, stay the same in nearly every book. In a few (12 of the 498 that worked before) they change, and a place can be off.
 - **A new reader.** It has the look of the Library, and four pages: Paper, Sepia, Lamp and Black. Each chapter begins with its number and title and ends with the next one's name and how long it takes to read. The bars go away while you read. Sepia is a light page now; Lamp and Black are the dark ones.
