@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	anchorScrollTop,
-	findAnchor,
-	visibleAnchorScrollTop,
-} from "../lib/readerAnchors";
+import { anchorOffset, findAnchor, moveTo } from "../lib/readerAnchors";
 
 // Real-layout tests for the anchor math behind progress saves, restore,
 // bookmarks, and search jumps. Regression history: pixel offsets didn't
@@ -30,7 +26,7 @@ afterEach(() => {
 	container?.remove();
 });
 
-describe("findAnchor / anchorScrollTop", () => {
+describe("places in a chapter that scrolls", () => {
 	beforeEach(() => buildChapter(20, 100));
 
 	it("reads (0, 0) at the top of a chapter", () => {
@@ -53,16 +49,14 @@ describe("findAnchor / anchorScrollTop", () => {
 			fraction: 0,
 			sectionFraction: 0,
 		});
-		expect(anchorScrollTop(container, anchor.blockIndex, anchor.fraction)).toBe(
-			0,
-		);
+		expect(anchorOffset(container, anchor)).toBe(0);
 	});
 
 	it("restores section start when a duplicate heading removes block zero", () => {
 		container.firstElementChild?.remove();
 		container.style.paddingTop = "40px";
 		expect(container.querySelector("[data-chunk-index='0']")).toBeNull();
-		expect(anchorScrollTop(container, 0, 0)).toBe(0);
+		expect(anchorOffset(container, { blockIndex: 0, fraction: 0 })).toBe(0);
 	});
 
 	it("identifies the block and fraction under the viewport top", () => {
@@ -73,10 +67,10 @@ describe("findAnchor / anchorScrollTop", () => {
 		expect(anchor.fraction).toBeCloseTo(0.4, 5);
 	});
 
-	it("round-trips: anchorScrollTop restores exactly what findAnchor saved", () => {
+	it("round-trips: anchorOffset restores exactly what findAnchor saved", () => {
 		container.scrollTop = 731;
 		const anchor = findAnchor(container);
-		const top = anchorScrollTop(container, anchor.blockIndex, anchor.fraction);
+		const top = anchorOffset(container, anchor);
 		expect(top).not.toBeNull();
 		expect(Math.abs((top ?? Number.POSITIVE_INFINITY) - 731)).toBeLessThan(1);
 	});
@@ -90,7 +84,7 @@ describe("findAnchor / anchorScrollTop", () => {
 		)) {
 			(node as HTMLElement).style.height = "200px";
 		}
-		const top = anchorScrollTop(container, anchor.blockIndex, anchor.fraction);
+		const top = anchorOffset(container, anchor);
 		// Same block, same 40% through it, in the new geometry.
 		expect(top).toBeCloseTo(5 * 200 + 0.4 * 200, 5);
 	});
@@ -108,17 +102,81 @@ describe("findAnchor / anchorScrollTop", () => {
 	});
 
 	it("returns null scroll target for a missing block", () => {
-		expect(anchorScrollTop(container, 999, 0)).toBeNull();
+		expect(
+			anchorOffset(container, { blockIndex: 999, fraction: 0 }),
+		).toBeNull();
 	});
 
 	it("clamps out-of-range fractions instead of overshooting", () => {
-		const top = anchorScrollTop(container, 5, 7);
+		const top = anchorOffset(container, { blockIndex: 5, fraction: 7 });
 		expect(top).toBe(5 * 100 + 100);
 	});
 
-	it("places explicit navigation targets below the visible reader chrome", () => {
+	it("counts from below the bar that lies over the text", () => {
 		container.style.scrollPaddingTop = "40px";
-		expect(visibleAnchorScrollTop(container, 5, 0)).toBe(5 * 100 - 40);
-		expect(visibleAnchorScrollTop(container, 0, 0)).toBe(0);
+		expect(anchorOffset(container, { blockIndex: 5, fraction: 0 })).toBe(460);
+		container.scrollTop = 460;
+		expect(findAnchor(container)).toMatchObject({ blockIndex: 5, fraction: 0 });
+	});
+});
+
+describe("places in a chapter that is turned page by page", () => {
+	const WIDTH = 400;
+
+	/** Text in columns as wide as the view, as in reader.css. */
+	const buildPages = (heights: number[]) => {
+		container = document.createElement("div");
+		container.dataset.layout = "pages";
+		container.style.cssText = `position: relative; box-sizing: border-box; width: ${WIDTH}px; height: 300px; padding: 0 20px; overflow: hidden;`;
+		const text = document.createElement("div");
+		text.style.cssText =
+			"height: 100%; column-count: 1; column-gap: 40px; column-fill: auto;";
+		heights.forEach((height, i) => {
+			const block = document.createElement("p");
+			block.dataset.chunkIndex = String(i);
+			block.style.cssText = `height: ${height}px; margin: 0;`;
+			text.append(block);
+		});
+		container.append(text);
+		document.body.append(container);
+	};
+
+	it("knows the page of a block", () => {
+		// Three to a page.
+		buildPages(Array(9).fill(100));
+		expect(anchorOffset(container, { blockIndex: 0, fraction: 0 })).toBe(0);
+		expect(anchorOffset(container, { blockIndex: 2, fraction: 0.5 })).toBe(0);
+		expect(anchorOffset(container, { blockIndex: 3, fraction: 0 })).toBe(WIDTH);
+		expect(anchorOffset(container, { blockIndex: 8, fraction: 0 })).toBe(
+			2 * WIDTH,
+		);
+		moveTo(container, WIDTH);
+		expect(findAnchor(container)).toEqual({
+			blockIndex: 3,
+			fraction: 0,
+			sectionFraction: 3 / 9,
+		});
+	});
+
+	it("finds its way back into a block that runs over several pages", () => {
+		buildPages([100, 1000, 100]);
+		for (const page of [1, 2, 3]) {
+			const anchor = findAnchor(container, page * WIDTH);
+			expect(anchor.blockIndex).toBe(1);
+			expect(anchorOffset(container, anchor)).toBe(page * WIDTH);
+		}
+	});
+
+	it("is the same place when the chapter scrolls", () => {
+		buildPages([100, 1000, 100]);
+		const { fraction } = findAnchor(container, 2 * WIDTH);
+		// 200 of it on the first page and 300 on the second.
+		expect(fraction).toBeCloseTo(0.5, 5);
+	});
+
+	it("is finished on the last page", () => {
+		buildPages(Array(9).fill(100));
+		expect(findAnchor(container, 2 * WIDTH).sectionFraction).toBe(1);
+		expect(findAnchor(container, WIDTH).sectionFraction).toBeLessThan(1);
 	});
 });

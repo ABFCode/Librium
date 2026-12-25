@@ -100,10 +100,17 @@
 
 	/* The last one in the reader's bar: centred, it would stick out of the window
 	   and give the whole page a scrollbar. */
-	.reader-topbar > :last-child > .tooltip:last-child::after {
+	.reader-tools > .tooltip:last-child::after {
 		left: auto;
 		right: 0;
 		transform: none;
+	}
+
+	/* A finger doesn't hover, and the label would stay after the tap. */
+	@media (hover: none) {
+		.tooltip::after {
+			display: none;
+		}
 	}
 
 	.tooltip:hover::after {
@@ -115,7 +122,7 @@
 		transform: translate(-50%, 2px);
 	}
 
-	.reader-topbar > :last-child > .tooltip:last-child:hover::after {
+	.reader-tools > .tooltip:last-child:hover::after {
 		transform: translateY(2px);
 	}
 
@@ -139,10 +146,6 @@
 		outline: none;
 		border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 		box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
-	}
-
-	body[data-theme="paper"]:not([data-sky]) .input {
-		background: color-mix(in srgb, var(--surface) 90%, white);
 	}
 
 	.card {

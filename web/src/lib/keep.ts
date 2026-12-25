@@ -94,7 +94,11 @@ export const warmLibrary = () => {
 		watch(table);
 	}
 	// The reader's typefaces, or the first book opened would change its lines.
-	for (const font of ['"IBM Plex Sans"', '"Fraunces Variable"']) {
+	for (const font of [
+		'"Literata Variable"',
+		'"Hanken Grotesk Variable"',
+		'"Atkinson Hyperlegible Next Variable"',
+	]) {
 		void document.fonts.load(`16px ${font}`);
 	}
 	const books = watch("books");

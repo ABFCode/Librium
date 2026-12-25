@@ -21,6 +21,7 @@ type UserSettingsState = {
 	contentWidth: number;
 	theme: string;
 	fontFamily: string;
+	paragraphs: string;
 };
 
 const fields: ReaderSettingField[] = [
@@ -29,6 +30,7 @@ const fields: ReaderSettingField[] = [
 	"contentWidth",
 	"theme",
 	"fontFamily",
+	"paragraphs",
 ];
 
 const defaults: UserSettingsState = {
@@ -36,15 +38,17 @@ const defaults: UserSettingsState = {
 	lineHeight: 1.7,
 	contentWidth: 720,
 	theme: "night",
-	fontFamily: "sans",
+	fontFamily: "serif",
+	paragraphs: "spaced",
 };
 
-const zeroVersions = (): LocalReaderSettings["syncedServerTimes"] => ({
+const zeroVersions = (): Record<ReaderSettingField, number> => ({
 	fontScale: 0,
 	lineHeight: 0,
 	contentWidth: 0,
 	theme: 0,
 	fontFamily: 0,
+	paragraphs: 0,
 });
 
 const valuesOf = (row: LocalReaderSettings): UserSettingsState => ({
@@ -53,6 +57,7 @@ const valuesOf = (row: LocalReaderSettings): UserSettingsState => ({
 	contentWidth: row.contentWidth,
 	theme: row.theme,
 	fontFamily: row.fontFamily,
+	paragraphs: row.paragraphs ?? defaults.paragraphs,
 });
 
 // The look the reader had last. The real settings come from a database, a moment
@@ -121,6 +126,7 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 			contentWidth: settings.contentWidthUpdatedAt ?? settings.updatedAt,
 			theme: settings.themeUpdatedAt ?? settings.updatedAt,
 			fontFamily: settings.fontFamilyUpdatedAt ?? settings.updatedAt,
+			paragraphs: settings.paragraphsUpdatedAt ?? 0,
 		};
 	}, [settings]);
 
@@ -144,6 +150,7 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 							contentWidth: settings.contentWidth,
 							theme: settings.theme,
 							fontFamily: settings.fontFamily ?? "sans",
+							paragraphs: settings.paragraphs ?? defaults.paragraphs,
 						}
 					: stateRef.current;
 				await syncDb.settings.put({
@@ -164,12 +171,13 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 				contentWidth: settings.contentWidth,
 				theme: settings.theme,
 				fontFamily: settings.fontFamily ?? "sans",
+				paragraphs: settings.paragraphs ?? defaults.paragraphs,
 			};
 			let changed = false;
 			for (const field of fields) {
 				if (
 					!dirty.has(field) &&
-					remoteVersions[field] > live.syncedServerTimes[field]
+					remoteVersions[field] > (live.syncedServerTimes[field] ?? 0)
 				) {
 					live[field] = remoteValues[field] as never;
 					live.syncedServerTimes[field] = remoteVersions[field];
@@ -227,7 +235,10 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 				) as Partial<Record<ReaderSettingField, number>>;
 				const args: Record<string, unknown> = {
 					baseVersions: Object.fromEntries(
-						sentFields.map((field) => [field, row.syncedServerTimes[field]]),
+						sentFields.map((field) => [
+							field,
+							row.syncedServerTimes[field] ?? 0,
+						]),
 					),
 					deviceId: syncDevice.id,
 					...sentValues,
@@ -243,7 +254,7 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 								// Versions only ever advance — a late response must never
 								// wind a field's synced version back below a newer one.
 								live.syncedServerTimes[field] = Math.max(
-									live.syncedServerTimes[field],
+									live.syncedServerTimes[field] ?? 0,
 									result.serverVersions[field],
 								);
 								// Causal guard: only the response for the newest edit of
@@ -334,5 +345,6 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 		setContentWidth: (value: number) => setField("contentWidth", value),
 		setTheme: (value: string) => setField("theme", value),
 		setFontFamily: (value: string) => setField("fontFamily", value),
+		setParagraphs: (value: string) => setField("paragraphs", value),
 	};
 };

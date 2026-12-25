@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
+import { chapterLine, closePanel, searchFor } from "./reader";
 
 const password = "e2e-password-123";
 const title = "Offline PWA Fixture";
@@ -75,22 +76,22 @@ test("production PWA cold-starts the library and reader offline", async ({
 		timeout: 20_000,
 	});
 	// Cached whole-book search and chapter navigation must not consult Convex.
-	await offlinePage.locator('button[data-tooltip="Chapters"]').click();
+	await searchFor(offlinePage, "xylophone-harvest");
+	// It is in a later chapter, which nobody is told without asking.
 	await offlinePage
-		.locator(".reader-drawer .chip", { hasText: "Search" })
+		.getByRole("button", { name: "Show 1 from later on" })
 		.click();
-	await offlinePage
-		.getByPlaceholder("Search the whole book…")
-		.fill("xylophone-harvest");
-	const result = offlinePage.locator(".reader-drawer .reader-row", {
+	const result = offlinePage.locator(".reader-hit", {
 		hasText: "xylophone-harvest",
 	});
 	await expect(result).toBeVisible({ timeout: 10_000 });
 	await result.click();
-	await expect(offlinePage.locator(".reader-topbar-title")).toHaveText(
+	await expect(chapterLine(offlinePage)).toHaveAttribute(
+		"aria-valuetext",
 		/Chapter II/,
 	);
 
+	await closePanel(offlinePage);
 	const target = reader.locator('[data-chunk-index="2"]');
 	await target.scrollIntoViewIfNeeded();
 	await offlinePage.locator(".reader-bookmark-button").click();
@@ -101,7 +102,8 @@ test("production PWA cold-starts the library and reader offline", async ({
 
 	await context.setOffline(false);
 	await offlinePage.reload();
-	await expect(offlinePage.locator(".reader-topbar-title")).toHaveText(
+	await expect(chapterLine(offlinePage)).toHaveAttribute(
+		"aria-valuetext",
 		/Chapter II/,
 		{
 			timeout: 20_000,

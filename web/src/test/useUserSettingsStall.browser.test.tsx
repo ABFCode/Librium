@@ -40,6 +40,7 @@ const baseSettings = {
 	contentWidth: 720,
 	theme: "night",
 	fontFamily: "sans",
+	paragraphs: "spaced",
 };
 
 const versions = (value: number): Record<ReaderSettingField, number> => ({
@@ -48,6 +49,7 @@ const versions = (value: number): Record<ReaderSettingField, number> => ({
 	contentWidth: value,
 	theme: value,
 	fontFamily: value,
+	paragraphs: value,
 });
 
 type SaveResult = {

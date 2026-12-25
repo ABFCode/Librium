@@ -1,11 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
+import { chapterLine, chooseChapter } from "./reader";
 
 const password = "e2e-password-123";
 const title = "Progress Recovery Fixture";
 
 const cardFor = (page: Page) => page.locator(".book-card", { hasText: title });
-const readerTitle = (page: Page) => page.locator(".reader-topbar-title");
 
 const progressState = async (page: Page) =>
 	page.evaluate(async () => {
@@ -44,12 +44,9 @@ const openBook = async (page: Page, expected: RegExp) => {
 	await page.goto("/library");
 	await expect(cardFor(page)).toBeVisible({ timeout: 20_000 });
 	await cardFor(page).getByRole("link").first().click();
-	await expect(readerTitle(page)).toHaveText(expected, { timeout: 20_000 });
-};
-
-const chooseChapter = async (page: Page, index: number) => {
-	await page.locator('button[data-tooltip="Chapters"]').click();
-	await page.locator(`.reader-drawer [data-index="${index}"]`).click();
+	await expect(chapterLine(page)).toHaveAttribute("aria-valuetext", expected, {
+		timeout: 20_000,
+	});
 };
 
 const openHistory = async (page: Page) => {
@@ -105,9 +102,13 @@ test("reading history restores, survives offline interruption, converges, and ca
 	await openBook(computer, /Chapter I/);
 	await waitForSyncedSection(computer, 0);
 	await chooseChapter(computer, 2);
-	await expect(readerTitle(computer)).toHaveText(/Chapter III/, {
-		timeout: 20_000,
-	});
+	await expect(chapterLine(computer)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter III/,
+		{
+			timeout: 20_000,
+		},
+	);
 	await waitForSyncedSection(computer, 2);
 
 	// A normal chapter move preserved the previous place. Restore it and prove
@@ -135,9 +136,13 @@ test("reading history restores, survives offline interruption, converges, and ca
 	await phone.waitForURL("**/library", { timeout: 20_000 });
 	await openBook(phone, /Chapter I/);
 	await chooseChapter(phone, 1);
-	await expect(readerTitle(phone)).toHaveText(/Chapter II/, {
-		timeout: 20_000,
-	});
+	await expect(chapterLine(phone)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter II/,
+		{
+			timeout: 20_000,
+		},
+	);
 	await waitForSyncedSection(phone, 1);
 
 	// The computer sees the phone's newer position and correctly labels its
@@ -165,9 +170,13 @@ test("reading history restores, survives offline interruption, converges, and ca
 	await computer.getByRole("button", { name: "Close" }).click();
 	await openBook(computer, /Chapter III/);
 	await phone.reload();
-	await expect(readerTitle(phone)).toHaveText(/Chapter III/, {
-		timeout: 20_000,
-	});
+	await expect(chapterLine(phone)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter III/,
+		{
+			timeout: 20_000,
+		},
+	);
 
 	await openHistory(computer);
 	await expect(
@@ -177,9 +186,13 @@ test("reading history restores, survives offline interruption, converges, and ca
 	await computer.getByRole("button", { name: "Close" }).click();
 	await openBook(computer, /Chapter II/);
 	await phone.reload();
-	await expect(readerTitle(phone)).toHaveText(/Chapter II/, {
-		timeout: 20_000,
-	});
+	await expect(chapterLine(phone)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter II/,
+		{
+			timeout: 20_000,
+		},
+	);
 
 	await phoneContext.close();
 });

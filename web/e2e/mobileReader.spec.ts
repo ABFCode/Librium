@@ -1,360 +1,185 @@
-import { expect, test } from "@playwright/test";
-import { buildFixtureEpub } from "./fixtureEpub";
+import { expect, type Page, test } from "@playwright/test";
+import { chapterLine, chooseChapter, openPanel, searchFor } from "./reader";
+import { isQuiet, openNewBook, shell, tap, text } from "./readerFixture";
 
-const reader = (page: import("@playwright/test").Page) =>
-	page.locator(".reader-main-scroll");
+const chapterIs = (page: Page, name: RegExp) =>
+	expect(chapterLine(page)).toHaveAttribute("aria-valuetext", name);
+const scrollTop = (page: Page) =>
+	text(page).evaluate((element) => element.scrollTop);
+const isAtStart = async (page: Page) => {
+	// Also after the place was saved, which must not move it.
+	await page.waitForTimeout(800);
+	expect(await scrollTop(page)).toBe(0);
+};
+/** How far the first box is above the second one. */
+const gap = (page: Page, upper: string, lower: string) =>
+	page.evaluate(
+		([a, b]) => {
+			const box = (s: string) =>
+				document.querySelector(s)?.getBoundingClientRect();
+			return (box(b)?.top ?? 0) - (box(a)?.bottom ?? 0);
+		},
+		[upper, lower],
+	);
 
-test("mobile reader has deterministic chrome and true chapter starts", async ({
-	browser,
-}) => {
-	test.setTimeout(180_000);
+test("the reader on a phone", async ({ browser }) => {
+	test.setTimeout(120_000);
 	const context = await browser.newContext({
 		viewport: { width: 390, height: 844 },
 		hasTouch: true,
 	});
 	const page = await context.newPage();
-	const email = `e2e-mobile-reader-${Date.now()}@test.local`;
-
-	await page.goto("/sign-up");
-	await page.getByPlaceholder("Name").fill("Mobile Reader");
-	await page.getByPlaceholder("Email").fill(email);
-	await page.getByPlaceholder("Password").fill("e2e-password-123");
-	await page.getByRole("button", { name: "Create account" }).click();
-	await page.waitForURL("**/library", { timeout: 20_000 });
-
-	await page.goto("/import");
-	await page.locator('input[type="file"][accept*="epub"]').setInputFiles({
-		name: "mobile-reader.epub",
-		mimeType: "application/epub+zip",
-		buffer: Buffer.from(buildFixtureEpub()),
-	});
-	await expect(page.locator(".import-item")).toHaveAttribute(
-		"data-status",
-		/done|failed/,
-		{
-			timeout: 30_000,
-		},
-	);
-
-	await page.goto("/library");
-	const card = page.locator(".book-card", { hasText: "E2E Fixture" });
-	await expect(card).toBeVisible({ timeout: 15_000 });
-	await card.getByRole("link").first().click();
-	await expect(reader(page)).toContainText("Chapter one, paragraph 2", {
-		timeout: 20_000,
-	});
-	// Reload covers the slower progress-restore path where the scroller mounts
-	// after the section id; the chrome listener must still attach deterministically.
+	await openNewBook(page, "Phone Reader");
+	// The way that takes longer, where the text comes after the chapter is known.
 	await page.reload();
-	await expect(reader(page)).toContainText("Chapter one, paragraph 2");
-	await expect(
-		reader(page).locator("[data-chunk-index]").first(),
-	).toBeVisible();
-	await page.waitForTimeout(500);
+	await expect(text(page)).toContainText("Chapter one, paragraph 2");
+	await isAtStart(page);
 	expect(
-		await page
-			.locator(".reader-top-mobile-secondary")
-			.evaluateAll((nodes) =>
-				nodes.every((node) => getComputedStyle(node).display === "none"),
-			),
-	).toBe(true);
-	const topContents = page.locator(
-		'.reader-topbar button[data-tooltip="Chapters"]',
-	);
-	await expect(topContents).toBeVisible();
-	await expect(page.locator(".reader-botbar button")).toHaveCount(3);
-	await expect(page.locator(".reader-botbar-center .sr-only")).toHaveText(
-		"Reading progress:",
-	);
-	await expect(page.locator(".reader-botbar-settings")).toBeVisible();
-	const bottomPrevious = page.locator(
+		await gap(page, ".reader-topbar", ".reader-opening"),
+	).toBeGreaterThanOrEqual(0);
+
+	// From chapter to chapter, always to the start.
+	const previous = page.locator(
 		'.reader-botbar [aria-label="Previous chapter"]',
 	);
-	const bottomNext = page.locator('.reader-botbar [aria-label="Next chapter"]');
-	await expect(bottomPrevious).toBeDisabled();
-	await expect(bottomNext).toBeEnabled();
+	const next = page.locator('.reader-botbar [aria-label="Next chapter"]');
+	await expect(previous).toBeDisabled();
+	await next.click();
+	await chapterIs(page, /^Chapter II\./);
+	await expect(page.locator(".reader-title")).toHaveText("The Middle");
+	await isAtStart(page);
+	await previous.click();
+	await chapterIs(page, /^Chapter I\./);
+	await isAtStart(page);
 
-	// A chapter start remains the true scroll origin after the arrival progress
-	// write, and the first content block clears the fixed toolbar.
-	await page.waitForTimeout(800);
-	expect(await reader(page).evaluate((element) => element.scrollTop)).toBe(0);
-	const startGeometry = await page.evaluate(() => {
-		const topbar = document.querySelector(".reader-topbar") as HTMLElement;
-		const first = document.querySelector(
-			".reader-main-scroll [data-chunk-index]",
-		) as HTMLElement;
-		return {
-			topbarBottom: topbar.getBoundingClientRect().bottom,
-			firstTop: first.getBoundingClientRect().top,
-		};
-	});
-	expect(startGeometry.firstTop).toBeGreaterThanOrEqual(
-		startGeometry.topbarBottom,
-	);
-
-	// Persistent mobile chapter controls are immediately discoverable, respect
-	// boundaries, and treat both directions as explicit chapter-start actions.
-	await bottomNext.click();
-	await expect(page.locator(".reader-topbar-title")).toHaveText(/Chapter II/);
-	await page.waitForTimeout(800);
-	expect(await reader(page).evaluate((element) => element.scrollTop)).toBe(0);
-	await expect(bottomPrevious).toBeEnabled();
-	await bottomPrevious.click();
-	await expect(page.locator(".reader-topbar-title")).toHaveText(/Chapter I/);
-	await page.waitForTimeout(800);
-	expect(await reader(page).evaluate((element) => element.scrollTop)).toBe(0);
-	await expect(bottomPrevious).toBeDisabled();
-
-	// Small scroll increments accumulate into one deliberate gesture.
-	await reader(page).evaluate(async (element) => {
+	// Small steps add up to one movement, and the bars go.
+	await text(page).evaluate(async (element) => {
 		for (let step = 0; step < 20; step += 1) {
 			element.scrollTop += 4;
 			await new Promise(requestAnimationFrame);
 		}
 	});
-	await expect(page.locator(".reader-topbar")).toHaveClass(/is-hidden/);
-	await expect(page.locator(".reader-botbar")).toHaveClass(/is-hidden/);
-
-	await reader(page).evaluate((element) => {
+	await expect(shell(page)).toHaveClass(isQuiet);
+	await text(page).evaluate((element) => {
 		element.scrollTop = 0;
 	});
-	await expect(page.locator(".reader-topbar")).not.toHaveClass(/is-hidden/);
+	await expect(shell(page)).not.toHaveClass(isQuiet);
 
-	// Only a central clean tap toggles chrome; an edge tap remains inert.
-	const bounds = await reader(page).boundingBox();
-	expect(bounds).not.toBeNull();
-	if (!bounds) {
-		throw new Error("reader bounds unavailable");
-	}
-	await page.touchscreen.tap(
-		bounds.x + bounds.width / 2,
-		bounds.y + bounds.height / 2,
-	);
-	await expect(page.locator(".reader-topbar")).toHaveClass(/is-hidden/);
-	await expect(page.locator(".reader-botbar")).toHaveClass(/is-hidden/);
-	await page.touchscreen.tap(bounds.x + 8, bounds.y + bounds.height / 2);
-	await expect(page.locator(".reader-topbar")).toHaveClass(/is-hidden/);
-	await expect(page.locator(".reader-botbar")).toHaveClass(/is-hidden/);
-	await page.touchscreen.tap(
-		bounds.x + bounds.width / 2,
-		bounds.y + bounds.height / 2,
-	);
-	await expect(page.locator(".reader-topbar")).not.toHaveClass(/is-hidden/);
-	await expect(page.locator(".reader-botbar")).not.toHaveClass(/is-hidden/);
-	await expect(page.locator(".reader-botbar-settings")).toBeVisible();
-	await expect
-		.poll(() =>
-			page.evaluate(() => {
-				const viewportBottom = window.visualViewport
-					? window.visualViewport.offsetTop + window.visualViewport.height
-					: innerHeight;
-				const bottomControl = document
-					.querySelector(".reader-botbar-settings")
-					?.getBoundingClientRect();
-				return (bottomControl?.bottom ?? 0) - viewportBottom;
-			}),
-		)
-		.toBeLessThanOrEqual(1);
+	// A tap in the middle. One at the side does nothing while the text scrolls.
+	await tap(page, 0.5);
+	await expect(shell(page)).toHaveClass(isQuiet);
+	await tap(page, 0.02);
+	await expect(shell(page)).toHaveClass(isQuiet);
+	await tap(page, 0.5);
+	await expect(shell(page)).not.toHaveClass(isQuiet);
 
-	// A TOC choice and the chapter-end continuation both start at zero.
-	await topContents.click();
-	await page.locator('.reader-drawer [data-index="1"]').click();
-	await expect(page.locator(".reader-topbar-title")).toHaveText(/Chapter II/);
-	await page.waitForTimeout(800);
-	expect(await reader(page).evaluate((element) => element.scrollTop)).toBe(0);
-
-	// Search is an explicit destination: the matching paragraph must clear the
-	// fixed toolbar, and selecting it dismisses the sheet.
-	await topContents.click();
-	await page.getByRole("button", { name: "Search", exact: true }).click();
+	await chooseChapter(page, 1);
+	await chapterIs(page, /^Chapter II\./);
+	await expect(page.locator(".reader-panel")).toHaveCount(0);
+	await isAtStart(page);
+	// There is a way back from looking something up.
 	await page
-		.getByPlaceholder("Search the whole book…")
-		.fill("xylophone-harvest");
-	const searchResult = page.locator(".reader-drawer .reader-row", {
-		hasText: "xylophone-harvest lives right here",
-	});
-	await expect(searchResult).toBeVisible({ timeout: 10_000 });
-	await searchResult.click();
-	await expect(page.locator(".reader-drawer")).not.toHaveClass(/is-open/);
-	await page.waitForTimeout(500);
-	if (
-		await page
-			.locator(".reader-topbar")
-			.evaluate((node) => node.classList.contains("is-hidden"))
-	) {
-		const searchBounds = await reader(page).boundingBox();
-		if (!searchBounds) {
-			throw new Error("reader bounds unavailable after search navigation");
-		}
-		await page.touchscreen.tap(
-			searchBounds.x + searchBounds.width / 2,
-			searchBounds.y + searchBounds.height / 2,
-		);
-	}
-	await expect(page.locator(".reader-topbar")).not.toHaveClass(/is-hidden/);
-	const searchGeometry = await page.evaluate(() => {
-		const topbar = document.querySelector(".reader-topbar") as HTMLElement;
-		const match = Array.from(
-			document.querySelectorAll(".reader-main-scroll [data-chunk-index]"),
-		).find((node) =>
-			node.textContent?.includes("xylophone-harvest lives right here"),
-		);
-		return {
-			topbarBottom: topbar.getBoundingClientRect().bottom,
-			matchTop: (match as HTMLElement).getBoundingClientRect().top,
-		};
-	});
-	expect(searchGeometry.matchTop).toBeGreaterThanOrEqual(
-		searchGeometry.topbarBottom,
-	);
-
-	// Bookmarking is an immediate, non-blocking toggle. Labels are an optional
-	// secondary edit inside the bookmark list; no native browser prompt appears.
-	let bookmarkDialogCount = 0;
-	page.on("dialog", (dialog) => {
-		bookmarkDialogCount += 1;
-		void dialog.dismiss();
-	});
-	const bookmarkButton = page.locator(".reader-bookmark-button");
-	await expect(bookmarkButton).toHaveAttribute("aria-pressed", "false");
-	await bookmarkButton.click();
-	await expect(page.locator(".reader-bookmark-notice")).toHaveText(
-		/Bookmark added/,
-	);
-	await expect(page.locator(".reader-drawer")).not.toHaveClass(/is-open/);
-	await expect(bookmarkButton).toHaveAttribute("aria-pressed", "true");
-	await bookmarkButton.click();
-	await expect(page.locator(".reader-bookmark-notice")).toHaveText(
-		/Bookmark removed/,
-	);
-	await expect(bookmarkButton).toHaveAttribute("aria-pressed", "false");
-	await bookmarkButton.click();
-	await expect(bookmarkButton).toHaveAttribute("aria-pressed", "true");
-	expect(bookmarkDialogCount).toBe(0);
-
-	await topContents.click();
-	await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
-	await expect(
-		page.getByRole("button", { name: "Bookmarks", exact: true }),
-	).toHaveClass(/is-active/);
-	// TanStack's development-only floating badge overlaps this bottom-sheet
-	// corner in CI. Activate the real button directly; production has no badge.
-	await page
-		.getByRole("button", { name: "Edit bookmark label", exact: true })
-		.evaluate((button: HTMLButtonElement) => button.click());
-	const bookmarkLabel = page.getByLabel("Bookmark label (optional)");
-	await expect(bookmarkLabel).toBeFocused();
-	await bookmarkLabel.fill("Search location");
-	await page.getByRole("button", { name: "Save", exact: true }).click();
-	await expect(
-		page.getByText("Search location", { exact: true }),
-	).toBeVisible();
-	await expect(page.locator(".reader-bookmark-notice")).toHaveText(
-		/Bookmark renamed/,
-	);
-	await page
-		.locator('.reader-drawer [role="button"].surface-soft')
-		.first()
+		.locator(".reader-back")
+		.getByRole("button", { name: "Back to Chapter I" })
 		.click();
-	await expect(page.locator(".reader-drawer")).not.toHaveClass(/is-open/);
-	await topContents.click();
-	await expect(
-		page.getByRole("button", { name: "Chapters", exact: true }),
-	).toHaveClass(/is-active/);
-	await page
-		.locator(".reader-drawer-backdrop")
-		.click({ position: { x: 5, y: 5 } });
+	await chapterIs(page, /^Chapter I\./);
+	await expect(page.locator(".reader-back")).toHaveCount(0);
 
-	// The preferences controls reflow at the narrowest supported phone size.
-	await page.setViewportSize({ width: 320, height: 800 });
-	await expect(page.locator(".reader-botbar button")).toHaveCount(3);
-	const bottomBarGeometry = await page
-		.locator(".reader-botbar")
-		.evaluate((bar) => ({
-			fits: bar.scrollWidth <= bar.clientWidth,
-			buttonWidths: Array.from(
-				bar.querySelectorAll("button"),
-				(button) => button.getBoundingClientRect().width,
-			),
-		}));
-	expect(bottomBarGeometry.fits).toBe(true);
-	expect(bottomBarGeometry.buttonWidths.every((width) => width >= 44)).toBe(
-		true,
+	// What is found stands below the bar, and what comes later is not given away.
+	await searchFor(page, "xylophone-harvest");
+	await expect(page.locator(".reader-panel")).toContainText(
+		"Nothing in what you've read so far",
 	);
-	// Open directly because the earlier bookmark jump deliberately left the
-	// immersive controls hidden; activation itself was already exercised above.
-	await page
-		.locator(".reader-botbar-settings")
-		.evaluate((node: HTMLButtonElement) => node.click());
-	const preferences = page.locator(".reader-preferences-panel");
-	await expect(preferences).toBeVisible();
-	const preferencesBounds = await preferences.boundingBox();
-	expect(preferencesBounds).not.toBeNull();
-	if (preferencesBounds) {
-		expect(preferencesBounds.x).toBeGreaterThanOrEqual(0);
-		expect(preferencesBounds.x + preferencesBounds.width).toBeLessThanOrEqual(
-			320,
-		);
-		expect(preferencesBounds.y).toBeGreaterThanOrEqual(0);
-		expect(preferencesBounds.y + preferencesBounds.height).toBeLessThanOrEqual(
-			800,
-		);
+	await expect(page.locator(".reader-hit")).toHaveCount(0);
+	await page.getByRole("button", { name: "Show 1 from later on" }).click();
+	await expect(page.locator(".reader-hit mark")).toHaveText(
+		"xylophone-harvest",
+	);
+	await page.locator(".reader-hit").click();
+	await expect(page.locator(".reader-panel")).toHaveCount(0);
+	await chapterIs(page, /^Chapter II\./);
+	const found = '[data-chunk-index="7"]';
+	await expect(page.locator(found)).toContainText("xylophone-harvest");
+	await expect
+		.poll(() => gap(page, ".reader-topbar", found))
+		.toBeGreaterThanOrEqual(0);
+	expect(await gap(page, ".reader-topbar", found)).toBeLessThan(60);
+
+	// Bookmarks. Nothing asks for a name.
+	const bookmark = page.locator(".reader-bookmark-button");
+	const notice = page.locator(".reader-bookmark-notice");
+	if (/is-quiet/.test((await shell(page).getAttribute("class")) ?? "")) {
+		await tap(page, 0.5);
 	}
+	await expect(bookmark).toHaveAttribute("aria-pressed", "false");
+	await bookmark.click();
+	await expect(notice).toHaveText("Bookmark added");
+	await expect(bookmark).toHaveAttribute("aria-pressed", "true");
+	await bookmark.click();
+	await expect(notice).toHaveText("Bookmark removed");
+	await expect(bookmark).toHaveAttribute("aria-pressed", "false");
+	await bookmark.click();
+	await expect(bookmark).toHaveAttribute("aria-pressed", "true");
+	await openPanel(page, "Bookmarks");
+	const list = page.locator(".reader-bookmark");
+	await expect(list).toContainText("Chapter II. The Middle");
+	await expect(list).toContainText("xylophone-harvest");
+	await page.getByRole("button", { name: "Name this bookmark" }).click();
+	const name = page.getByLabel("Name of this bookmark");
+	await expect(name).toBeFocused();
+	await name.fill("Search location");
+	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(list).toContainText("Search location");
+	await list.locator(".reader-hit").click();
+	await expect(page.locator(".reader-panel")).toHaveCount(0);
+
+	// Everything fits on the smallest phone.
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page
+		.locator('button[data-tooltip="Text and page"]')
+		.evaluate((button: HTMLButtonElement) => button.click());
+	const look = page.locator(".reader-look");
+	await expect(look).toBeVisible();
+	await page.waitForTimeout(300);
+	const box = await look.boundingBox();
+	expect(box?.x).toBe(0);
+	expect(box?.width).toBe(320);
+	// Some text stays in view, to see what a setting does.
+	expect(box?.y ?? 0).toBeGreaterThan(150);
 	expect(
-		await preferences.evaluate(
-			(element) => element.scrollWidth <= element.clientWidth,
-		),
-	).toBe(true);
-	await page.getByRole("button", { name: "Close", exact: true }).click();
+		await look.evaluate((element) => element.scrollWidth - element.clientWidth),
+	).toBe(0);
+	await page.getByRole("button", { name: "Close settings" }).click();
+	const sizes = await page
+		.locator(".reader-topbar, .reader-botbar")
+		.locator("button")
+		.evaluateAll((buttons) =>
+			buttons.map((button) => button.getBoundingClientRect().width),
+		);
+	expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
 	await page.setViewportSize({ width: 390, height: 844 });
 
-	await reader(page).evaluate((element) => {
+	// The way on is above the bar when the chapter ends.
+	await text(page).evaluate((element) => {
 		element.scrollTop = element.scrollHeight;
 	});
-	await expect(page.locator(".reader-botbar")).toHaveClass(/is-hidden/);
-	const endBounds = await reader(page).boundingBox();
-	if (!endBounds) {
-		throw new Error("reader bounds unavailable at chapter end");
-	}
-	await page.touchscreen.tap(
-		endBounds.x + endBounds.width / 2,
-		endBounds.y + endBounds.height / 2,
-	);
-	await expect(page.locator(".reader-topbar")).not.toHaveClass(/is-hidden/);
-	await expect(page.locator(".reader-botbar")).not.toHaveClass(/is-hidden/);
+	await expect(shell(page)).toHaveClass(isQuiet);
+	await tap(page, 0.5, 0.3);
+	await expect(shell(page)).not.toHaveClass(isQuiet);
 	await expect
-		.poll(() =>
-			page.evaluate(() => {
-				const turnBottom =
-					document
-						.querySelector(".reader-chapter-end .reader-turn.is-next")
-						?.getBoundingClientRect().bottom ?? 0;
-				const barTop =
-					document.querySelector(".reader-botbar")?.getBoundingClientRect()
-						.top ?? 0;
-				return turnBottom - barTop;
-			}),
-		)
-		.toBeLessThanOrEqual(1);
-	await page.locator(".reader-chapter-end .reader-turn.is-next").click();
-	await expect(page.locator(".reader-topbar-title")).toHaveText(/Chapter III/);
-	await page.waitForTimeout(800);
-	expect(await reader(page).evaluate((element) => element.scrollTop)).toBe(0);
+		.poll(() => gap(page, ".reader-turn.is-next", ".reader-botbar"))
+		.toBeGreaterThanOrEqual(0);
+	await page.locator(".reader-turn.is-next").click();
+	await chapterIs(page, /^Chapter III\./);
+	await isAtStart(page);
 
-	// The same phone reader remains active after a landscape rotation.
+	// Still the phone's reader when it is turned.
 	await page.setViewportSize({ width: 844, height: 390 });
-	await expect(page.locator(".reader-botbar")).toHaveCSS("display", "flex");
-	await expect(page.locator(".reader-botbar button")).toHaveCount(3);
-	await expect(page.locator(".reader-topbar")).toHaveCSS("position", "fixed");
-	await expect(page.locator(".reader-top-progress")).toHaveCSS(
-		"display",
-		"none",
-	);
+	await expect(page.locator(".reader-book-title")).toBeHidden();
 	expect(
 		await page.evaluate(
 			() => document.documentElement.scrollWidth <= innerWidth,
 		),
 	).toBe(true);
-
 	await context.close();
 });

@@ -1,0 +1,50 @@
+import { expect, type Page } from "@playwright/test";
+import { buildFixtureEpub } from "./fixtureEpub";
+
+/** A new account with one book, open at its first chapter. */
+export const openNewBook = async (page: Page, title: string) => {
+	const slug = title.toLowerCase().replace(/\W+/g, "-");
+	await page.goto("/sign-up");
+	await page.getByPlaceholder("Name").fill("Reader");
+	await page
+		.getByPlaceholder("Email")
+		.fill(`e2e-${slug}-${Date.now()}@test.local`);
+	await page.getByPlaceholder("Password").fill("e2e-password-123");
+	await page.getByRole("button", { name: "Create account" }).click();
+	await page.waitForURL("**/library", { timeout: 20_000 });
+	await page.goto("/import");
+	await page.locator('input[type="file"][accept*="epub"]').setInputFiles({
+		name: `${slug}.epub`,
+		mimeType: "application/epub+zip",
+		buffer: Buffer.from(buildFixtureEpub(title)),
+	});
+	await expect(page.locator(".import-item")).toHaveAttribute(
+		"data-status",
+		/done|failed/,
+		{ timeout: 30_000 },
+	);
+	await page.goto("/library");
+	const card = page.locator(".book-card", { hasText: title });
+	await expect(card).toBeVisible({ timeout: 15_000 });
+	await card.getByRole("link").first().click();
+	await expect(text(page)).toContainText("Chapter one, paragraph 2", {
+		timeout: 20_000,
+	});
+};
+
+export const text = (page: Page) => page.locator(".reader-main-scroll");
+
+export const isQuiet = /is-quiet/;
+export const shell = (page: Page) => page.locator(".reader-shell");
+
+/** A tap at a place in the text, in parts of its width and height. */
+export const tap = async (page: Page, across: number, down = 0.5) => {
+	const box = await text(page).boundingBox();
+	if (!box) {
+		throw new Error("The reader has no size");
+	}
+	await page.touchscreen.tap(
+		box.x + box.width * across,
+		box.y + box.height * down,
+	);
+};

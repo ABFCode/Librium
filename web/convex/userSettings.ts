@@ -13,6 +13,7 @@ const fields = [
 	"contentWidth",
 	"theme",
 	"fontFamily",
+	"paragraphs",
 ] as const;
 type SettingField = (typeof fields)[number];
 type SettingsValues = {
@@ -21,6 +22,7 @@ type SettingsValues = {
 	contentWidth: number;
 	theme: string;
 	fontFamily: string;
+	paragraphs: string;
 };
 type SettingsVersions = Record<SettingField, number>;
 type SettingsAccepted = Record<SettingField, boolean>;
@@ -30,7 +32,8 @@ const defaults: SettingsValues = {
 	lineHeight: 1.7,
 	contentWidth: 720,
 	theme: "night",
-	fontFamily: "sans",
+	fontFamily: "serif",
+	paragraphs: "spaced",
 };
 
 const versionKeys = {
@@ -39,6 +42,7 @@ const versionKeys = {
 	contentWidth: "contentWidthUpdatedAt",
 	theme: "themeUpdatedAt",
 	fontFamily: "fontFamilyUpdatedAt",
+	paragraphs: "paragraphsUpdatedAt",
 } as const;
 
 const clamp = (value: number, min: number, max: number) =>
@@ -49,9 +53,10 @@ const normalize = {
 	lineHeight: (value: number) => clamp(value, 1.4, 2.4),
 	contentWidth: (value: number) => clamp(value, 520, 960),
 	theme: (value: string) =>
-		new Set(["night", "paper", "sepia"]).has(value) ? value : "night",
+		["night", "paper", "sepia", "black"].includes(value) ? value : "night",
 	fontFamily: (value: string) =>
-		value === "serif" || value === "sans" ? value : "sans",
+		["serif", "sans", "clear"].includes(value) ? value : "serif",
+	paragraphs: (value: string) => (value === "indented" ? value : "spaced"),
 };
 
 export const getByUser = query({
@@ -75,6 +80,7 @@ export const upsert = mutation({
 		contentWidth: v.optional(v.number()),
 		theme: v.optional(v.string()),
 		fontFamily: v.optional(v.string()),
+		paragraphs: v.optional(v.string()),
 		baseVersions: v.optional(
 			v.object({
 				fontScale: v.optional(v.number()),
@@ -82,6 +88,7 @@ export const upsert = mutation({
 				contentWidth: v.optional(v.number()),
 				theme: v.optional(v.number()),
 				fontFamily: v.optional(v.number()),
+				paragraphs: v.optional(v.number()),
 			}),
 		),
 		deviceId: v.optional(v.string()),
@@ -108,6 +115,9 @@ export const upsert = mutation({
 				fontFamily: normalize.fontFamily(
 					args.fontFamily ?? defaults.fontFamily,
 				),
+				paragraphs: normalize.paragraphs(
+					args.paragraphs ?? defaults.paragraphs,
+				),
 			};
 			const serverVersions = Object.fromEntries(
 				fields.map((field) => [field, args[field] === undefined ? 0 : now]),
@@ -131,6 +141,7 @@ export const upsert = mutation({
 				contentWidthUpdatedAt: serverVersions.contentWidth,
 				themeUpdatedAt: serverVersions.theme,
 				fontFamilyUpdatedAt: serverVersions.fontFamily,
+				paragraphsUpdatedAt: serverVersions.paragraphs,
 				fieldDeviceIds,
 				updatedAt: now,
 			});
@@ -143,11 +154,14 @@ export const upsert = mutation({
 			contentWidth: existing.contentWidth,
 			theme: existing.theme,
 			fontFamily: existing.fontFamily ?? "sans",
+			paragraphs: existing.paragraphs ?? defaults.paragraphs,
 		};
 		const serverVersions = Object.fromEntries(
 			fields.map((field) => [
 				field,
-				existing[versionKeys[field]] ?? existing.updatedAt,
+				// Nobody has set the newest one in a row from before it existed.
+				existing[versionKeys[field]] ??
+					(field === "paragraphs" ? 0 : existing.updatedAt),
 			]),
 		) as SettingsVersions;
 		const accepted = Object.fromEntries(
