@@ -7,7 +7,7 @@ import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useStatusSync } from "../hooks/useStatusSync";
 import { authClient } from "../lib/auth-client";
-import { localCovers } from "../lib/covers";
+import { localCovers, readyCovers } from "../lib/covers";
 import {
 	db,
 	deleteLocalBook,
@@ -17,8 +17,9 @@ import {
 	removeLocalContent,
 } from "../lib/db";
 import { rewriteEpubForExport } from "../lib/exportEpub";
-import { useKeptQuery, useLastAnswer } from "../lib/keep";
+import { useKeptTable, useLastAnswer } from "../lib/keep";
 import { drawAhead } from "../lib/openBook/ahead";
+import { placeFrom } from "../lib/openBook/picture";
 import { bookProgress } from "../lib/progress";
 import { seedBookFromR2 } from "../lib/seedBook";
 import { groupBySeries } from "../lib/series";
@@ -83,10 +84,8 @@ export function Library() {
 	// Local-first: the shelf renders from IndexedDB when the server list is
 	// unavailable (offline); the remote list is authoritative when present.
 	const remoteBooks = useQuery(api.books.listByOwner, canQuery ? {} : "skip");
-	const localBooks = useKeptQuery("books", (own) => own.books.toArray());
-	const localProgress = useKeptQuery("progress", (own) =>
-		own.progress.toArray(),
-	);
+	const localBooks = useKeptTable("books");
+	const localProgress = useKeptTable("progress");
 	const shownBooks = useLastAnswer("books", remoteBooks);
 
 	useEffect(() => {
@@ -768,6 +767,17 @@ export function Library() {
 		return next;
 	}, [filteredBooks, progressByBookId, byRecent, sortBy]);
 
+	// Where someone stopped, to the line, if it was on this device.
+	const placeOfBook = useCallback(
+		(bookId: string) => {
+			const saved = localProgress?.find((p) => p.bookId === bookId);
+			return saved?.sectionIndex === progressByBookId.get(bookId)?.sectionIndex
+				? saved && placeFrom(saved)
+				: undefined;
+		},
+		[localProgress, progressByBookId],
+	);
+
 	// What to go on with: the books being read, or else some to begin.
 	const sceneBooks = useMemo((): SceneBook[] | undefined => {
 		// Before the progress is known, every book looks unread.
@@ -786,6 +796,7 @@ export function Library() {
 				book,
 				progress: progressByBookId.get(book._id)?.progress ?? 0,
 				sectionIndex: progressByBookId.get(book._id)?.sectionIndex ?? 0,
+				place: placeOfBook(book._id),
 			}));
 	}, [
 		books,
@@ -795,7 +806,18 @@ export function Library() {
 		statusOf,
 		byRecent,
 		progressByBookId,
+		placeOfBook,
 	]);
+
+	// The covers someone sees first.
+	const firstCovers = sortedBooks
+		.slice(0, 40)
+		.map((book) => coverUrls[book._id] ?? "")
+		.filter(Boolean)
+		.join(" ");
+	useEffect(() => {
+		readyCovers(firstCovers.split(" ").filter(Boolean));
+	}, [firstCovers]);
 
 	// Once the page has settled, so that picking another book shows it at once.
 	useEffect(() => {
@@ -804,12 +826,13 @@ export function Library() {
 		}
 		const settled = window.setTimeout(() => {
 			drawAhead(
-				sceneBooks.map(({ book, progress, sectionIndex }) => ({
+				sceneBooks.map(({ book, progress, sectionIndex, place }) => ({
 					bookId: book._id,
 					title: book.title,
 					chapters: book.sectionCount ?? 0,
 					sectionIndex,
 					progress,
+					place,
 				})),
 			);
 		}, 1500);

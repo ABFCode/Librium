@@ -98,6 +98,14 @@
 		bottom: auto;
 	}
 
+	/* The last one in the reader's bar: centred, it would stick out of the window
+	   and give the whole page a scrollbar. */
+	.reader-topbar > :last-child > .tooltip:last-child::after {
+		left: auto;
+		right: 0;
+		transform: none;
+	}
+
 	.tooltip:hover::after {
 		opacity: 1;
 		transform: translate(-50%, -2px);
@@ -105,6 +113,10 @@
 
 	.tooltip[data-tooltip-position="bottom"]:hover::after {
 		transform: translate(-50%, 2px);
+	}
+
+	.reader-topbar > :last-child > .tooltip:last-child:hover::after {
+		transform: translateY(2px);
 	}
 
 	.input {

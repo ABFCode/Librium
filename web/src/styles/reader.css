@@ -12,6 +12,11 @@
 		flex-direction: column;
 	}
 
+	/* Only when it takes a while. For a moment, empty is calmer. */
+	.reader-skeleton {
+		animation: wait-in 300ms 250ms both;
+	}
+
 	.reader-topbar {
 		display: flex;
 		align-items: center;

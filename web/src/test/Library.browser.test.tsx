@@ -344,8 +344,9 @@ describe("Library", () => {
 		const title = screen.getByRole("heading", { level: 1 });
 		await expect.element(title).toHaveTextContent("Middle Earth");
 		// The chapter's own name, because this device has it.
+		await expect.element(screen.getByText("The Half-Way House")).toBeVisible();
 		await expect
-			.element(screen.getByText("The Half-Way House, 50% read"))
+			.element(screen.getByText("50% read", { exact: true }))
 			.toBeVisible();
 		// The picture shows how far along the book is.
 		const picture = () =>

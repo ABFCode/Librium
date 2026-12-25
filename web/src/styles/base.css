@@ -31,6 +31,19 @@
 		box-sizing: border-box;
 	}
 
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation-duration: 160ms;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		::view-transition-group(*),
+		::view-transition-old(*),
+		::view-transition-new(*) {
+			animation: none;
+		}
+	}
+
 	body {
 		min-height: 100vh;
 		font-family: var(--font-body);

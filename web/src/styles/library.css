@@ -40,9 +40,21 @@
 		font-size: clamp(27px, 2.9vw, 42px);
 	}
 
+	/* Up to the book, too. */
+	.scene-now .scene-chapter {
+		display: -webkit-box;
+		flex: none;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		max-width: min(35vw, 490px);
+		margin: 8px 0 -6px;
+		line-height: 1.35;
+		white-space: normal;
+	}
+
 	.scene-now p {
 		overflow: hidden;
-		max-width: 40em;
+		max-width: min(35vw, 490px);
 		margin: 8px 0 18px;
 		font-size: 17px;
 		font-weight: 500;
@@ -632,7 +644,12 @@
 		/* Above the book here. */
 		.scene-now {
 			flex: none;
-			height: 190px;
+			height: 200px;
+		}
+
+		.scene-now .scene-chapter {
+			-webkit-line-clamp: 1;
+			max-width: none;
 		}
 
 		.scene-now h1 {

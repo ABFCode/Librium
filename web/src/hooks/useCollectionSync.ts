@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
 import { db, type LocalCollection } from "../lib/db";
-import { useKeptQuery } from "../lib/keep";
+import { useKeptTable } from "../lib/keep";
 import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
@@ -49,12 +49,8 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 		api.collections.listMembershipsByUser,
 		canQuery ? {} : "skip",
 	);
-	const localCollections = useKeptQuery("collections", (own) =>
-		own.collections.toArray(),
-	);
-	const localMemberships = useKeptQuery("collectionBooks", (own) =>
-		own.collectionBooks.toArray(),
-	);
+	const localCollections = useKeptTable("collections");
+	const localMemberships = useKeptTable("collectionBooks");
 
 	// ── Merge: collections ───────────────────────────────────────────────────
 	useEffect(() => {

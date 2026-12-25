@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 // The light is the app's theme everywhere outside the reader, which keeps its
 // own themes. It follows the clock unless this device was told otherwise.
@@ -51,8 +52,16 @@ export const setSkyChoice = (next: SkyChoice) => {
 	} catch {
 		// Storage unavailable: it lasts until the page closes.
 	}
-	for (const listener of listeners) {
-		listener();
+	const tell = () => {
+		for (const listener of listeners) {
+			listener();
+		}
+	};
+	// Everything changes colour together, instead of each part in its own time.
+	if (document.startViewTransition) {
+		document.startViewTransition(() => flushSync(tell));
+	} else {
+		tell();
 	}
 };
 
