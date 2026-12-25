@@ -87,7 +87,27 @@ test("a phone turns pages with a tap or a swipe", async ({ browser }) => {
 	await tap(page, 0.1);
 	await expect(pageNumber(page)).toHaveText(/^1 of/);
 
+	// Someone who taps quickly means every tap, also while a page still moves.
 	const touch = await context.newCDPSession(page);
+	for (let taps = 0; taps < 4; taps++) {
+		await touch.send("Input.dispatchTouchEvent", {
+			type: "touchStart",
+			touchPoints: [{ x: 350, y: 350 }],
+		});
+		await page.waitForTimeout(80);
+		await touch.send("Input.dispatchTouchEvent", {
+			type: "touchEnd",
+			touchPoints: [],
+		});
+	}
+	await expect(pageNumber(page)).toHaveText(/^5 of/);
+	await expect
+		.poll(() => text(page).evaluate((element) => element.scrollLeft))
+		.toBe(4 * 390);
+	for (let taps = 0; taps < 4; taps++) {
+		await tap(page, 0.1);
+	}
+	await expect(pageNumber(page)).toHaveText(/^1 of/);
 	const swipe = async (from: number, to: number) => {
 		const at = (x: number) => [{ x, y: 350 }];
 		await touch.send("Input.dispatchTouchEvent", {
