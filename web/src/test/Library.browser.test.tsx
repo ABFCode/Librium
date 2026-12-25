@@ -324,6 +324,8 @@ describe("Library", () => {
 			seen.add(cardTitles(again).join());
 		});
 		watch.observe(again.container, { childList: true, subtree: true });
+		// They may have been there before anyone watched.
+		seen.add(cardTitles(again).join());
 		await expect.poll(() => cardTitles(again)).toEqual(titles);
 		watch.disconnect();
 		seen.delete("");
