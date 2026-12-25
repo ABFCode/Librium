@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { anchorOffset, findAnchor, moveTo } from "../lib/readerAnchors";
+import {
+	anchorOffset,
+	findAnchor,
+	lastInView,
+	moveTo,
+} from "../lib/readerAnchors";
 
 // Real-layout tests for the anchor math behind progress saves, restore,
 // bookmarks, and search jumps. Regression history: pixel offsets didn't
@@ -112,6 +117,12 @@ describe("places in a chapter that scrolls", () => {
 		expect(top).toBe(5 * 100 + 100);
 	});
 
+	it("knows the last block on the screen", () => {
+		expect(lastInView(container)).toBe(2);
+		container.scrollTop = 510;
+		expect(lastInView(container)).toBe(8);
+	});
+
 	it("counts from below the bar that lies over the text", () => {
 		container.style.scrollPaddingTop = "40px";
 		expect(anchorOffset(container, { blockIndex: 5, fraction: 0 })).toBe(460);
@@ -172,6 +183,13 @@ describe("places in a chapter that is turned page by page", () => {
 		const { fraction } = findAnchor(container, 2 * WIDTH);
 		// 200 of it on the first page and 300 on the second.
 		expect(fraction).toBeCloseTo(0.5, 5);
+	});
+
+	it("knows the last block on a page", () => {
+		buildPages(Array(9).fill(100));
+		expect(lastInView(container)).toBe(2);
+		expect(lastInView(container, WIDTH)).toBe(5);
+		expect(lastInView(container, 2 * WIDTH)).toBe(8);
 	});
 
 	it("is finished on the last page", () => {

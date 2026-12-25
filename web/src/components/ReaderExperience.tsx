@@ -37,6 +37,7 @@ import {
 	type Anchor,
 	anchorOffset,
 	findAnchor,
+	lastInView,
 	moveTo,
 	offsetOf,
 	type Place,
@@ -286,6 +287,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const [page, setPage] = useState({ index: 0, count: 1 });
 	// The block on top, for the ribbon.
 	const [topBlock, setTopBlock] = useState(0);
+	// The one at the bottom. What is on the page is no secret to a search.
+	const [bottomBlock, setBottomBlock] = useState(0);
 	// Where to go in the chapter that is being fetched.
 	const pendingJump = useRef<Jump | null>(null);
 	// Where the reader was before going elsewhere to look something up.
@@ -296,9 +299,12 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// How long the text was when it was last placed.
 	const counted = useRef("");
 
-	const hold = useCallback((anchor: Anchor) => {
+	const hold = useCallback((anchor: Anchor, offset?: number) => {
 		held.current = anchor;
 		setTopBlock(anchor.blockIndex);
+		if (scroller.current) {
+			setBottomBlock(lastInView(scroller.current, offset));
+		}
 	}, []);
 
 	const showLine = useCallback((container: HTMLElement) => {
@@ -481,7 +487,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			const offset = index * pageWidth(container);
 			putAt.current = offset;
 			hasMoved.current = true;
-			hold(findAnchor(container, offset));
+			hold(findAnchor(container, offset), offset);
 			setPage((current) => ({ ...current, index }));
 			const isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 			moveTo(container, offset, isCalm ? "instant" : behavior);
@@ -873,11 +879,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// ── Search ─────────────────────────────────────────────────────────────
 	const [query, setQuery] = useState("");
 	// Going back to an old chapter doesn't hide what comes after it.
-	const furthest = cameFrom
-		? cameFrom.sectionIndex > activeIndex
-			? cameFrom
-			: { sectionIndex: activeIndex, blockIndex: topBlock }
-		: { sectionIndex: activeIndex, blockIndex: topBlock };
+	const here = { sectionIndex: activeIndex, blockIndex: bottomBlock };
+	const furthest =
+		cameFrom && cameFrom.sectionIndex > activeIndex ? cameFrom : here;
 	const { hits, isSearching } = useBookSearch({
 		bookId,
 		chapters,
