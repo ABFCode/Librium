@@ -127,6 +127,9 @@ describe("reading time", () => {
 	it("counts words, and signs where there are no spaces", () => {
 		expect(countWords("It began — slowly — to rain.")).toBe(7);
 		expect(countWords("山".repeat(100))).toBe(46);
+		expect(countWords("한".repeat(100))).toBe(46);
+		// Signs of a typeface's own, as ornaments are.
+		expect(countWords("rain \ue000 rain")).toBe(3);
 		expect(readingTime(2300)).toBe("10 min");
 		expect(readingTime(3)).toBe("1 min");
 		expect(readingTime(210_000)).toBe("15 h");

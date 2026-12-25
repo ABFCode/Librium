@@ -3,7 +3,7 @@ import { type Chapter, db } from "./db";
 
 // A Chinese or Japanese sign, or a Korean syllable, is read about twice as fast
 // as a word.
-const CJK = /[぀-ヿ㐀-鿿가-힯豈-﫿]/g;
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/g;
 const WORDS_A_MINUTE = 230;
 
 export const countWords = (text: string) => {
