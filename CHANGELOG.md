@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.23.1 - 2026-12-25
 - **Only the text moves on a phone.** With the browser's address bar showing, the whole reader could be dragged up a little, in Pages and in Scroll. Pulling down at the start of a chapter no longer reloads the page either.
 - **Nothing is cut off at the bottom of the reader.** The lines with the chapter and the time left were missing when you opened a book after scrolling down in the Library, because the address bar was gone by then.
 - **The line at the bottom works after a reload.** If the reader was the first thing to open, dragging the line to another chapter did nothing, and the chapter's name stayed on the page.
