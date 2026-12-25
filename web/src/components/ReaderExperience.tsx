@@ -284,6 +284,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// Where the view was put. Anywhere else, someone scrolled.
 	const putAt = useRef(0);
 	const hasMoved = useRef(false);
+	// In pages: one is on its way to putAt.
+	const isTurning = useRef(false);
 	const [page, setPage] = useState({ index: 0, count: 1 });
 	// The block on top, for the ribbon.
 	const [topBlock, setTopBlock] = useState(0);
@@ -348,6 +350,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			const offset = isEnd
 				? (count - 1) * width
 				: (anchorOffset(container, place) ?? 0);
+			isTurning.current = false;
 			moveTo(container, offset);
 			putAt.current = offsetOf(container);
 			barScroll.current = { last: putAt.current, turn: putAt.current };
@@ -490,6 +493,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			hold(findAnchor(container, offset), offset);
 			setPage((current) => ({ ...current, index }));
 			const isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+			isTurning.current = !isCalm && behavior === "smooth";
 			moveTo(container, offset, isCalm ? "instant" : behavior);
 			saveSoon();
 		},
@@ -693,10 +697,20 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			if (container.dataset.layout === "pages") {
 				// A page that turns, or the browser showing something it was asked to
 				// find. That may end between two pages.
+				if (Math.abs(offset - putAt.current) <= 1) {
+					isTurning.current = false;
+				}
 				window.clearTimeout(timer);
 				timer = window.setTimeout(() => {
 					const now = offsetOf(container);
-					if (!swipe.current?.isOn && Math.abs(now - putAt.current) > 1) {
+					if (swipe.current?.isOn || Math.abs(now - putAt.current) <= 1) {
+						return;
+					}
+					if (isTurning.current) {
+						// A busy phone let it stand still. It goes where it was going.
+						isTurning.current = false;
+						moveTo(container, putAt.current);
+					} else {
 						showPage(Math.round(now / pageWidth(container)), "instant");
 					}
 				}, 140);
@@ -767,6 +781,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			if (!now?.isOn) {
 				// A finger may have stopped a page on its way.
 				if (Math.abs(container.scrollLeft - putAt.current) > 1) {
+					isTurning.current = true;
 					moveTo(container, putAt.current, "smooth");
 				}
 				return;
@@ -804,7 +819,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				? {
 						x: event.clientX,
 						y: event.clientY,
-						at: Date.now(),
+						at: event.timeStamp,
 						offset: offsetOf(scroller.current),
 					}
 				: null;
@@ -817,7 +832,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		if (
 			!from ||
 			!scroller.current ||
-			Date.now() - from.at > 400 ||
+			event.timeStamp - from.at > 400 ||
 			// Not in pages: the last one may still be on its way, and someone who
 			// taps quickly means every tap.
 			(!isPaged && Math.abs(offsetOf(scroller.current) - from.offset) > 6) ||

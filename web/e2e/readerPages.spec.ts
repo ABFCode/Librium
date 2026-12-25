@@ -49,6 +49,39 @@ test("a chapter can be turned page by page", async ({ page }) => {
 	);
 	await expect(page.locator(".reader-turn.is-next")).toBeInViewport();
 
+	// A page that stands still on its way, as on a busy phone, still arrives.
+	const restsAt = (index: number) =>
+		expect
+			.poll(() =>
+				text(page).evaluate(
+					(element) =>
+						element.scrollLeft / element.getBoundingClientRect().width,
+				),
+			)
+			.toBeCloseTo(index, 1);
+	const moveTo = (pages: number) =>
+		text(page).evaluate(
+			(element, by) =>
+				element.scrollTo({
+					left: element.getBoundingClientRect().width * by,
+					behavior: "instant",
+				}),
+			pages,
+		);
+	await page.keyboard.press("Home");
+	await restsAt(0);
+	await page.keyboard.press("ArrowRight");
+	await moveTo(0.3);
+	await restsAt(1);
+	await expect(pageNumber(page)).toHaveText(`2 of ${count}`);
+	// The browser's own search shows what it found, wherever that is.
+	await moveTo(2.2);
+	await restsAt(2);
+	await expect(pageNumber(page)).toHaveText(`3 of ${count}`);
+	await page.keyboard.press("End");
+	await expect(pageNumber(page)).toHaveText(`${count} of ${count}`);
+	await restsAt(count - 1);
+
 	// On into the next chapter, and back to the last page of this one.
 	await page.keyboard.press(" ");
 	await chapterIs(page, /^Chapter II\./);
