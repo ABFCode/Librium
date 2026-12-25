@@ -671,7 +671,7 @@ describe("password links", () => {
 		expect((await accountOf(t, email)).isInvitePending).toBe(false);
 		await resend();
 		expect(sent[2].subject).toBe(RESET);
-		expect(sent[2].text).not.toContain("Hi");
+		expect(sent[2].text).toMatch(/^Someone asked/);
 		expect(await setPassword(t, lastToken())).toEqual({ status: true });
 	});
 
