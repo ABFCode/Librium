@@ -7,6 +7,7 @@
 - **Searching looks through every shelf**, not only the one that is open. The page keeps its shape while it loads instead of saying "Loading…".
 - **Adding books starts by itself.** Drop files or a folder anywhere on the page. Each file is a plain cover until its own is found, and you can open a book as soon as it is ready while the rest keep coming. More can be added meanwhile, and a file that failed can be tried again.
 - **The front page and signing in** share the new look, and the front page has the form on it. Signing out leads straight to it.
+- **Signing in keeps what you typed.** If your last session had ended, the form could empty itself while you were typing.
 - **Renaming a bookmark changes that bookmark.** It used to be replaced by a new one, so another device could show both names for a moment, renaming it on two offline devices left two bookmarks, and it moved to the end of the list.
 
 ## 0.22.0 - 2026-12-24

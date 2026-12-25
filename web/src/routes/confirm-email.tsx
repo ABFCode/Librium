@@ -11,7 +11,7 @@ export const Route = createFileRoute("/confirm-email")({
 		token: typeof search.token === "string" ? search.token : undefined,
 	}),
 	component: ConfirmEmail,
-	staticData: { scene: true },
+	staticData: { scene: true, gate: true },
 });
 
 function ConfirmEmail() {

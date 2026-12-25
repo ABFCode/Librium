@@ -21,6 +21,8 @@ declare module "@tanstack/react-router" {
 		chrome?: boolean;
 		// The page starts with a picture, which the header lies on.
 		scene?: boolean;
+		// For people who aren't signed in: it uses nothing of an account.
+		gate?: boolean;
 	}
 }
 
@@ -36,6 +38,10 @@ function RootLayout() {
 	const isOverScene = useRouterState({
 		select: (state) =>
 			state.matches.some((match) => match.staticData.scene === true),
+	});
+	const isGate = useRouterState({
+		select: (state) =>
+			state.matches.some((match) => match.staticData.gate === true),
 	});
 	// The reader has no header and its own themes.
 	const sky = useSky();
@@ -53,7 +59,7 @@ function RootLayout() {
 					>["authClient"]
 				}
 			>
-				<LocalDatabaseBoundary>
+				<LocalDatabaseBoundary isGate={isGate}>
 					{hideChrome ? null : <Header isOverScene={isOverScene} />}
 					<Outlet />
 				</LocalDatabaseBoundary>

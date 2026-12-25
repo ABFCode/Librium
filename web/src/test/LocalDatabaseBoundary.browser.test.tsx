@@ -74,6 +74,29 @@ describe("LocalDatabaseBoundary account lifecycle", () => {
 		expect(localStorage.getItem("librium:activeLocalUser")).toBe(USER);
 	});
 
+	it.each([true, false])(
+		"when a remembered session turns out to be over, what was typed stays: %s",
+		async (isGate) => {
+			localStorage.setItem("librium:activeLocalUser", USER);
+			store.set(loading);
+			const screen = await render(
+				<LocalDatabaseBoundary isGate={isGate}>
+					<input aria-label="Email" />
+				</LocalDatabaseBoundary>,
+			);
+			const email = screen.getByLabelText("Email");
+			await email.fill("someone@example.com");
+			store.set(signedOut);
+			await expect
+				.poll(() => localStorage.getItem("librium:activeLocalUser"))
+				.toBeNull();
+			// Elsewhere the page starts again, on the right database.
+			await expect
+				.element(email)
+				.toHaveValue(isGate ? "someone@example.com" : "");
+		},
+	);
+
 	it("tears the database down when the session ends (any sign-out path)", async () => {
 		await render(
 			<LocalDatabaseBoundary>

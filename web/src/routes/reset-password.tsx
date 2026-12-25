@@ -12,7 +12,7 @@ export const Route = createFileRoute("/reset-password")({
 		error: typeof search.error === "string" ? search.error : undefined,
 	}),
 	component: ResetPassword,
-	staticData: { scene: true },
+	staticData: { scene: true, gate: true },
 });
 
 function ResetPassword() {

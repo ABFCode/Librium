@@ -4,7 +4,7 @@ import { SignInForm } from "../components/SignInForm";
 
 export const Route = createFileRoute("/sign-in")({
 	component: SignIn,
-	staticData: { scene: true },
+	staticData: { scene: true, gate: true },
 });
 
 function SignIn() {
