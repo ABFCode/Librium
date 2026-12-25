@@ -3,7 +3,7 @@
 // account, and another account starts with nothing.
 import { liveQuery, type Subscription } from "dexie";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { localCovers, readyCovers } from "./covers";
+import { knownCovers, readyCovers } from "./covers";
 import { db, type LibriumDatabase, type LocalBook } from "./db";
 
 type Watched = {
@@ -22,6 +22,7 @@ export const forgetKept = () => {
 	}
 	watched = new Map();
 	answers = new Map();
+	answersOwner = "";
 	owner = db.name;
 };
 const check = () => {
@@ -100,11 +101,59 @@ export const warmLibrary = () => {
 	const ready = () => {
 		if (books.value) {
 			books.listeners.delete(ready);
-			readyCovers(Object.values(localCovers(books.value as LocalBook[])));
+			readyCovers(Object.values(knownCovers(books.value as LocalBook[])));
 		}
 	};
 	books.listeners.add(ready);
 	ready();
+};
+
+// Answers are kept on this device as well, for the first moment after the page is
+// opened.
+let hasAnswers = false;
+let answersOwner = "";
+const answerListeners = new Set<() => void>();
+const loadAnswers = () => {
+	check();
+	if (answersOwner === db.name) {
+		return;
+	}
+	const own = db;
+	answersOwner = own.name;
+	hasAnswers = false;
+	void own.answers
+		.toArray()
+		.then((rows) => {
+			if (own.name !== db.name) {
+				return;
+			}
+			for (const { key, value } of rows) {
+				if (!answers.has(key)) {
+					answers.set(key, value);
+				}
+			}
+		})
+		.catch(() => {
+			// Then the page waits for the server.
+		})
+		.finally(() => {
+			if (own.name === db.name) {
+				hasAnswers = true;
+				for (const listener of answerListeners) {
+					listener();
+				}
+			}
+		});
+};
+const onAnswers = (listener: () => void) => {
+	answerListeners.add(listener);
+	return () => answerListeners.delete(listener);
+};
+
+/** Whether it is known what the server said last. */
+export const useHasAnswers = () => {
+	loadAnswers();
+	return useSyncExternalStore(onAnswers, () => hasAnswers);
 };
 
 /**
@@ -115,10 +164,13 @@ export const useLastAnswer = <T>(
 	key: string,
 	answer: T | undefined,
 ): T | undefined => {
-	check();
+	useHasAnswers();
 	useEffect(() => {
 		if (answer !== undefined) {
 			answers.set(key, answer);
+			void db.answers.put({ key, value: answer }).catch(() => {
+				// No room: next time the page waits for the server.
+			});
 		}
 	}, [key, answer]);
 	return answer ?? (answers.get(key) as T | undefined);

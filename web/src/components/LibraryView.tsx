@@ -1,5 +1,12 @@
 import { useAction, useConvex, useConvexAuth, useQuery } from "convex/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { api } from "../../convex/_generated/api";
 import { useCollectionSync } from "../hooks/useCollectionSync";
 import { useDismissable } from "../hooks/useDismissable";
@@ -7,7 +14,13 @@ import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useStatusSync } from "../hooks/useStatusSync";
 import { authClient } from "../lib/auth-client";
-import { localCovers, readyCovers } from "../lib/covers";
+import {
+	coverRound,
+	fetchCovers,
+	knownCovers,
+	onCover,
+	readyCovers,
+} from "../lib/covers";
 import {
 	db,
 	deleteLocalBook,
@@ -17,7 +30,7 @@ import {
 	removeLocalContent,
 } from "../lib/db";
 import { rewriteEpubForExport } from "../lib/exportEpub";
-import { useKeptTable, useLastAnswer } from "../lib/keep";
+import { useHasAnswers, useKeptTable, useLastAnswer } from "../lib/keep";
 import { drawAhead } from "../lib/openBook/ahead";
 import { placeFrom } from "../lib/openBook/picture";
 import { bookProgress } from "../lib/progress";
@@ -87,6 +100,7 @@ export function Library() {
 	const localBooks = useKeptTable("books");
 	const localProgress = useKeptTable("progress");
 	const shownBooks = useLastAnswer("books", remoteBooks);
+	const hasAnswers = useHasAnswers();
 
 	useEffect(() => {
 		const userId = authSession?.user?.id;
@@ -106,7 +120,8 @@ export function Library() {
 		if (remoteBooks) {
 			return remoteBooks as LibraryBook[];
 		}
-		if (localBooks === undefined) {
+		// This device's own dates would put them in another order for a moment.
+		if (localBooks === undefined || !hasAnswers) {
 			return undefined;
 		}
 		if (shownBooks) {
@@ -128,7 +143,14 @@ export function Library() {
 		}
 		// Empty local shelf: online, wait for the server; offline, show empty.
 		return canQuery ? undefined : [];
-	}, [remoteBooks, shownBooks, localBooks, localProgress, canQuery]);
+	}, [
+		remoteBooks,
+		shownBooks,
+		hasAnswers,
+		localBooks,
+		localProgress,
+		canQuery,
+	]);
 
 	const progressEntries = useLastAnswer(
 		"progress",
@@ -344,28 +366,45 @@ export function Library() {
 	}, []);
 
 	// Covers: from this device, and from the server only for the rest.
-	const localCoverUrls = useMemo(
-		() => localCovers(localBooks ?? []),
-		[localBooks],
-	);
-
-	const missingCoverIds = useMemo(
-		() => (books ?? []).map((b) => b._id).filter((id) => !localCoverUrls[id]),
-		[books, localCoverUrls],
-	);
-	const remoteCoverUrls = useLastAnswer(
-		"covers",
-		useQuery(
-			api.books.getCoverUrls,
-			canQuery && missingCoverIds.length > 0
-				? { bookIds: missingCoverIds as never }
-				: "skip",
-		),
-	);
+	const round = useSyncExternalStore(onCover, coverRound);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a cover that came in is one more to show
 	const coverUrls = useMemo(
-		() => ({ ...(remoteCoverUrls ?? {}), ...localCoverUrls }),
-		[remoteCoverUrls, localCoverUrls],
+		() => knownCovers(localBooks ?? []),
+		[localBooks, round],
 	);
+	// Which covers the server is asked for. It grows, but it doesn't shrink with
+	// every cover that comes in, or each of them would be a new question.
+	const [asked, setAsked] = useState<string[]>([]);
+	useEffect(() => {
+		if (!remoteBooks || localBooks === undefined) {
+			return;
+		}
+		const known = new Set(asked);
+		const more = remoteBooks
+			.map((book) => book._id as string)
+			.filter((id) => !coverUrls[id] && !known.has(id));
+		if (more.length > 0) {
+			setAsked([...asked, ...more]);
+		}
+	}, [remoteBooks, localBooks, coverUrls, asked]);
+	const remoteCoverUrls = useQuery(
+		api.books.getCoverUrls,
+		canQuery && asked.length > 0 ? { bookIds: asked as never } : "skip",
+	);
+	useEffect(() => {
+		if (!remoteCoverUrls || !remoteBooks) {
+			return;
+		}
+		// The version is how a cover that was replaced later is noticed.
+		fetchCovers(
+			remoteBooks.flatMap(({ _id, coverUpdatedAt }) => {
+				const url = remoteCoverUrls[_id];
+				return url && !coverUrls[_id]
+					? [{ bookId: _id as string, url, version: coverUpdatedAt }]
+					: [];
+			}),
+		);
+	}, [remoteCoverUrls, remoteBooks, coverUrls]);
 
 	// Reconcile local ↔ remote: purge local copies of books deleted elsewhere,
 	// and cache-fill shelf rows for books imported on another device.
@@ -483,46 +522,6 @@ export function Library() {
 		});
 	}, []);
 
-	// Cache-fill remote covers into IndexedDB so the shelf has art offline.
-	useEffect(() => {
-		if (!remoteCoverUrls) {
-			return;
-		}
-		// Stamp the fetched blob with the server's cover version so a later
-		// replacement (coverUpdatedAt bump) is detectable as stale.
-		const coverStampById = new Map(
-			(remoteBooks ?? []).map((b) => [b._id as string, b.coverUpdatedAt]),
-		);
-		let cancelled = false;
-		void (async () => {
-			for (const [bookId, url] of Object.entries(remoteCoverUrls)) {
-				if (cancelled || !url) {
-					continue;
-				}
-				try {
-					const row = await libraryDb.books.get(bookId);
-					if (!row || row.coverBlob) {
-						continue;
-					}
-					const res = await fetch(url);
-					if (!res.ok) {
-						continue;
-					}
-					const blob = await res.blob();
-					await libraryDb.books.update(bookId, {
-						coverBlob: blob,
-						coverType: blob.type || undefined,
-						coverVersion: coverStampById.get(bookId),
-					});
-				} catch {
-					// Offline or transient — retried next visit.
-				}
-			}
-		})();
-		return () => {
-			cancelled = true;
-		};
-	}, [remoteCoverUrls, remoteBooks]);
 	const [query, setQuery] = useState("");
 	const [sortBy, setSortBy] = usePersistedState<LibrarySort>(
 		"library:order",

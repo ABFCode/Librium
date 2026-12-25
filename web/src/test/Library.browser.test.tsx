@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
 import { api } from "../../convex/_generated/api";
 import { Library } from "../components/LibraryView";
+import { forgetCovers } from "../lib/covers";
 import { db } from "../lib/db";
 import { forgetKept } from "../lib/keep";
 import { pickBook } from "../lib/openBook/picked";
@@ -128,6 +129,7 @@ const cardTitles = (screen: { container: HTMLElement }) =>
 describe("Library", () => {
 	beforeEach(async () => {
 		forgetKept();
+		forgetCovers();
 		pickBook(null);
 		localStorage.clear();
 		useQueryMock.mockClear();
@@ -299,6 +301,33 @@ describe("Library", () => {
 		expect(cardTitles(again)).toEqual(titles);
 		expect(again.container.querySelector("h1")?.textContent).toBe(open);
 		expect(again.container.querySelector(".book-placeholder")).toBeNull();
+		if (base) {
+			useQueryMock.mockImplementation(base);
+		}
+	});
+
+	it("keeps the server's order right after the page is opened again", async () => {
+		const first = await render(<Library />);
+		await expect.poll(() => cardTitles(first).length).toBeGreaterThan(1);
+		const titles = cardTitles(first);
+		await expect.poll(() => db.answers.count()).toBeGreaterThan(1);
+		await first.unmount();
+
+		// Everything in memory is gone, and the server hasn't answered. What this
+		// device itself knows would be in another order.
+		forgetKept();
+		const seen = new Set<string>();
+		const base = useQueryMock.getMockImplementation();
+		useQueryMock.mockImplementation(() => undefined);
+		const again = await render(<Library />);
+		const watch = new MutationObserver(() => {
+			seen.add(cardTitles(again).join());
+		});
+		watch.observe(again.container, { childList: true, subtree: true });
+		await expect.poll(() => cardTitles(again)).toEqual(titles);
+		watch.disconnect();
+		seen.delete("");
+		expect([...seen]).toEqual([titles.join()]);
 		if (base) {
 			useQueryMock.mockImplementation(base);
 		}
