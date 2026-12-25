@@ -13,7 +13,7 @@ describe("parseEpubOffThread (fallback path)", () => {
 		const payload = await parseEpubOffThread(buildFixtureEpub());
 		expect(payload.metadata.title).toBe("E2E Fixture");
 		expect(payload.sections.length).toBeGreaterThan(0);
-		expect(payload.chunks.length).toBeGreaterThan(0);
+		expect(payload.sectionBlocks.length).toBeGreaterThan(0);
 	});
 
 	it("keeps the caller's bytes usable after parsing", async () => {

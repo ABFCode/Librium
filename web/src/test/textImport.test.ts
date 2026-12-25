@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isTextImport } from "../lib/convertTextOffThread";
 import { parseEpubToPayload } from "../lib/epub";
 import { convertTextToEpub } from "../lib/textToEpubCore";
+import { payloadText } from "./corpusFixtures";
 
 // Round-trip: a .txt/.md webnovel rip converted by spine's text ingestion
 // must come back through Librium's own parse pipeline as a coherent book —
@@ -35,7 +36,7 @@ describe("convertTextToEpub", () => {
 			"Chapter 2",
 			"Chapter 3",
 		]);
-		const text = payload.chunks.map((c) => c.content).join("");
+		const text = payloadText(payload);
 		expect(text).toContain("sect elder");
 		expect(text).toContain("breakthrough");
 	});

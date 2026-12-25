@@ -137,6 +137,35 @@ describe("content idempotency", () => {
 	});
 });
 
+describe("chapter count", () => {
+	test("a book read again can turn out to have more chapters", async () => {
+		const { t, as } = await seed();
+		const bookId = await register(as, 100);
+		let baseServerTime = 0;
+		const progress = async (lastSectionIndex: number) => {
+			const saved = await as.mutation(api.userBooks.updateProgress, {
+				bookId,
+				lastSectionIndex,
+				baseServerTime,
+			});
+			baseServerTime = saved.serverTime;
+			return saved.lastSectionIndex;
+		};
+		expect(await progress(30)).toBe(0);
+		await as.mutation(api.books.setSectionCount, { bookId, sectionCount: 46 });
+		expect(await progress(30)).toBe(30);
+
+		await expect(
+			as.mutation(api.books.setSectionCount, { bookId, sectionCount: 0 }),
+		).rejects.toThrow("Invalid chapter count");
+		await expect(
+			t
+				.withIdentity({ subject: "someone-else" })
+				.mutation(api.books.setSectionCount, { bookId, sectionCount: 2 }),
+		).rejects.toThrow();
+	});
+});
+
 describe("quota invariant under arbitrary interleavings", () => {
 	test("attached total never exceeds the limit; rejections change nothing; deletes free space", async () => {
 		await fc.assert(

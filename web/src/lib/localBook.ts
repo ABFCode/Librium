@@ -1,4 +1,4 @@
-import { contentTypeFromHref } from "@abfcode/spine";
+import { mediaTypeFromHref } from "@abfcode/spine";
 import type { parseEpubToPayload } from "./epub";
 
 type EpubPayload = ReturnType<typeof parseEpubToPayload>;
@@ -35,7 +35,7 @@ export function payloadToLocalBookInput(bookId: string, payload: EpubPayload) {
 		images: payload.images.map((img) => {
 			const ct =
 				img.contentType ||
-				contentTypeFromHref(img.href) ||
+				mediaTypeFromHref(img.href) ||
 				"application/octet-stream";
 			return {
 				href: img.href,
