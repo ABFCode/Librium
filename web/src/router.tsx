@@ -11,7 +11,11 @@ export const router = createRouter({
 	defaultPreload: "intent",
 	defaultPreloadStaleTime: 0,
 	// One page fades into the next. See ::view-transition in base.css.
-	defaultViewTransition: true,
+	// Not for a search or a tab, nor for the first page.
+	defaultViewTransition: {
+		types: ({ fromLocation, pathChanged }) =>
+			fromLocation && pathChanged ? [] : false,
+	},
 });
 
 // Register the router instance for type safety
