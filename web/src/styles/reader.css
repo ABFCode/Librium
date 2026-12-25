@@ -1,6 +1,19 @@
 /* The reader: a book's text and little else. It fills the window, and its bars lie
    over the text. Its colours are the page's own, see base.css. */
 @layer components {
+	/* Nothing but the text moves here. Elsewhere a page is at least as tall as a
+	   phone's screen without the address bar. With it, that leaves a little to
+	   scroll, and here the whole reader would slide under the finger. Only the
+	   reader has no sky. */
+	html:has(> body:not([data-sky])),
+	body:not([data-sky]) {
+		height: 100%;
+		min-height: 0;
+		overflow: hidden;
+		/* Nor does pulling down at the start of a chapter load the page again. */
+		overscroll-behavior: none;
+	}
+
 	.reader-shell {
 		/* As tall as Android's address bar at the bottom gets, so that nothing moves
 		   when that goes. Browsers without it get what an iPhone needs. */
@@ -13,6 +26,8 @@
 		/* Not hidden: a browser may scroll that, to reach a field in a panel that is
 		   still on its way in, and everything would stay out of place. */
 		overflow: clip;
+		/* Two quick taps are two taps, and don't zoom in. */
+		touch-action: manipulation;
 		background: var(--bg);
 	}
 
@@ -318,6 +333,7 @@
 		position: relative;
 		height: 100%;
 		overflow: hidden auto;
+		touch-action: pan-y pinch-zoom;
 		padding: 104px 24px 0;
 		/* Below the bar, where reading begins. Places are counted from here. */
 		scroll-padding-top: 84px;
@@ -563,7 +579,7 @@
 		overflow: hidden;
 		padding: 84px calc(var(--gap) / 2) 92px;
 		scroll-padding: 0;
-		touch-action: pan-y pinch-zoom;
+		touch-action: pinch-zoom;
 	}
 
 	.reader-main-scroll[data-layout="pages"].is-spread {
@@ -629,9 +645,12 @@
 		container-type: size;
 	}
 
+	/* As high as a page at most. By its width, so that it keeps its shape, and its
+	   room before it is loaded. */
 	[data-layout="pages"] .reader-image {
-		width: auto;
-		max-height: calc(100cqh - 230px);
+		--highest: calc(100cqh - 230px);
+		max-width: min(100%, var(--highest) * var(--ratio, 1));
+		max-height: var(--highest);
 		margin-inline: auto;
 	}
 

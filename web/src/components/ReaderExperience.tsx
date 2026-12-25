@@ -241,7 +241,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		() => chapterOpening(shownSection?.title ?? "", blocks ?? []),
 		[shownSection?.title, blocks],
 	);
-	const imageUrls = useChapterImages(bookId, blocks);
+	const images = useChapterImages(bookId, blocks);
 
 	const chapterTitle = sections?.[activeIndex]?.title;
 	// So that the library has the chapter's name at once on the way back.
@@ -608,6 +608,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		isSpread,
 		keepPlace,
 	]);
+
+	// The pictures get their room a moment after the text.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: when they come
+	useLayoutEffect(() => {
+		if (placedSection.current && (isPaged || !hasMoved.current)) {
+			keepPlace();
+		}
+	}, [images]);
 
 	const isScrollerThere = effectiveProgress !== undefined || !sectionId;
 	// A typeface that arrives late changes them, too. Safari doesn't say when, so
@@ -1235,7 +1243,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								{blocks && hasText ? (
 									<ReaderBlocks
 										blocks={blocks}
-										imageUrls={imageUrls}
+										images={images}
 										skip={opening.skip}
 										activeSectionHref={shownSection?.href}
 										sectionLinkIndex={sectionLinkIndex}

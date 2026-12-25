@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import type { BlockPayload, InlinePayload } from "../lib/blockText";
 import { db } from "../lib/db";
+import { type ImageSize, imageSize } from "../lib/imageSize";
+
+export type ChapterImage = { url: string; size?: ImageSize };
 
 const sourcesOf = (blocks: BlockPayload[]) => {
 	const inlines = blocks.flatMap((block): InlinePayload[] => [
@@ -20,34 +23,41 @@ const sourcesOf = (blocks: BlockPayload[]) => {
 	];
 };
 
-/** Addresses for the pictures of a chapter, by their path in the book. */
+/**
+ * The pictures of a chapter, by their path in the book. With their size, so that
+ * each has its room before it is loaded and no text moves when it is.
+ */
 export const useChapterImages = (
 	bookId: string,
 	blocks: BlockPayload[] | null,
 ) => {
-	const [urls, setUrls] = useState<Record<string, string>>({});
+	const [images, setImages] = useState<Record<string, ChapterImage>>({});
 	useEffect(() => {
 		let isGone = false;
 		const created: string[] = [];
 		const sources = sourcesOf(blocks ?? []);
 		if (sources.length === 0) {
-			setUrls({});
+			setImages({});
 			return;
 		}
 		void db.images
 			.bulkGet(sources.map((href): [string, string] => [bookId, href]))
-			.then((rows) => {
+			.then(async (rows) => {
+				const sizes = await Promise.all(
+					rows.map((row) => row && imageSize(row.blob)),
+				);
 				if (isGone) {
 					return;
 				}
-				const next: Record<string, string> = {};
+				const next: Record<string, ChapterImage> = {};
 				rows.forEach((row, i) => {
 					if (row) {
-						next[sources[i]] = URL.createObjectURL(row.blob);
-						created.push(next[sources[i]]);
+						const url = URL.createObjectURL(row.blob);
+						created.push(url);
+						next[sources[i]] = { url, size: sizes[i] };
 					}
 				});
-				setUrls(next);
+				setImages(next);
 			})
 			// Without a database the chapter has no pictures.
 			.catch(() => {});
@@ -58,5 +68,5 @@ export const useChapterImages = (
 			}
 		};
 	}, [blocks, bookId]);
-	return urls;
+	return images;
 };

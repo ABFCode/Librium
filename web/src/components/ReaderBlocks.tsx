@@ -1,5 +1,6 @@
-import type { JSX, ReactNode } from "react";
+import type { CSSProperties, JSX, ReactNode } from "react";
 import { memo } from "react";
+import type { ChapterImage } from "../hooks/useChapterImages";
 import {
 	type BlockPayload,
 	type InlinePayload,
@@ -14,8 +15,8 @@ import { resolveInternalSectionId } from "../lib/readerLinks";
 
 type ReaderBlocksProps = {
 	blocks: BlockPayload[];
-	// Object URLs keyed by archive-relative image href (or undefined offline).
-	imageUrls?: Record<string, string>;
+	// By their path in the book.
+	images?: Record<string, ChapterImage>;
 	// Blocks at the start that the chapter's title stands in for.
 	skip?: number;
 	// For resolving relative internal links.
@@ -49,12 +50,12 @@ function wrapInlineStyles(inline: InlinePayload, node: ReactNode): ReactNode {
 }
 
 // memo: every prop is referentially stable across the reader's chrome
-// show/hide toggle (blocks/imageUrls are per-section state, sectionLinkIndex
+// show/hide toggle (blocks/images are per-section state, sectionLinkIndex
 // is memoized, the navigate callback is a setState) — without this, each
 // chrome flip re-rendered the whole chapter's block tree for nothing.
 export const ReaderBlocks = memo(function ReaderBlocks({
 	blocks,
-	imageUrls,
+	images,
 	skip = 0,
 	activeSectionHref,
 	sectionLinkIndex,
@@ -109,24 +110,21 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 					);
 				}
 				case "image": {
-					const src = inline.src ? imageUrls?.[inline.src] : undefined;
-					if (!src) {
+					const image = inline.src ? images?.[inline.src] : undefined;
+					if (!image) {
 						return null;
 					}
-					const width =
-						inline.width && inline.width > 0 ? inline.width : undefined;
-					const height =
-						inline.height && inline.height > 0 ? inline.height : undefined;
+					const { url, size } = image;
 					return (
 						<img
 							key={key}
-							src={src}
+							src={url}
 							alt={inline.alt ?? ""}
-							width={width}
-							height={height}
+							width={size?.width}
+							height={size?.height}
 							style={
-								width && height
-									? { aspectRatio: `${width}/${height}` }
+								size
+									? ({ "--ratio": size.width / size.height } as CSSProperties)
 									: undefined
 							}
 							className="reader-image"
