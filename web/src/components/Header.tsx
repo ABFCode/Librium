@@ -10,14 +10,22 @@ import { Icon } from "./Icon";
 type HeaderProps = {
 	// Lies on top of the page's picture instead of above the page.
 	isOverScene?: boolean;
+	// Only people who are signed in get to see this page.
+	isForMembers?: boolean;
 };
 
-export default function Header({ isOverScene = false }: HeaderProps) {
+export default function Header({
+	isOverScene = false,
+	isForMembers = false,
+}: HeaderProps) {
 	const { data: session, isPending } = authClient.useSession();
 	const user = session?.user;
 	// Someone who was signed in here most likely still is. Saying "Sign in" until
 	// the server answers would flash by on every visit.
-	const isMember = Boolean(user) || (isPending && activeLocalUserId() !== null);
+	const isMember =
+		Boolean(user) ||
+		isForMembers ||
+		(isPending && activeLocalUserId() !== null);
 	const { isAuthenticated } = useConvexAuth();
 	const ensureViewer = useMutation(api.users.ensureViewer);
 	// No sign-up link unless it is known to be open.

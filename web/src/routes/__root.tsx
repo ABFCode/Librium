@@ -70,7 +70,12 @@ function RootLayout() {
 				}
 			>
 				<LocalDatabaseBoundary isGate={isGate}>
-					{hideChrome ? null : <Header isOverScene={isOverScene} />}
+					{hideChrome ? null : (
+						<Header
+							isOverScene={isOverScene}
+							isForMembers={isOverScene && !isGate}
+						/>
+					)}
 					<Outlet />
 				</LocalDatabaseBoundary>
 			</ConvexBetterAuthProvider>

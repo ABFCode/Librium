@@ -6,6 +6,9 @@
 - **Moving around is calm.** The library is there as you left it when you come back, instead of building itself up again, and nothing moves or changes size when you pick another book.
 - **Books open in one go.** The text and your place are fetched while you point at a book, so the reader is complete when it appears, in your own text size and typeface from the start. A novel of thousands of chapters no longer reads all of its text to list their names.
 - **Turning a chapter is a single change.** The old chapter used to jump back to its beginning for a moment first.
+- **Hundreds of books don't hold up the page.** Coming back, clearing a search, switching to the list and selecting are instant with a large library, too.
+- **Covers are fetched once and kept.** On a device that didn't add the books itself, they were downloaded again and again, some were never kept, and a book could lose its cover when it was opened. The books also stay in the same order after a reload.
+- **Books open in a private tab in Safari**, without their pictures, because nothing there can keep files.
 - **Pages fade into each other**, and so does switching between sun and lamp.
 - **Less to look at.** Sorting is one menu, with "Recently added" and "Length" as new choices. Account, light, installing and signing out are behind your initial. "Select all" does what the separate buttons for downloading, exporting or deleting everything did. "Want to read" is now "Not started" and "Abandoned" is "Dropped".
 - **Searching looks through every shelf**, not only the one that is open. The page keeps its shape while it loads instead of saying "Loading…".
