@@ -1,28 +1,26 @@
 import { useSyncExternalStore } from "react";
 
-// The sky is the app's theme everywhere outside the reader, which keeps its own
-// themes. It follows the clock unless this device was told otherwise.
-export const SKIES = ["dawn", "day", "dusk", "night"] as const;
+// The light is the app's theme everywhere outside the reader, which keeps its
+// own themes. It follows the clock unless this device was told otherwise.
+export const SKIES = ["day", "night"] as const;
 export type Sky = (typeof SKIES)[number];
 export type SkyChoice = Sky | "auto";
 
 const STORAGE_KEY = "librium:sky";
 const RECHECK_MS = 60_000;
 
-export const skyAt = (hour: number): Sky => {
-	if (hour < 5 || hour >= 20) {
-		return "night";
-	}
-	return hour < 9 ? "dawn" : hour < 17 ? "day" : "dusk";
-};
+export const skyAt = (hour: number): Sky =>
+	hour >= 6 && hour < 18 ? "day" : "night";
 
-const isChoice = (value: string | null): value is SkyChoice =>
-	value === "auto" || SKIES.some((sky) => sky === value);
+export const choiceFrom = (saved: string | null): SkyChoice => {
+	// There used to be four.
+	const choice = saved === "dawn" ? "day" : saved === "dusk" ? "night" : saved;
+	return SKIES.find((sky) => sky === choice) ?? "auto";
+};
 
 const readChoice = (): SkyChoice => {
 	try {
-		const saved = localStorage.getItem(STORAGE_KEY);
-		return isChoice(saved) ? saved : "auto";
+		return choiceFrom(localStorage.getItem(STORAGE_KEY));
 	} catch {
 		return "auto";
 	}

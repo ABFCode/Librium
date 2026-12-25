@@ -76,7 +76,7 @@ describe("Header", () => {
 		await expect.element(screen.getByText("Sign out")).toBeVisible();
 	});
 
-	it("remembers the sky chosen from the account menu", async () => {
+	it("remembers the light chosen from the account menu", async () => {
 		sessionUser = { email: "reader@example.com" };
 		const screen = await render(<Header />);
 		await screen.getByRole("button", { name: "Your account" }).click();
@@ -84,11 +84,11 @@ describe("Header", () => {
 			.element(screen.getByRole("button", { name: "Real time" }))
 			.toHaveAttribute("aria-pressed", "true");
 
-		await screen.getByRole("button", { name: "Dusk" }).click();
+		await screen.getByRole("button", { name: "Lamplight" }).click();
 		await expect
-			.element(screen.getByRole("button", { name: "Dusk" }))
+			.element(screen.getByRole("button", { name: "Lamplight" }))
 			.toHaveAttribute("aria-pressed", "true");
-		expect(localStorage.getItem("librium:sky")).toBe("dusk");
+		expect(localStorage.getItem("librium:sky")).toBe("night");
 		await screen.getByRole("button", { name: "Real time" }).click();
 	});
 });

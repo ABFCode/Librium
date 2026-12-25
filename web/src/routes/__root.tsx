@@ -19,7 +19,7 @@ import { applySky, useSky } from "../lib/sky";
 declare module "@tanstack/react-router" {
 	interface StaticDataRouteOption {
 		chrome?: boolean;
-		// The page starts with a landscape, which the header lies on.
+		// The page starts with a picture, which the header lies on.
 		scene?: boolean;
 	}
 }

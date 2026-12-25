@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { Cover } from "../components/BookCard";
 import { Icon } from "../components/Icon";
-import { Landscape } from "../components/Landscape";
+import { StillBook } from "../components/OpenBook";
 import { RequireAuth } from "../components/RequireAuth";
 import { useImportFlow } from "../hooks/useImportFlow";
 import { filesFromDataTransfer } from "../lib/fileTree";
@@ -21,7 +21,9 @@ function ImportPage() {
 		<RequireAuth
 			fallback={
 				<div className="scene is-full">
-					<Landscape view="welcome" />
+					<div className="scene-picture" aria-hidden="true">
+						<StillBook view="full" />
+					</div>
 				</div>
 			}
 		>
@@ -132,14 +134,16 @@ function AddBooks() {
 	if (items.length === 0) {
 		return (
 			<section className={`scene is-full ${isDragging ? "is-dragging" : ""}`}>
-				<Landscape view="welcome" />
-				<div className="scene-welcome">
+				<div className="scene-picture" aria-hidden="true">
+					<StillBook view="full" />
+				</div>
+				<div className="scene-welcome page-width">
 					<h1>{isDragging ? "Let go to add them" : "Drop your books here"}</h1>
 					<p>EPUB, .txt and .md files, or a whole folder.</p>
 					<div className="scene-actions">
 						<button
 							type="button"
-							className="seal"
+							className="pill"
 							onClick={() => filesRef.current?.click()}
 						>
 							Choose files
@@ -179,7 +183,9 @@ function AddBooks() {
 	return (
 		<>
 			<section className={`scene is-adding ${isDragging ? "is-dragging" : ""}`}>
-				<Landscape view="adding" progress={progress} />
+				<div className="scene-picture" aria-hidden="true">
+					<StillBook view="strip" progress={progress} />
+				</div>
 				<div className="page-width">
 					<h1 role="status">
 						{isBusy

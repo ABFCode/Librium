@@ -3,7 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import { db } from "../lib/db";
 import { Cover, type LibraryBook } from "./BookCard";
-import { Landscape } from "./Landscape";
+import { OpenBook, StillBook } from "./OpenBook";
 
 export type SceneBook = {
 	book: LibraryBook;
@@ -45,13 +45,15 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 	if (books?.length === 0) {
 		return (
 			<section className="scene is-full">
-				<Landscape view="welcome" />
-				<div className="scene-welcome">
+				<div className="scene-picture" aria-hidden="true">
+					<StillBook view="full" />
+				</div>
+				<div className="scene-welcome page-width">
 					<h1>Your library starts here</h1>
 					<p>
 						Add the books you have. They open on every device, even offline.
 					</p>
-					<Link className="seal" to="/import">
+					<Link className="pill" to="/import">
 						Add books
 					</Link>
 				</div>
@@ -61,7 +63,20 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 
 	return (
 		<section className="scene is-library">
-			<Landscape view="library" progress={current?.progress} />
+			<OpenBook
+				book={
+					current
+						? {
+								bookId: current.book._id,
+								title: current.book.title,
+								chapters: current.book.sectionCount ?? 0,
+								sectionIndex: current.sectionIndex,
+								progress: current.progress,
+								coverUrl: coverUrls[current.book._id] ?? undefined,
+							}
+						: null
+				}
+			/>
 			{current ? (
 				<div className="scene-now page-width">
 					<h1 title={current.book.title}>{current.book.title}</h1>
@@ -73,7 +88,7 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 							: (current.book.author ?? "Not started")}
 					</p>
 					<Link
-						className="seal"
+						className="pill"
 						to="/reader/$bookId"
 						params={{ bookId: current.book._id }}
 					>

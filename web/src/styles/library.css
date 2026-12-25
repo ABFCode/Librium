@@ -9,7 +9,8 @@
 	}
 
 	.scene h1 {
-		letter-spacing: -0.012em;
+		font-weight: 520;
+		letter-spacing: -0.016em;
 		text-wrap: balance;
 		overflow-wrap: anywhere;
 	}
@@ -532,12 +533,12 @@
 		border: 2px solid #fff;
 		border-radius: 5px;
 		background: rgba(0, 0, 0, 0.5);
-		color: var(--on-seal);
+		color: var(--on-primary);
 	}
 
 	.select-badge.is-selected {
-		border-color: var(--seal);
-		background: var(--seal);
+		border-color: var(--primary);
+		background: var(--primary);
 	}
 
 	.book-table .select-badge {
@@ -621,7 +622,7 @@
 			font-size: 15.5px;
 		}
 
-		.scene-now .seal {
+		.scene-now .pill {
 			height: 50px;
 			font-size: 18px;
 		}

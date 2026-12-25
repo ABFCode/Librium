@@ -298,7 +298,7 @@ describe("Library", () => {
 		expect(cardTitles(screen)).toEqual(["Alice in Wonderland"]);
 	});
 
-	it("offers the book being read first, and walks to another", async () => {
+	it("offers the book being read first, and opens another", async () => {
 		await db.books.put({
 			bookId: "book3",
 			title: "Middle Earth",
@@ -339,6 +339,9 @@ describe("Library", () => {
 			}
 			return base?.(query);
 		});
+		// Without a size there is nothing to put a picture in.
+		const style = document.head.appendChild(document.createElement("style"));
+		style.textContent = ".own-book { width: 300px; height: 100px }";
 		const screen = await render(<Library />);
 		const title = screen.getByRole("heading", { level: 1 });
 		await expect.element(title).toHaveTextContent("Middle Earth");
@@ -346,13 +349,17 @@ describe("Library", () => {
 		await expect
 			.element(screen.getByText("The Half-Way House, 50% read"))
 			.toBeVisible();
-		const walker = () =>
-			screen.container.querySelector<SVGElement>(".walker")?.style.transform;
-		const before = walker();
+		// The picture shows how far along the book is.
+		const picture = () =>
+			[...screen.container.querySelectorAll<HTMLImageElement>(".scene img")]
+				.at(-1)
+				?.getAttribute("src");
+		await expect.poll(picture).toContain("strip-2-");
 
 		await screen.getByRole("button", { name: /^Started Book/ }).click();
 		await expect.element(title).toHaveTextContent("Started Book");
-		expect(walker()).not.toBe(before);
+		await expect.poll(picture).toContain("strip-0-");
+		style.remove();
 		if (base) {
 			useQueryMock.mockImplementation(base);
 		}

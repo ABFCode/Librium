@@ -34,12 +34,12 @@ importers:
       '@fontsource-variable/hanken-grotesk':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource-variable/literata':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource/ibm-plex-sans':
         specifier: ^5.3.1
         version: 5.3.1
-      '@fontsource/zen-antique':
-        specifier: ^5.3.2
-        version: 5.3.2
       '@polar-sh/sdk':
         specifier: ^1.9.0
         version: 1.9.0
@@ -1207,11 +1207,11 @@ packages:
   '@fontsource-variable/hanken-grotesk@5.3.1':
     resolution: {integrity: sha512-ySeVPck2WO9F12RQchVM102SIfKWVR7mnP0cMBMO9XN2hKduqluDJkZ3mCVKRcWP9YaZj4ZZ9gKNitzGc9izFA==}
 
+  '@fontsource-variable/literata@5.3.1':
+    resolution: {integrity: sha512-7RoXGs8zRVm1XR8YIkRrc07hTm+63elDGzMLqBpxI4k99USlITpRBhAYUK7gpl/rNY1ZrMGAdHbi9yg7omPthA==}
+
   '@fontsource/ibm-plex-sans@5.3.1':
     resolution: {integrity: sha512-hoPG0UApEs3Ih291ylTaf0nRsX8XJOC6xixDJrjyycEUtsNaEG7u4d2YSljBtxfeMtyBJYITGZXq2ssa1J4nQA==}
-
-  '@fontsource/zen-antique@5.3.2':
-    resolution: {integrity: sha512-IsqxeUR3QRFv0hux95MynLYikg9jFCRgGuOlB/KQHqUM9LRuMR1OISTxAeaAW1XBfet3p1FdmCYDD+AX0vTXew==}
 
   '@isaacs/nonrecursive-glob-match@1.1.10':
     resolution: {integrity: sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w==}
@@ -5052,9 +5052,9 @@ snapshots:
 
   '@fontsource-variable/hanken-grotesk@5.3.1': {}
 
-  '@fontsource/ibm-plex-sans@5.3.1': {}
+  '@fontsource-variable/literata@5.3.1': {}
 
-  '@fontsource/zen-antique@5.3.2': {}
+  '@fontsource/ibm-plex-sans@5.3.1': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.10': {}
 

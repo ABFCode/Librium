@@ -151,6 +151,23 @@ export type LocalPendingUpload = {
 	lastError?: string;
 };
 
+/** The open book in the library, drawn once for each book. See openBook. */
+export type LocalBookPicture = {
+	bookId: string;
+	sky: "day" | "night";
+	shape: "wide" | "tall";
+	// Everything that was drawn. A different key means it is out of date.
+	key: string;
+	sectionIndex: number;
+	progress: number;
+	// Shows text of the book itself, not the stand-in.
+	hasOwnWords: boolean;
+	blob: Blob;
+	width: number;
+	height: number;
+	drawnAt: number;
+};
+
 export type ReaderSettingField =
 	"fontScale" | "lineHeight" | "contentWidth" | "theme" | "fontFamily";
 
@@ -184,6 +201,7 @@ class LibriumDB extends Dexie {
 	collectionBooks!: Table<LocalCollectionBook, string>;
 	pendingUploads!: Table<LocalPendingUpload, string>;
 	settings!: Table<LocalReaderSettings, string>;
+	bookPictures!: Table<LocalBookPicture, [string, string, string]>;
 
 	constructor(name = "librium") {
 		super(name);
@@ -208,6 +226,9 @@ class LibriumDB extends Dexie {
 		});
 		this.version(6).stores({
 			settings: "key",
+		});
+		this.version(7).stores({
+			bookPictures: "[bookId+sky+shape], bookId, drawnAt",
 		});
 	}
 }
@@ -456,6 +477,7 @@ export async function deleteLocalBook(
 			targetDb.bookStatus,
 			targetDb.collectionBooks,
 			targetDb.pendingUploads,
+			targetDb.bookPictures,
 		],
 		async () => {
 			await targetDb.books.delete(bookId);
@@ -466,6 +488,7 @@ export async function deleteLocalBook(
 			await targetDb.bookStatus.delete(bookId);
 			await targetDb.collectionBooks.where("bookId").equals(bookId).delete();
 			await targetDb.pendingUploads.delete(bookId);
+			await targetDb.bookPictures.where("bookId").equals(bookId).delete();
 		},
 	);
 }

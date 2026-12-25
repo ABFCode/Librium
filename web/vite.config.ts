@@ -39,6 +39,19 @@ const config = defineConfig({
 				// the whole install fail.
 				globIgnores: ["404.html"],
 				navigateFallback: "/index.html",
+				// The ready-made pictures of the open book: each device needs only a
+				// few of them, so they are kept once they have been shown.
+				runtimeCaching: [
+					{
+						urlPattern: /\/static\/.*\.webp$/,
+						handler: "CacheFirst",
+						options: {
+							cacheName: "open-book",
+							cacheableResponse: { statuses: [200] },
+							expiration: { maxEntries: 40 },
+						},
+					},
+				],
 			},
 			manifest: {
 				name: "Librium",
