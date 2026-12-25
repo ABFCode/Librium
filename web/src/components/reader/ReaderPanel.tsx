@@ -78,7 +78,7 @@ const Field = ({ label, value, onChange, onEnter, hasFocus }: FieldProps) => {
 	const input = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		if (hasFocus) {
-			input.current?.focus();
+			input.current?.focus({ preventScroll: true });
 		}
 	}, [hasFocus]);
 	return (

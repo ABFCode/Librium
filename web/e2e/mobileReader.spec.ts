@@ -86,6 +86,17 @@ test("the reader on a phone", async ({ browser }) => {
 	await expect(page.locator(".reader-back")).toHaveCount(0);
 
 	// What is found stands below the bar, and what comes later is not given away.
+	// The cursor goes into a panel that is still sliding in. Nothing may follow it.
+	await page.locator('button[data-tooltip="Search"]').click();
+	const slides: number[] = [];
+	for (let look = 0; look < 6; look++) {
+		slides.push(
+			await shell(page).evaluate((element) => element.scrollTop),
+			await page.evaluate(() => window.scrollY),
+		);
+		await page.waitForTimeout(50);
+	}
+	expect(Math.max(...slides)).toBe(0);
 	await searchFor(page, "xylophone-harvest");
 	await expect(page.locator(".reader-panel")).toContainText(
 		"Nothing in what you've read so far",
