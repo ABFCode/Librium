@@ -1,8 +1,8 @@
 import { useMutation, useQuery } from "convex/react";
-import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
 import { db, type LocalCollection } from "../lib/db";
+import { useKeptQuery } from "../lib/keep";
 import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
@@ -49,10 +49,11 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 		api.collections.listMembershipsByUser,
 		canQuery ? {} : "skip",
 	);
-	const localCollections = useLiveQuery(() => syncDb.collections.toArray(), []);
-	const localMemberships = useLiveQuery(
-		() => syncDb.collectionBooks.toArray(),
-		[],
+	const localCollections = useKeptQuery("collections", (own) =>
+		own.collections.toArray(),
+	);
+	const localMemberships = useKeptQuery("collectionBooks", (own) =>
+		own.collectionBooks.toArray(),
 	);
 
 	// ── Merge: collections ───────────────────────────────────────────────────

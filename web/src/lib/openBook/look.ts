@@ -18,8 +18,7 @@ export const shapeOf = (width: number, height: number): Shape =>
 
 /** From a novella to the longest web novels. Past 1,200 chapters it stays. */
 export const thicknessOf = (chapters: number) =>
-	0.17 +
-	0.47 * Math.min(1, Math.log(Math.max(1, chapters / 28)) / Math.log(43));
+	0.22 + 0.3 * Math.min(1, Math.log(Math.max(1, chapters / 28)) / Math.log(43));
 
 /** The colour most of the cover has, as cloth that could be bound with it. */
 export const clothOf = (pixels: Uint8ClampedArray): Cloth | null => {

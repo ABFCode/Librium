@@ -29,6 +29,7 @@ import {
 	PARSER_VERSION,
 } from "../lib/db";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
+import { pickBook } from "../lib/openBook/picked";
 import { rememberOpenBook } from "../lib/openBook/picture";
 import { bookProgress } from "../lib/progress";
 import {
@@ -196,6 +197,7 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 	// place where this visit began, so that a page can turn on the way back.
 	useEffect(() => {
 		rememberOpenBook(bookId);
+		pickBook(null);
 		const settled = window.setTimeout(
 			() => void drawAheadOnDevice([bookId]),
 			4000,

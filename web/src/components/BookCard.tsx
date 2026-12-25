@@ -43,6 +43,9 @@ type BookItemProps = {
 	onViewHistory: (bookId: string) => void;
 };
 
+// Covers that have been on the page already are there at once the next time.
+const seen = new Set<string>();
+
 /** The cover, or a plain cloth one in the book's own colour until it is there. */
 export const Cover = ({
 	title,
@@ -58,7 +61,13 @@ export const Cover = ({
 		style={{ "--hue": bookHue(title) } as React.CSSProperties}
 	>
 		{url ? (
-			<img src={url} alt="" />
+			<img
+				src={url}
+				alt=""
+				className={seen.has(url) ? "" : "is-new"}
+				decoding={seen.has(url) ? "sync" : "async"}
+				onLoad={() => seen.add(url)}
+			/>
 		) : (
 			<span className="book-cover-title" aria-hidden="true">
 				{title}

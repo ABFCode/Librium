@@ -1,7 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { db } from "../lib/db";
+import { useLastAnswer } from "../lib/keep";
+import { pickBook, pickedBook } from "../lib/openBook/picked";
+import { rememberOpenBook } from "../lib/openBook/picture";
 import { Cover, type LibraryBook } from "./BookCard";
 import { OpenBook, StillBook } from "./OpenBook";
 
@@ -29,18 +32,35 @@ const chaptersLeft = ({ book, sectionIndex, progress }: SceneBook): string => {
 
 /** The top of the library: the book you are in, and the others on the go. */
 export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
-	const [chosenId, setChosenId] = useState<string | null>(null);
+	const [chosenId, setChosenId] = useState(pickedBook);
 	const current =
 		books?.find((entry) => entry.book._id === chosenId) ?? books?.[0];
-	// The real name of the chapter, when this device has the book.
-	const chapterTitle = useLiveQuery(
-		async () =>
-			current && current.progress > 0
-				? (await db.sections.get([current.book._id, current.sectionIndex]))
-						?.title
-				: undefined,
-		[current?.book._id, current?.sectionIndex, current?.progress],
+	const first = books?.[0]?.book._id;
+	useEffect(() => {
+		if (first) {
+			rememberOpenBook(first);
+		}
+	}, [first]);
+	// The real names of the chapters, for books this device has. All of them, so
+	// that none appears late when another book is picked.
+	const places = (books ?? []).map((entry): [string, number] => [
+		entry.book._id,
+		entry.sectionIndex,
+	]);
+	const names = useLastAnswer(
+		"chapters",
+		useLiveQuery(
+			async () =>
+				Object.fromEntries(
+					(await db.sections.bulkGet(places)).flatMap((section) =>
+						section ? [[section.bookId, section.title]] : [],
+					),
+				),
+			[JSON.stringify(places)],
+		),
 	);
+	const chapterTitle =
+		current && current.progress > 0 ? names?.[current.book._id] : undefined;
 
 	if (books?.length === 0) {
 		return (
@@ -79,7 +99,12 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 			/>
 			{current ? (
 				<div className="scene-now page-width">
-					<h1 title={current.book.title}>{current.book.title}</h1>
+					<h1
+						title={current.book.title}
+						className={current.book.title.length > 26 ? "is-long" : ""}
+					>
+						{current.book.title}
+					</h1>
 					<p>
 						{current.progress > 0
 							? [chapterTitle, `${Math.round(current.progress * 100)}% read`]
@@ -109,7 +134,10 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 							type="button"
 							aria-pressed={entry === current}
 							title={entry.book.title}
-							onClick={() => setChosenId(entry.book._id)}
+							onClick={() => {
+								pickBook(entry.book._id);
+								setChosenId(entry.book._id);
+							}}
 						>
 							<Cover
 								title={entry.book.title}

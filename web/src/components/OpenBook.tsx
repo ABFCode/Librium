@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOwnWords } from "../lib/openBook/ownWords";
-import type { OpenedBook } from "../lib/openBook/picture";
+import {
+	type OpenedBook,
+	rememberSize,
+	roundProgress,
+} from "../lib/openBook/picture";
 import { createScene } from "../lib/openBook/scene";
 import { useSky } from "../lib/sky";
 
@@ -11,6 +15,8 @@ const STILLS = import.meta.glob<string>("../assets/open-book/*.webp", {
 	import: "default",
 });
 const still = (name: string) => STILLS[`../assets/open-book/${name}.webp`];
+
+const lastNames = { full: "", strip: "" };
 
 type StillBookProps = {
 	// full: behind a whole page. strip: behind the top of one, where the book
@@ -24,23 +30,40 @@ export const StillBook = ({ view, progress = 0.5 }: StillBookProps) => {
 	const sky = useSky();
 	const step = Math.round(Math.min(1, Math.max(0, progress)) * 4);
 	const name = view === "full" ? `full-${sky}` : `strip-${step}-${sky}`;
-	const [names, setNames] = useState([name]);
-	// The one before stays under the new one while it fades in.
+	// The one before stays under the new one while it fades in, also when the page
+	// itself is built again in between.
+	const [names, setNames] = useState(() =>
+		lastNames[view] && lastNames[view] !== name
+			? [lastNames[view], name]
+			: [name],
+	);
+	useEffect(() => {
+		lastNames[view] = name;
+	}, [view, name]);
 	if (names[names.length - 1] !== name) {
 		setNames([...names.filter((other) => other !== name).slice(-1), name]);
 	}
 	return names.map((each) => (
-		<picture key={each}>
+		<picture key={each} className={`is-${view}`}>
 			<source
 				media={
 					view === "full" ? "(max-aspect-ratio: 13/10)" : "(max-width: 735px)"
 				}
 				srcSet={still(`${each}-tall`)}
 			/>
-			<img src={still(`${each}-wide`)} alt="" fetchPriority="high" />
+			<img
+				src={still(`${each}-wide`)}
+				alt=""
+				fetchPriority="high"
+				decoding="sync"
+			/>
 		</picture>
 	));
 };
+
+// Whether the ready-made picture was needed. The page is built twice while someone
+// is being recognised, and it should look the same both times.
+let wasMissing = false;
 
 // A new cover means new cloth.
 type Shown = OpenedBook & { coverUrl?: string };
@@ -52,7 +75,7 @@ export const OpenBook = ({ book }: { book: Shown | null }) => {
 	const [size, setSize] = useState<{ width: number; height: number }>();
 	// The ready-made picture waits until it is known to be needed, or another
 	// book would flash by before the right one.
-	const [isMissing, setIsMissing] = useState(false);
+	const [isMissing, setIsMissing] = useState(wasMissing);
 	const isDay = useSky() === "day";
 	const hasOwnWords = useOwnWords();
 
@@ -61,7 +84,10 @@ export const OpenBook = ({ book }: { book: Shown | null }) => {
 		if (!node) {
 			return;
 		}
-		const current = createScene(node, () => setIsMissing(true));
+		const current = createScene(node, () => {
+			wasMissing = true;
+			setIsMissing(true);
+		});
 		scene.current = current;
 		// Not for every step of a window being dragged.
 		let settled = 0;
@@ -81,11 +107,14 @@ export const OpenBook = ({ book }: { book: Shown | null }) => {
 	}, []);
 
 	// Only what is drawn, so that nothing starts over when the rest changes.
-	const drawn = book && JSON.stringify(book);
-	useEffect(() => {
+	const drawn =
+		book && JSON.stringify({ ...book, progress: roundProgress(book.progress) });
+	// Before the page is painted, so that coming back never shows it empty.
+	useLayoutEffect(() => {
 		if (!size?.width || !size.height) {
 			return;
 		}
+		rememberSize(size);
 		const setting = { ...size, isDay, hasOwnWords };
 		if (drawn) {
 			scene.current?.update({ ...(JSON.parse(drawn) as Shown), ...setting });

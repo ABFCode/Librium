@@ -1,8 +1,8 @@
 import { useMutation, useQuery } from "convex/react";
-import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
+import { useKeptQuery, useLastAnswer } from "../lib/keep";
 import type { ReadingStatus } from "../lib/status";
 import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
@@ -30,7 +30,8 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 		settled: settleSync,
 	} = useSyncWakeSignal();
 	const remote = useQuery(api.userBooks.listByUser, canQuery ? {} : "skip");
-	const local = useLiveQuery(() => syncDb.bookStatus.toArray(), []);
+	const shown = useLastAnswer("progress", remote);
+	const local = useKeptQuery("bookStatus", (own) => own.bookStatus.toArray());
 
 	// Merge pass: adopt newer remote state into IndexedDB so it survives going
 	// offline. userBooks.updatedAt also bumps on progress writes, so some
@@ -154,8 +155,8 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 	// unpushed local edit exists; offline, local rows are the source.
 	const statusByBookId = useMemo(() => {
 		const map = new Map<string, ReadingStatus | null>();
-		if (remote) {
-			for (const entry of remote) {
+		if (shown) {
+			for (const entry of shown) {
 				map.set(entry.bookId, entry.status);
 			}
 		} else {
@@ -169,7 +170,7 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 			}
 		}
 		return map;
-	}, [remote, local]);
+	}, [shown, local]);
 
 	const setStatus = useCallback(
 		async (bookId: string, status: ReadingStatus | null) => {

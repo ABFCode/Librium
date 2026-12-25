@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { db } from "../db";
+import { forgetPrints } from "./prints";
 
 // On unless this device was told otherwise: anyone who sees the library can read
 // the page.
@@ -24,6 +25,7 @@ export const setOwnWords = (next: boolean) => {
 		// Storage unavailable: it lasts until the page closes.
 	}
 	if (!next) {
+		forgetPrints();
 		void db.bookPictures.filter((picture) => picture.hasOwnWords).delete();
 	}
 	for (const listener of listeners) {
