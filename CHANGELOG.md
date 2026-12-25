@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.23.0 - 2026-12-25
+- **Books no longer lose text.** Librium only kept the parts of a book its contents list points to. Many lists have a single entry, such as "Start", and those books opened with little more than a cover: 169 of 681 books tried had lost more than half their text. Now every book has all of it. Where the list is of no use, the chapters are found in the text itself. Books you already have are read again, and repaired, the next time you open them online. Chapter numbers, and so your saved places, stay the same in nearly every book. In a few (12 of the 498 that worked before) they change, and a place can be off.
+- **A new reader.** It has the look of the Library, and four pages: Paper, Sepia, Lamp and Black. Each chapter begins with its number and title and ends with the next one's name and how long it takes to read. The bars go away while you read. Sepia is a light page now; Lamp and Black are the dark ones.
+- **Turn pages instead of scrolling**, if you like: swipe, tap or click at the sides, or use the arrow keys. A wide screen shows two pages side by side. Each device remembers its own choice.
+- **Find your way in long books.** Type a chapter's number or part of its name, or drag the line at the bottom through the whole book. After looking something up, a button takes you back to where you were.
+- **Search without spoilers.** Results come from what you have read so far, the nearest first, and later ones stay hidden until you ask. The word is marked in the results and in the chapter.
+- **Settings beside the text**, which stays where it is while you change them. New are the typeface Atkinson Hyperlegible, made to be easy to read, and indented paragraphs. Bookmarks show the first words of their place.
 - **A new Library.** The book you're reading lies open on a table at the page where you stopped. Its cloth takes the colour of the cover, a long web novel is thicker than a novella, and the pages move from right to left as you read. Each book is drawn once and the picture is kept on your device. That happens ahead of time, when you add or open a book, so it is there at once. When you come back having read on, a page turns. It is lit by the sun or by a lamp, following the time of day, or you choose from the menu behind your initial. Below it, shelves and collections are always in view, one at a time, with covers or a list.
 - **It is your real page.** The open book shows the lines where you stopped, for books on that device. If others can see your screen, turn off "Show the real page in the library" in the same menu, and it shows other text instead.
 - **Moving around is calm.** The library is there as you left it when you come back, instead of building itself up again, and nothing moves or changes size when you pick another book.
@@ -13,9 +19,12 @@
 - **Less to look at.** Sorting is one menu, with "Recently added" and "Length" as new choices. Account, light, installing and signing out are behind your initial. "Select all" does what the separate buttons for downloading, exporting or deleting everything did. "Want to read" is now "Not started" and "Abandoned" is "Dropped".
 - **Searching looks through every shelf**, not only the one that is open. The page keeps its shape while it loads instead of saying "Loading…".
 - **Adding books starts by itself.** Drop files or a folder anywhere on the page. Each file is a plain cover until its own is found, and you can open a book as soon as it is ready while the rest keep coming. More can be added meanwhile, and a file that failed can be tried again.
+- **Wide screens are put to use.** Pages were at most 1,320 pixels wide and now grow to 1,840, which is nine books in a row instead of six.
 - **The front page and signing in** share the new look, and the front page has the form on it. Signing out leads straight to it.
 - **Signing in keeps what you typed.** If your last session had ended, the form could empty itself while you were typing.
 - **Renaming a bookmark changes that bookmark.** It used to be replaced by a new one, so another device could show both names for a moment, renaming it on two offline devices left two bookmarks, and it moved to the end of the list.
+- **@abfcode/spine 0.16 → 0.20.** Words in angle brackets, such as `<Glory of Heaven>`, are read as text instead of being dropped. Plain text files are cut into chapters far more reliably. Exported books show a replaced cover on their inner cover page, too.
+- **Deploy note:** Convex deploys **before** the web client. New optional fields on bookmarks and reader settings, and new functions to rename a bookmark and to correct a book's number of chapters.
 
 ## 0.22.0 - 2026-12-24
 - **A Storage tab on the admin page.** Set what free accounts and Supporters may store and whether limits apply, without touching settings in Convex, and give one person a limit of their own. It shows how much is stored, what takes up the space and who uses the most, and can clean up leftover files right away. Lowering a limit never removes a book.
