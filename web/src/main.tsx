@@ -6,6 +6,7 @@ import { router } from "./router";
 
 import "./styles.css";
 import { applyInitialSky } from "./lib/sky";
+import { allowCutShortFades } from "./lib/softChange";
 
 // Self-hosted fonts (no third-party request; avoids tracker/adblock breakage).
 import "@fontsource-variable/fraunces";
@@ -22,6 +23,7 @@ import "@fontsource-variable/literata/opsz.css";
 registerSW({ immediate: true });
 
 applyInitialSky();
+allowCutShortFades();
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
