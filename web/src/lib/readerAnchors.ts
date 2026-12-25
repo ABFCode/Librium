@@ -121,6 +121,23 @@ export function findAnchor(
 	return at(i, clamp01((line - offsetTop) / (clientHeight || 1)), isEnd);
 }
 
+/** The last block that can be seen, if only its first line. */
+export function lastInView(
+	container: HTMLElement,
+	offset = offsetOf(container),
+): number {
+	const blocks = blocksOf(container);
+	const end =
+		offset +
+		(isPaged(container) ? pageWidth(container) : container.clientHeight);
+	const next = firstOpen(blocks, (block) =>
+		isPaged(container)
+			? (piecesOf(container, block)[0]?.left ?? 0) < end - 1
+			: block.offsetTop < end,
+	);
+	return next > 0 ? indexOf(blocks[next - 1]) : 0;
+}
+
 /** Where to move the view for a place. null if the chapter has no such block. */
 export function anchorOffset(
 	container: HTMLElement,
