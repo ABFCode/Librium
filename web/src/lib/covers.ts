@@ -6,7 +6,9 @@ type Cover = {
 	url: string;
 	version: number;
 	size: number;
-	// It came from the server. This device may have had no room to keep it.
+	// Came from the server, and isn't kept on this device yet. The book's row can
+	// come later than its cover, and a private tab has no room for files.
+	unsaved?: Blob;
 	isFetched: boolean;
 };
 
@@ -58,6 +60,10 @@ export const knownCovers = (books: LocalBook[]): Record<string, string> => {
 	for (const { bookId, coverBlob, coverVersion } of books) {
 		const version = coverVersion ?? 0;
 		const old = made.get(bookId);
+		if (old?.isFetched && version < old.version) {
+			// The one inside the book's file, or one that was replaced since.
+			continue;
+		}
 		if (
 			coverBlob &&
 			!(old?.version === version && old.size === coverBlob.size)
@@ -78,6 +84,29 @@ export const knownCovers = (books: LocalBook[]): Record<string, string> => {
 		urls[bookId] = url;
 	}
 	return urls;
+};
+
+/** Keeps what was fetched, for the books that have a row by now. */
+export const saveCovers = async (books: LocalBook[]) => {
+	check();
+	const own = db;
+	for (const { bookId, coverVersion } of books) {
+		const cover = made.get(bookId);
+		if (!cover?.unsaved || (coverVersion ?? 0) >= cover.version) {
+			continue;
+		}
+		const blob = cover.unsaved;
+		cover.unsaved = undefined;
+		try {
+			await own.books.update(bookId, {
+				coverBlob: blob,
+				coverType: blob.type || undefined,
+				coverVersion: cover.version,
+			});
+		} catch {
+			// No room. It is fetched again the next time the page is opened.
+		}
+	}
 };
 
 const AT_ONCE = 4;
@@ -103,7 +132,8 @@ export const fetchCovers = (
 ) => {
 	check();
 	const own = db;
-	for (const { bookId, url, version = 0 } of covers) {
+	// 1: older than any that was replaced, but known to come from the server.
+	for (const { bookId, url, version = 1 } of covers) {
 		const key = `${bookId}/${version}`;
 		if (tried.has(key)) {
 			continue;
@@ -125,15 +155,11 @@ export const fetchCovers = (
 					url: URL.createObjectURL(blob),
 					version,
 					size: blob.size,
+					unsaved: blob,
 					isFetched: true,
 				});
 				failed.delete(bookId);
 				tell();
-				await own.books.update(bookId, {
-					coverBlob: blob,
-					coverType: blob.type || undefined,
-					coverVersion: version || undefined,
-				});
 			} catch {
 				if (own.name === db.name && !made.has(bookId)) {
 					// Then the page shows it from there.
@@ -158,9 +184,13 @@ export const forgetCovers = () => {
 // Decoded and held on to, or the browser would drop them and show a gap first.
 const ready = new Map<string, HTMLImageElement>();
 const MOST = 60;
+const seen = new Set<string>();
 
-/** Whether a cover can be shown in this very frame. */
-export const isCoverReady = (url: string) => ready.has(url);
+/** Whether a cover can be shown without fading in. */
+export const isCoverReady = (url: string) => ready.has(url) || seen.has(url);
+export const coverSeen = (url: string) => {
+	seen.add(url);
+};
 
 export const readyCovers = (urls: string[]) => {
 	for (const url of urls.slice(0, MOST)) {

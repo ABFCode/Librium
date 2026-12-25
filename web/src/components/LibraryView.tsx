@@ -1,5 +1,6 @@
 import { useAction, useConvex, useConvexAuth, useQuery } from "convex/react";
 import {
+	startTransition,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -10,6 +11,7 @@ import {
 import { api } from "../../convex/_generated/api";
 import { useCollectionSync } from "../hooks/useCollectionSync";
 import { useDismissable } from "../hooks/useDismissable";
+import { useInPieces } from "../hooks/useInPieces";
 import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useStatusSync } from "../hooks/useStatusSync";
@@ -20,6 +22,7 @@ import {
 	knownCovers,
 	onCover,
 	readyCovers,
+	saveCovers,
 } from "../lib/covers";
 import {
 	db,
@@ -372,6 +375,10 @@ export function Library() {
 		() => knownCovers(localBooks ?? []),
 		[localBooks, round],
 	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a cover that came in is one more to keep
+	useEffect(() => {
+		void saveCovers(localBooks ?? []);
+	}, [localBooks, round]);
 	// Which covers the server is asked for. It grows, but it doesn't shrink with
 	// every cover that comes in, or each of them would be a new question.
 	const [asked, setAsked] = useState<string[]>([]);
@@ -808,6 +815,14 @@ export function Library() {
 		placeOfBook,
 	]);
 
+	const shownNow = sortedBooks.slice(
+		0,
+		useInPieces(
+			sortedBooks.length,
+			[view, shelf, sortBy, search ? "found" : ""].join(),
+		),
+	);
+
 	// The covers someone sees first.
 	const firstCovers = sortedBooks
 		.slice(0, 40)
@@ -1063,7 +1078,10 @@ export function Library() {
 								onViewChange={setView}
 								isSelecting={isSelecting}
 								onToggleSelecting={() =>
-									isSelecting ? exitSelection() : setIsSelecting(true)
+									// Every card changes. The page stays usable meanwhile.
+									startTransition(() =>
+										isSelecting ? exitSelection() : setIsSelecting(true),
+									)
 								}
 							/>
 							{pendingUploadSync.pendingCount > 0 ? (
@@ -1112,7 +1130,7 @@ export function Library() {
 								<div
 									className={`book-groups ${view === "list" ? "is-list" : ""}`}
 								>
-									{groupBySeries(sortedBooks).map((group) => (
+									{groupBySeries(shownNow).map((group) => (
 										<section
 											key={group.series ?? "::standalone"}
 											style={
@@ -1130,7 +1148,7 @@ export function Library() {
 									))}
 								</div>
 							) : (
-								renderBooks(sortedBooks)
+								renderBooks(shownNow)
 							)}
 						</main>
 					</div>

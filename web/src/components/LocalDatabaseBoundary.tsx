@@ -79,7 +79,7 @@ export function LocalDatabaseBoundary({
 	// Never render an authenticated user's routes against the previous user's
 	// live Dexie binding. The effect switches synchronously, then this keyed
 	// subtree remounts every liveQuery on the correct database.
-	if (userId && mountedUserId !== userId) {
+	if (userId && mountedUserId !== userId && !isGate) {
 		return <div className="min-h-screen" aria-busy="true" />;
 	}
 

@@ -386,12 +386,14 @@ type ImportedBook = {
 	images: { href: string; blob: Blob; contentType?: string }[];
 };
 
+/** known: what stays as it is when a book that was here already is read again. */
 export async function saveImportedBook(
 	input: ImportedBook,
 	targetDb: LibriumDatabase = db,
+	known: Partial<LocalBook> = {},
 ) {
 	try {
-		await saveBook(input, targetDb);
+		await saveBook(input, targetDb, known);
 	} catch (error) {
 		// Safari keeps no files in a private tab. The words are worth having.
 		const isFull =
@@ -399,11 +401,19 @@ export async function saveImportedBook(
 		if (isFull || (!input.cover && input.images.length === 0)) {
 			throw error;
 		}
-		await saveBook({ ...input, cover: undefined, images: [] }, targetDb);
+		await saveBook({ ...input, cover: undefined, images: [] }, targetDb, {
+			...known,
+			coverBlob: undefined,
+			coverVersion: undefined,
+		});
 	}
 }
 
-async function saveBook(input: ImportedBook, targetDb: LibriumDatabase) {
+async function saveBook(
+	input: ImportedBook,
+	targetDb: LibriumDatabase,
+	known: Partial<LocalBook>,
+) {
 	const { bookId } = input;
 	await targetDb.transaction(
 		"rw",
@@ -418,6 +428,9 @@ async function saveBook(input: ImportedBook, targetDb: LibriumDatabase) {
 				sectionCount: input.sections.length,
 				parserVersion: PARSER_VERSION,
 				addedAt: Date.now(),
+				// At once, not after it: the library watches this row, and would take
+				// a cover without a version for an old one.
+				...known,
 			});
 			await targetDb.sections.bulkPut(
 				input.sections.map((s) => ({ bookId, ...s })),

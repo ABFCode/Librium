@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { memo, useRef } from "react";
+import { memo, useRef, useState } from "react";
 import { useDismissable } from "../hooks/useDismissable";
-import { isCoverReady } from "../lib/covers";
+import { coverSeen, isCoverReady } from "../lib/covers";
 import { formatAgo } from "../lib/formatAgo";
 import { bookHue } from "../lib/shelves";
 import { type ReadingStatus, STATUS_OPTIONS } from "../lib/status";
@@ -44,6 +44,21 @@ type BookItemProps = {
 	onViewHistory: (bookId: string) => void;
 };
 
+const CoverImage = ({ url }: { url: string }) => {
+	// Asked once: a card is drawn again for many reasons, and none of them should
+	// make its cover fade in again.
+	const [isReady] = useState(() => isCoverReady(url));
+	return (
+		<img
+			src={url}
+			alt=""
+			className={isReady ? "" : "is-new"}
+			decoding={isReady ? "sync" : "async"}
+			onLoad={() => coverSeen(url)}
+		/>
+	);
+};
+
 /** The cover, or a plain cloth one in the book's own colour until it is there. */
 export const Cover = ({
 	title,
@@ -59,12 +74,7 @@ export const Cover = ({
 		style={{ "--hue": bookHue(title) } as React.CSSProperties}
 	>
 		{url ? (
-			<img
-				src={url}
-				alt=""
-				className={isCoverReady(url) ? "" : "is-new"}
-				decoding={isCoverReady(url) ? "sync" : "async"}
-			/>
+			<CoverImage key={url} url={url} />
 		) : (
 			<span className="book-cover-title" aria-hidden="true">
 				{title}
