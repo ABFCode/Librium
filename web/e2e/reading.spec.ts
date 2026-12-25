@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
+import { chapterLine, searchFor } from "./reader";
 
 // The whole local-first spine in one journey: account → import (parse to
 // IndexedDB) → read → position persists across reload → whole-book search
@@ -82,19 +83,18 @@ test("sign up, import, read, restore, search", async ({ page }) => {
 		.toBeGreaterThan(savedTop * 0.8);
 
 	// ── Whole-book search jumps across chapters ────────────────────────────
-	await page.locator('button[data-tooltip="Chapters"]').click();
-	await page.locator(".reader-drawer .chip", { hasText: "Search" }).click();
-	await page
-		.getByPlaceholder("Search the whole book…")
-		.fill("xylophone-harvest");
-	const result = page.locator(".reader-drawer .reader-row", {
-		hasText: "xylophone-harvest",
-	});
+	await searchFor(page, "xylophone-harvest");
+	await page.getByRole("button", { name: "Show 1 from later on" }).click();
+	const result = page.locator(".reader-hit", { hasText: "xylophone-harvest" });
 	await expect(result).toBeVisible({ timeout: 10_000 });
 	await result.click();
-	await expect(page.locator(".reader-topbar-title")).toHaveText(/Chapter II/, {
-		timeout: 15_000,
-	});
+	await expect(chapterLine(page)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter II/,
+		{
+			timeout: 15_000,
+		},
+	);
 	await expect
 		.poll(async () =>
 			scroller(page).evaluate((el) => {

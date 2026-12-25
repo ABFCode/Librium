@@ -1,0 +1,124 @@
+import { expect, type Page, test } from "@playwright/test";
+import { chapterLine } from "./reader";
+import { isQuiet, openNewBook, shell, tap, text } from "./readerFixture";
+
+const pageNumber = (page: Page) => page.locator(".reader-page-number");
+const chapterIs = (page: Page, name: RegExp) =>
+	expect(chapterLine(page)).toHaveAttribute("aria-valuetext", name);
+const turnPages = async (page: Page) => {
+	await page.locator('button[data-tooltip="Text and page"]').click();
+	await page.getByRole("button", { name: "Pages", exact: true }).click();
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".reader-look")).toHaveCount(0);
+};
+/** The blocks that can be seen. */
+const inView = (page: Page) =>
+	text(page).evaluate((view) => {
+		const box = view.getBoundingClientRect();
+		return [...view.querySelectorAll<HTMLElement>("[data-chunk-index]")]
+			.filter((block) =>
+				[...block.getClientRects()].some(
+					(rect) => rect.right > box.left + 4 && rect.left < box.right - 4,
+				),
+			)
+			.map((block) => Number(block.dataset.chunkIndex));
+	});
+
+test("a chapter can be turned page by page", async ({ page }) => {
+	test.setTimeout(120_000);
+	await page.setViewportSize({ width: 1000, height: 700 });
+	await openNewBook(page, "Pages");
+	await turnPages(page);
+	await expect(pageNumber(page)).toHaveText(/^1 of \d+$/);
+	const count = Number((await pageNumber(page).textContent())?.split(" ")[2]);
+	expect(count).toBeGreaterThan(2);
+
+	// Every block is on some page, and none is left out between two.
+	const seen = new Set(await inView(page));
+	for (let turned = 2; turned <= count; turned++) {
+		await page.keyboard.press("ArrowRight");
+		await expect(pageNumber(page)).toHaveText(`${turned} of ${count}`);
+		await page.waitForTimeout(450);
+		for (const block of await inView(page)) {
+			seen.add(block);
+		}
+	}
+	expect(shell(page)).toHaveClass(isQuiet);
+	expect([...seen].sort((a, b) => a - b)).toEqual(
+		Array.from({ length: 31 }, (_, i) => i + 1),
+	);
+	await expect(page.locator(".reader-turn.is-next")).toBeInViewport();
+
+	// On into the next chapter, and back to the last page of this one.
+	await page.keyboard.press(" ");
+	await chapterIs(page, /^Chapter II\./);
+	await expect(pageNumber(page)).toHaveText(/^1 of/);
+	await page.keyboard.press("ArrowLeft");
+	await chapterIs(page, /^Chapter I\./);
+	await expect(pageNumber(page)).toHaveText(`${count} of ${count}`);
+
+	// The place stays when the window, or the way to read, changes.
+	await page.keyboard.press("ArrowLeft");
+	await page.waitForTimeout(700);
+	const [first] = await inView(page);
+	await page.setViewportSize({ width: 1400, height: 700 });
+	await expect.poll(() => inView(page)).toContain(first);
+	await page.setViewportSize({ width: 1000, height: 700 });
+	await expect.poll(async () => (await inView(page))[0]).toBe(first);
+	await page.waitForTimeout(600);
+	await page.reload();
+	await expect(text(page)).toContainText("Chapter one");
+	await expect.poll(async () => (await inView(page))[0]).toBe(first);
+});
+
+test("a phone turns pages with a tap or a swipe", async ({ browser }) => {
+	test.setTimeout(120_000);
+	const context = await browser.newContext({
+		viewport: { width: 390, height: 700 },
+		hasTouch: true,
+	});
+	const page = await context.newPage();
+	await openNewBook(page, "Phone Pages");
+	await turnPages(page);
+	await expect(pageNumber(page)).toHaveText(/^1 of/);
+	await tap(page, 0.9);
+	await expect(pageNumber(page)).toHaveText(/^2 of/);
+	await expect(shell(page)).toHaveClass(isQuiet);
+	await tap(page, 0.1);
+	await expect(pageNumber(page)).toHaveText(/^1 of/);
+
+	const touch = await context.newCDPSession(page);
+	const swipe = async (from: number, to: number) => {
+		const at = (x: number) => [{ x, y: 350 }];
+		await touch.send("Input.dispatchTouchEvent", {
+			type: "touchStart",
+			touchPoints: at(from),
+		});
+		for (let step = 1; step <= 6; step++) {
+			await touch.send("Input.dispatchTouchEvent", {
+				type: "touchMove",
+				touchPoints: at(from + ((to - from) * step) / 6),
+			});
+		}
+		await touch.send("Input.dispatchTouchEvent", {
+			type: "touchEnd",
+			touchPoints: [],
+		});
+	};
+	await swipe(320, 80);
+	await expect(pageNumber(page)).toHaveText(/^2 of/);
+	// It comes to rest on the page, not between two.
+	const width = 390;
+	await expect
+		.poll(() => text(page).evaluate((element) => element.scrollLeft))
+		.toBe(width);
+	// Too short to mean it.
+	await swipe(200, 180);
+	await expect
+		.poll(() => text(page).evaluate((element) => element.scrollLeft))
+		.toBe(width);
+	await expect(pageNumber(page)).toHaveText(/^2 of/);
+	await swipe(80, 320);
+	await expect(pageNumber(page)).toHaveText(/^1 of/);
+	await context.close();
+});

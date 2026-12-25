@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
+import { chapterLine, openPanel } from "./reader";
 
 const stamp = Date.now();
 const email = `e2e-sync-durability-${stamp}@test.local`;
@@ -12,31 +13,31 @@ const openBook = async (page: Page) => {
 	await page.goto("/library");
 	await expect(cardFor(page)).toBeVisible({ timeout: 20_000 });
 	await cardFor(page).getByRole("link").first().click();
-	await expect(page.locator(".reader-topbar-title")).toHaveText(/Chapter I/, {
-		timeout: 20_000,
-	});
+	await expect(chapterLine(page)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter I/,
+		{
+			timeout: 20_000,
+		},
+	);
 };
 
-const openPreferences = async (page: Page) => {
-	await page.locator('button[data-tooltip="Reader preferences"]').click();
-	await expect(
-		page.getByRole("dialog", { name: "Reader preferences" }),
-	).toBeVisible();
+const openSettings = async (page: Page) => {
+	await page.locator('button[data-tooltip="Text and page"]').click();
+	await expect(page.locator(".reader-look")).toBeVisible();
 };
+const closeSettings = async (page: Page) => {
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".reader-look")).toHaveCount(0);
+};
+const choice = (page: Page, name: string) =>
+	page.getByRole("button", { name, exact: true });
 
 declare global {
 	interface Window {
 		mostBookmarks: number;
 	}
 }
-
-const openBookmarks = async (page: Page) => {
-	const drawer = page.locator(".reader-drawer");
-	if (!(await drawer.evaluate((node) => node.classList.contains("is-open")))) {
-		await page.locator('button[data-tooltip="Chapters"]').click();
-	}
-	await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
-};
 
 const membershipState = async (page: Page) =>
 	page.evaluate(async () => {
@@ -82,7 +83,13 @@ const readerSettingsState = async (page: Page) =>
 		const transaction = database.transaction("settings", "readonly");
 		const get = transaction.objectStore("settings").get("reader");
 		const row = await new Promise<
-			{ theme: string; fontFamily: string; dirtyFields: string[] } | undefined
+			| {
+					theme: string;
+					fontFamily: string;
+					paragraphs?: string;
+					dirtyFields: string[];
+			  }
+			| undefined
 		>((resolve, reject) => {
 			get.onsuccess = () => resolve(get.result);
 			get.onerror = () => reject(get.error);
@@ -144,14 +151,15 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 
 	// Different fields edited from the same starting snapshot must merge, not
 	// overwrite one another as a whole settings object.
-	await openPreferences(deviceA);
-	await deviceA.getByRole("button", { name: "Sepia", exact: true }).click();
-	await deviceA.getByRole("button", { name: "Close", exact: true }).click();
-	await openPreferences(deviceB);
-	await deviceB.getByRole("button", { name: "Serif", exact: true }).click();
-	await deviceB.getByRole("button", { name: "Close", exact: true }).click();
+	await openSettings(deviceA);
+	await choice(deviceA, "Sepia").click();
+	await closeSettings(deviceA);
+	await openSettings(deviceB);
+	await choice(deviceB, "Atkinson").click();
+	await choice(deviceB, "Indented").click();
+	await closeSettings(deviceB);
 
-	await expect(deviceB.locator(".reader-shell")).toHaveClass(/theme-sepia/, {
+	await expect(deviceB.locator("body")).toHaveAttribute("data-theme", "sepia", {
 		timeout: 20_000,
 	});
 	await expect
@@ -159,18 +167,26 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 		.toEqual(
 			expect.objectContaining({
 				theme: "sepia",
-				fontFamily: "serif",
+				fontFamily: "clear",
+				paragraphs: "indented",
 				dirtyFields: [],
 			}),
 		);
-	await openPreferences(deviceA);
-	await expect(
-		deviceA.getByRole("button", { name: "Serif", exact: true }),
-	).toHaveClass(/is-active/, { timeout: 20_000 });
-	await expect(
-		deviceA.getByRole("button", { name: "Sepia", exact: true }),
-	).toHaveClass(/is-active/);
-	await deviceA.getByRole("button", { name: "Close", exact: true }).click();
+	await openSettings(deviceA);
+	await expect(choice(deviceA, "Atkinson")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+		{ timeout: 20_000 },
+	);
+	await expect(choice(deviceA, "Indented")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(choice(deviceA, "Sepia")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await closeSettings(deviceA);
 
 	// A bookmark created on one device appears on the other; deleting there
 	// must propagate back without resurrection after a reload.
@@ -179,9 +195,9 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 		/Bookmark added/,
 	);
 	// B watches the list during the rename: it must never show both names.
-	await openBookmarks(deviceB);
+	await openPanel(deviceB, "Bookmarks");
 	const editOnB = deviceB.getByRole("button", {
-		name: "Edit bookmark label",
+		name: "Name this bookmark",
 		exact: true,
 	});
 	await expect(editOnB).toHaveCount(1, { timeout: 20_000 });
@@ -189,18 +205,16 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 		window.mostBookmarks = 1;
 		new MutationObserver(() => {
 			const shown = [...document.querySelectorAll("button")].filter(
-				(button) => button.textContent?.trim() === "Edit bookmark label",
+				(button) => button.getAttribute("aria-label") === "Name this bookmark",
 			).length;
 			window.mostBookmarks = Math.max(window.mostBookmarks, shown);
 		}).observe(document.body, { childList: true, subtree: true });
 	});
-	await openBookmarks(deviceA);
+	await openPanel(deviceA, "Bookmarks");
 	await deviceA
-		.getByRole("button", { name: "Edit bookmark label", exact: true })
+		.getByRole("button", { name: "Name this bookmark", exact: true })
 		.click();
-	await deviceA
-		.getByLabel("Bookmark label (optional)")
-		.fill("Cross-device marker");
+	await deviceA.getByLabel("Name of this bookmark").fill("Cross-device marker");
 	await deviceA.getByRole("button", { name: "Save", exact: true }).click();
 	await expect(
 		deviceA.getByText("Cross-device marker", { exact: true }),
@@ -212,16 +226,16 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 	});
 	expect(await deviceB.evaluate(() => window.mostBookmarks)).toBe(1);
 	await deviceB
-		.getByRole("button", { name: "Remove bookmark", exact: true })
+		.getByRole("button", { name: "Remove this bookmark", exact: true })
 		.click();
-	await expect(deviceB.getByText("No bookmarks yet.")).toBeVisible();
-	await openBookmarks(deviceA);
-	await expect(deviceA.getByText("No bookmarks yet.")).toBeVisible({
+	await expect(deviceB.getByText("No bookmarks yet")).toBeVisible();
+	await openPanel(deviceA, "Bookmarks");
+	await expect(deviceA.getByText("No bookmarks yet")).toBeVisible({
 		timeout: 20_000,
 	});
 	await deviceA.reload();
-	await openBookmarks(deviceA);
-	await expect(deviceA.getByText("No bookmarks yet.")).toBeVisible();
+	await openPanel(deviceA, "Bookmarks");
+	await expect(deviceA.getByText("No bookmarks yet")).toBeVisible();
 
 	await Promise.all([deviceA.goto("/library"), deviceB.goto("/library")]);
 	await Promise.all([

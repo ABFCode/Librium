@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
+import { chapterLine, chooseChapter } from "./reader";
 
 // The originally-reported sync bug, end to end: a chapter change on one
 // device must appear on the other device live (no refresh anywhere), and a
@@ -12,18 +13,14 @@ const password = "e2e-password-123";
 const title = "Live Follow Fixture";
 
 const cardFor = (page: Page) => page.locator(".book-card", { hasText: title });
-const readerTitle = (page: Page) => page.locator(".reader-topbar-title");
 
 const openBook = async (page: Page) => {
 	await page.goto("/library");
 	await expect(cardFor(page)).toBeVisible({ timeout: 20_000 });
 	await cardFor(page).getByRole("link").first().click();
-	await expect(readerTitle(page)).toHaveText(/Chapter/, { timeout: 20_000 });
-};
-
-const goToChapter = async (page: Page, index: number) => {
-	await page.locator('button[data-tooltip="Chapters"]').click();
-	await page.locator(`.reader-drawer [data-index="${index}"]`).click();
+	await expect(chapterLine(page)).toHaveAttribute("aria-valuetext", /Chapter/, {
+		timeout: 20_000,
+	});
 };
 
 // Optional walkthrough screenshots (LIVE_SHOT_DIR=/path playwright test ...).
@@ -80,13 +77,21 @@ test("a chapter change follows live across devices, including reconnect catch-up
 
 	// The original complaint, verbatim: "I switch a chapter on my phone,
 	// chapter switches on PC" — with neither page refreshed.
-	await goToChapter(phone, 2);
-	await expect(readerTitle(phone)).toHaveText(/^Chapter III\./, {
-		timeout: 20_000,
-	});
-	await expect(readerTitle(computer)).toHaveText(/^Chapter III\./, {
-		timeout: 20_000,
-	});
+	await chooseChapter(phone, 2);
+	await expect(chapterLine(phone)).toHaveAttribute(
+		"aria-valuetext",
+		/^Chapter III\./,
+		{
+			timeout: 20_000,
+		},
+	);
+	await expect(chapterLine(computer)).toHaveAttribute(
+		"aria-valuetext",
+		/^Chapter III\./,
+		{
+			timeout: 20_000,
+		},
+	);
 	await shot(computer, "2-pc-followed-live");
 	await shot(phone, "2-phone-chapter-3");
 
@@ -95,19 +100,30 @@ test("a chapter change follows live across devices, including reconnect catch-up
 	// phone reconnects (with NO reload), the queued write must flush and the
 	// PC must follow.
 	await phoneContext.setOffline(true);
-	await goToChapter(phone, 1);
-	await expect(readerTitle(phone)).toHaveText(/^Chapter II\./, {
-		timeout: 20_000,
-	});
+	await chooseChapter(phone, 1);
+	await expect(chapterLine(phone)).toHaveAttribute(
+		"aria-valuetext",
+		/^Chapter II\./,
+		{
+			timeout: 20_000,
+		},
+	);
 	await phone.waitForTimeout(2_000);
-	await expect(readerTitle(computer)).toHaveText(/^Chapter III\./);
+	await expect(chapterLine(computer)).toHaveAttribute(
+		"aria-valuetext",
+		/^Chapter III\./,
+	);
 	await shot(computer, "3-pc-still-chapter-3-while-phone-offline");
 	await shot(phone, "3-phone-offline-chapter-2");
 
 	await phoneContext.setOffline(false);
-	await expect(readerTitle(computer)).toHaveText(/^Chapter II\./, {
-		timeout: 30_000,
-	});
+	await expect(chapterLine(computer)).toHaveAttribute(
+		"aria-valuetext",
+		/^Chapter II\./,
+		{
+			timeout: 30_000,
+		},
+	);
 	await shot(computer, "4-pc-caught-up-after-reconnect");
 	await shot(phone, "4-phone-after-reconnect");
 

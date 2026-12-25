@@ -1,30 +1,74 @@
 @layer base {
 	:root {
 		color-scheme: dark;
-		--font-display: "Fraunces Variable", "Fraunces", "Times New Roman", serif;
-		--font-body: "IBM Plex Sans", "Segoe UI", sans-serif;
-		--bg: #0d0f12;
-		--bg-2: #12151a;
-		--surface: #15181d;
-		--surface-2: #1b1f25;
-		--surface-3: #22272e;
-		--ink: #f5efe6;
-		--muted: #c2b9aa;
-		--muted-2: #9d9488;
-		/* One accent. Gold is the identity; red is destructive-only; --ok is
-       semantic success (on-device, import done) — never decorative. */
-		--accent: #d1a15c;
-		/* Chart marks: the accent, stepped to stay readable as a fill. */
-		--chart: #b98438;
-		--chart-2: #4f86c6;
-		--chart-3: #c0588a;
-		--danger: #d46a6a;
-		--ok: #85b79f;
-		--outline: #2a2f36;
+		--font-display: "Literata Variable", Georgia, "Times New Roman", serif;
+		--font-body: "Hanken Grotesk Variable", "Segoe UI", sans-serif;
+		--font-clear: "Atkinson Hyperlegible Next Variable", Verdana, sans-serif;
 		--radius-sm: 8px;
 		--radius-md: 12px;
-		--radius-lg: 16px;
-		--shadow-soft: 0 4px 20px rgba(4, 6, 9, 0.35);
+		--radius-lg: 18px;
+		--shadow-soft: 0 20px 50px -14px rgba(0, 0, 0, 0.45);
+	}
+
+	/* The page in the reader, which has its own colours. Also used on a swatch, to
+	   show one. The rest of the app follows data-sky, in scene.css. */
+	:root,
+	[data-theme] {
+		--surface-2: color-mix(in srgb, var(--ink) 4%, var(--surface));
+		--surface-3: color-mix(in srgb, var(--ink) 10%, var(--surface));
+		--muted-2: var(--muted);
+		--accent: var(--ink);
+		--primary: var(--ink);
+		--on-primary: var(--bg);
+		--outline: color-mix(in srgb, var(--ink) 15%, transparent);
+		--tint: color-mix(in srgb, var(--ink) 7%, transparent);
+		--tint-2: color-mix(in srgb, var(--ink) 14%, transparent);
+		--field: var(--tint);
+	}
+
+	:root,
+	[data-theme="night"] {
+		--bg: #17110d;
+		--surface: #251d17;
+		--ink: #e8dccd;
+		--muted: #ab9c8c;
+		--mark: #8a5f22;
+		--danger: #f7958a;
+		--ok: #8fc9a8;
+		color-scheme: dark;
+	}
+
+	[data-theme="black"] {
+		--bg: #000;
+		--surface: #161412;
+		--ink: #c9c1b7;
+		--muted: #948b81;
+		--mark: #73501f;
+		--danger: #f7958a;
+		--ok: #8fc9a8;
+		color-scheme: dark;
+	}
+
+	[data-theme="paper"] {
+		--bg: #faf6ee;
+		--surface: #fffdf9;
+		--ink: #2b231c;
+		--muted: #6b5e51;
+		--mark: #f3d58a;
+		--danger: #a8281e;
+		--ok: #2b6a4f;
+		color-scheme: light;
+	}
+
+	[data-theme="sepia"] {
+		--bg: #eedfc3;
+		--surface: #f7ecd6;
+		--ink: #40301d;
+		--muted: #6d5639;
+		--mark: #dfb052;
+		--danger: #97231a;
+		--ok: #2b6a4f;
+		color-scheme: light;
 	}
 
 	* {
@@ -48,73 +92,9 @@
 		min-height: 100vh;
 		font-family: var(--font-body);
 		color: var(--ink);
-		background:
-			radial-gradient(
-				1100px 700px at 15% -12%,
-				rgba(209, 161, 92, 0.07),
-				transparent 60%
-			),
-			linear-gradient(180deg, var(--bg), var(--bg-2));
-		background-color: var(--bg);
+		background: var(--bg);
 		-webkit-font-smoothing: antialiased;
 		text-rendering: optimizeLegibility;
-	}
-
-	body[data-theme="paper"] {
-		--bg: #f4f0e8;
-		--bg-2: #efe9dd;
-		--surface: #f7f2e9;
-		--surface-2: #efe8db;
-		--surface-3: #e6dcc9;
-		--ink: #201a14;
-		--muted: #706357;
-		--muted-2: #75685b;
-		--accent: #a97e46;
-		--chart: #a87631;
-		--chart-2: #3b72b0;
-		--chart-3: #a83e74;
-		--danger: #b04a4a;
-		--ok: #5d8a75;
-		--outline: rgba(32, 26, 20, 0.14);
-		--shadow-soft: 0 4px 18px rgba(56, 44, 30, 0.1);
-		color-scheme: light;
-		background:
-			radial-gradient(
-				1100px 700px at 15% -12%,
-				rgba(169, 126, 70, 0.08),
-				transparent 60%
-			),
-			linear-gradient(180deg, var(--bg), var(--bg-2));
-	}
-
-	body[data-theme="sepia"] {
-		--bg: #1d1712;
-		--bg-2: #221b15;
-		--surface: #251d17;
-		--surface-2: #2c231c;
-		--surface-3: #33281f;
-		--ink: #f1e4d2;
-		--muted: #c2b29c;
-		--muted-2: #a69581;
-		--accent: #d2a069;
-		--danger: #c96a5e;
-		--ok: #85a894;
-		--outline: rgba(210, 160, 105, 0.18);
-		color-scheme: dark;
-	}
-
-	body[data-theme="night"] {
-		color-scheme: dark;
-	}
-
-	body::before {
-		content: "";
-		position: fixed;
-		inset: 0;
-		pointer-events: none;
-		opacity: 0.05;
-		mix-blend-mode: soft-light;
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.35'/%3E%3C/svg%3E");
 	}
 
 	h1,

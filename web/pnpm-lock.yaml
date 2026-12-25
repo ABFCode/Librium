@@ -28,16 +28,13 @@ importers:
       '@convex-dev/resend':
         specifier: ^0.2.10
         version: 0.2.10(@standard-schema/spec@1.1.0)(convex-helpers@0.1.140(@standard-schema/spec@1.1.0)(convex@1.52.0(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(typescript@7.1.2)(zod@4.6.7))(convex@1.52.0(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(typescript@7.1.2)(zod@4.6.7)
-      '@fontsource-variable/fraunces':
-        specifier: ^5.3.2
-        version: 5.3.2
+      '@fontsource-variable/atkinson-hyperlegible-next':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/hanken-grotesk':
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/literata':
-        specifier: ^5.3.1
-        version: 5.3.1
-      '@fontsource/ibm-plex-sans':
         specifier: ^5.3.1
         version: 5.3.1
       '@polar-sh/sdk':
@@ -1201,17 +1198,14 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@fontsource-variable/fraunces@5.3.2':
-    resolution: {integrity: sha512-OGyiJOTaae2Wf6PO26LGuXTAgZTV11gb0vqs+F6xpmk5OkUvnCArlIT//2yV78XgYGvrgDPUJzC4Gq9jdso7DQ==}
+  '@fontsource-variable/atkinson-hyperlegible-next@5.3.1':
+    resolution: {integrity: sha512-5WrRLGrLfPmNgLWayN2e5PF7VUk6UE9D1FhQ0QVWZJ4vvCyet5+4n0egqBYTtituEr6JGl/L3DUk2Rd11sl3uA==}
 
   '@fontsource-variable/hanken-grotesk@5.3.1':
     resolution: {integrity: sha512-ySeVPck2WO9F12RQchVM102SIfKWVR7mnP0cMBMO9XN2hKduqluDJkZ3mCVKRcWP9YaZj4ZZ9gKNitzGc9izFA==}
 
   '@fontsource-variable/literata@5.3.1':
     resolution: {integrity: sha512-7RoXGs8zRVm1XR8YIkRrc07hTm+63elDGzMLqBpxI4k99USlITpRBhAYUK7gpl/rNY1ZrMGAdHbi9yg7omPthA==}
-
-  '@fontsource/ibm-plex-sans@5.3.1':
-    resolution: {integrity: sha512-hoPG0UApEs3Ih291ylTaf0nRsX8XJOC6xixDJrjyycEUtsNaEG7u4d2YSljBtxfeMtyBJYITGZXq2ssa1J4nQA==}
 
   '@isaacs/nonrecursive-glob-match@1.1.10':
     resolution: {integrity: sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w==}
@@ -5048,13 +5042,11 @@ snapshots:
       '@noble/hashes': 2.5.1
     optional: true
 
-  '@fontsource-variable/fraunces@5.3.2': {}
+  '@fontsource-variable/atkinson-hyperlegible-next@5.3.1': {}
 
   '@fontsource-variable/hanken-grotesk@5.3.1': {}
 
   '@fontsource-variable/literata@5.3.1': {}
-
-  '@fontsource/ibm-plex-sans@5.3.1': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.10': {}
 

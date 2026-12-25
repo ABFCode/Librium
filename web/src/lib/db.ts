@@ -156,7 +156,12 @@ export type Chapter = Pick<
 	"title" | "orderIndex" | "href" | "anchor"
 >;
 /** A book's chapters without their text, which is megabytes in a long novel. */
-export type LocalContents = { bookId: string; chapters: Chapter[] };
+export type LocalContents = {
+	bookId: string;
+	chapters: Chapter[];
+	// How long each one is, once someone has read in the book. See lib/bookText.ts.
+	words?: number[];
+};
 
 /** The open book in the library, drawn once for each book. See openBook. */
 export type LocalBookPicture = {
@@ -178,7 +183,12 @@ export type LocalBookPicture = {
 };
 
 export type ReaderSettingField =
-	"fontScale" | "lineHeight" | "contentWidth" | "theme" | "fontFamily";
+	| "fontScale"
+	| "lineHeight"
+	| "contentWidth"
+	| "theme"
+	| "fontFamily"
+	| "paragraphs";
 
 export type LocalReaderSettings = {
 	key: "reader";
@@ -187,8 +197,10 @@ export type LocalReaderSettings = {
 	contentWidth: number;
 	theme: string;
 	fontFamily: string;
+	// Not in rows from before there was a choice.
+	paragraphs?: string;
 	dirtyFields: ReaderSettingField[];
-	syncedServerTimes: Record<ReaderSettingField, number>;
+	syncedServerTimes: Partial<Record<ReaderSettingField, number>>;
 	// Device-local edit order per field (same convention as progress.editedAt).
 	// A push response may only clear a field's dirty state when no edit newer
 	// than the pushed one has landed — value equality is not a causal guard

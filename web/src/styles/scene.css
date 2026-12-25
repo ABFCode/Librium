@@ -55,10 +55,6 @@
 		color-scheme: dark;
 	}
 
-	body[data-sky]::before {
-		display: none;
-	}
-
 	body[data-sky] :focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 3px;

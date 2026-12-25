@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
+import { chapterLine } from "./reader";
 
 // The Kindle-style margin click-zones must keep a dead gutter between the
 // text column and where the clickable area starts: clicks landing near the
@@ -48,7 +49,7 @@ test("edge chapter-nav zones keep a dead gutter beside the text column", async (
 		.getByRole("link")
 		.first()
 		.click();
-	await expect(page.locator(".reader-topbar-title")).toHaveText(/Chapter/, {
+	await expect(chapterLine(page)).toHaveAttribute("aria-valuetext", /Chapter/, {
 		timeout: 20_000,
 	});
 

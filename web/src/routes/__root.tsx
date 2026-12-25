@@ -79,17 +79,20 @@ function RootLayout() {
 					<Outlet />
 				</LocalDatabaseBoundary>
 			</ConvexBetterAuthProvider>
-			<TanStackDevtools
-				config={{
-					position: "bottom-right",
-				}}
-				plugins={[
-					{
-						name: "Tanstack Router",
-						render: <TanStackRouterDevtoolsPanel />,
-					},
-				]}
-			/>
+			{/* Not in tests, where its badge lies over the page. */}
+			{navigator.webdriver ? null : (
+				<TanStackDevtools
+					config={{
+						position: "bottom-right",
+					}}
+					plugins={[
+						{
+							name: "Tanstack Router",
+							render: <TanStackRouterDevtoolsPanel />,
+						},
+					]}
+				/>
+			)}
 		</>
 	);
 }

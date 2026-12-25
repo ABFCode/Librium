@@ -2,8 +2,8 @@ import type { JSX, ReactNode } from "react";
 import { memo } from "react";
 import {
 	type BlockPayload,
-	blockToText,
 	type InlinePayload,
+	inlinesToText,
 } from "../lib/blockText";
 import { resolveInternalSectionId } from "../lib/readerLinks";
 
@@ -16,14 +16,20 @@ type ReaderBlocksProps = {
 	blocks: BlockPayload[];
 	// Object URLs keyed by archive-relative image href (or undefined offline).
 	imageUrls?: Record<string, string>;
-	// The active section, for the skip-duplicate-first-heading rule and for
-	// resolving relative internal links.
-	activeSectionTitle?: string;
+	// Blocks at the start that the chapter's title stands in for.
+	skip?: number;
+	// For resolving relative internal links.
 	activeSectionHref?: string;
 	// href#anchor / href / #anchor → section id, from the reader's link index.
 	sectionLinkIndex: Map<string, string>;
 	// Navigate to another section (internal link click).
 	onNavigateToSection: (sectionId: string) => void;
+};
+
+/** Long enough to stand beside a large first letter, and beginning with one. */
+const isOpening = (block: BlockPayload) => {
+	const text = inlinesToText(block.inlines);
+	return text.length > 160 && /^\p{Script=Latin}/u.test(text);
 };
 
 // spine ≥0.7: styling is orthogonal to structure — combinable emph/strong/code
@@ -49,7 +55,7 @@ function wrapInlineStyles(inline: InlinePayload, node: ReactNode): ReactNode {
 export const ReaderBlocks = memo(function ReaderBlocks({
 	blocks,
 	imageUrls,
-	activeSectionTitle,
+	skip = 0,
 	activeSectionHref,
 	sectionLinkIndex,
 	onNavigateToSection,
@@ -138,22 +144,12 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 	};
 
 	const nodes: JSX.Element[] = [];
-	const normalizedTitle = activeSectionTitle
-		? activeSectionTitle.trim().toLowerCase()
-		: null;
-	const shouldSkipFirstHeading =
-		normalizedTitle &&
-		blocks.length > 0 &&
-		blocks[0].kind === "heading" &&
-		blockToText(blocks[0]).trim().toLowerCase() === normalizedTitle;
-	for (let i = 0; i < blocks.length; i += 1) {
-		if (i === 0 && shouldSkipFirstHeading) {
-			continue;
-		}
+	for (let i = skip; i < blocks.length; i += 1) {
 		const block = blocks[i];
 		if (block.kind === "list_item") {
 			const ordered = Boolean(block.ordered);
 			const items: BlockPayload[] = [block];
+			const first = i;
 			let j = i + 1;
 			while (
 				j < blocks.length &&
@@ -171,7 +167,7 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 						<li
 							// biome-ignore lint/suspicious/noArrayIndexKey: chapter blocks are static per load and never reorder
 							key={`list-item-${i}-${itemIndex}`}
-							data-chunk-index={i + itemIndex}
+							data-chunk-index={first + itemIndex}
 						>
 							{renderInlines(item.inlines, `li-${i}-${itemIndex}`)}
 						</li>
@@ -288,7 +284,11 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 			continue;
 		}
 		nodes.push(
-			<p key={`para-${i}`} data-chunk-index={i} className="reader-paragraph">
+			<p
+				key={`para-${i}`}
+				data-chunk-index={i}
+				className={`reader-paragraph ${i === skip && isOpening(block) ? "is-opening" : ""}`}
+			>
 				{renderInlines(block.inlines, `para-${i}`)}
 			</p>,
 		);

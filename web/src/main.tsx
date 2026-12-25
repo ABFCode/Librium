@@ -9,12 +9,7 @@ import { applyInitialSky } from "./lib/sky";
 import { allowCutShortFades } from "./lib/softChange";
 
 // Self-hosted fonts (no third-party request; avoids tracker/adblock breakage).
-import "@fontsource-variable/fraunces";
-import "@fontsource/ibm-plex-sans/300.css";
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/hanken-grotesk";
 import "@fontsource-variable/literata/opsz.css";
 

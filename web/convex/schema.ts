@@ -152,13 +152,16 @@ const userSettings = defineTable({
 	lineHeight: v.number(),
 	contentWidth: v.number(),
 	theme: v.string(),
-	// Reading font: "sans" (default) or "serif". Optional for pre-existing rows.
+	// Reading font: "serif", "sans" or "clear". Optional for pre-existing rows.
 	fontFamily: v.optional(v.string()),
+	// "spaced" or "indented".
+	paragraphs: v.optional(v.string()),
 	fontScaleUpdatedAt: v.optional(v.number()),
 	lineHeightUpdatedAt: v.optional(v.number()),
 	contentWidthUpdatedAt: v.optional(v.number()),
 	themeUpdatedAt: v.optional(v.number()),
 	fontFamilyUpdatedAt: v.optional(v.number()),
+	paragraphsUpdatedAt: v.optional(v.number()),
 	// Installation id that authored each field's current value — powers the
 	// same-device stale-base acceptance rule (syncVersion.rejectsStaleBase).
 	fieldDeviceIds: v.optional(
@@ -168,6 +171,7 @@ const userSettings = defineTable({
 			contentWidth: v.optional(v.string()),
 			theme: v.optional(v.string()),
 			fontFamily: v.optional(v.string()),
+			paragraphs: v.optional(v.string()),
 		}),
 	),
 	updatedAt: v.number(),

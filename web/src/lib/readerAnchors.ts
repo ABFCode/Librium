@@ -1,91 +1,159 @@
-// Layout-independent reading anchors: a position is (block index, fraction
-// 0–1 within that block), so it restores exactly across devices, font sizes,
-// and widths. Single source of the anchor math for progress saves, restore,
-// re-anchoring, bookmarks, and search jumps.
+// A place in a chapter that doesn't depend on the layout: a block, and how far into
+// it (0 to 1). It is the same on every screen, at every text size, and whether the
+// chapter scrolls or is turned page by page. Saved places, bookmarks and search
+// results all go through here.
 
 export const clamp01 = (value: number) => Math.min(Math.max(value, 0), 1);
 
-export type Anchor = {
-	blockIndex: number;
-	fraction: number;
-	// How far through the whole section the viewport top is (block position
-	// plus intra-block fraction) — used by percent displays so partial
-	// chapters count. Reads 1 when scrolled to the very end of the content.
+export type Place = { blockIndex: number; fraction: number };
+
+export type Anchor = Place & {
+	// How far through the whole chapter, so that a part of one counts. 1 at the end.
 	sectionFraction: number;
 };
 
-export function findAnchor(container: HTMLElement): Anchor {
-	const scrollTop = container.scrollTop;
-	let blockIndex = 0;
-	let fraction = 0;
-	let sectionFraction = 0;
-	const nodes = Array.from(container.querySelectorAll("[data-chunk-index]"));
-	const first = nodes[0] as HTMLElement | undefined;
-	// The leading content inset belongs to the section, not to block zero.
-	// Preserve a true section-start anchor while the viewport is above (or
-	// exactly at) the first rendered block so restoring it does not turn the
-	// block's padding-derived offsetTop into an unwanted scroll offset.
-	if (!first || scrollTop <= first.offsetTop) {
-		return { blockIndex: 0, fraction: 0, sectionFraction: 0 };
-	}
-	for (let i = 0; i < nodes.length; i++) {
-		const element = nodes[i] as HTMLElement;
-		if (element.offsetTop + element.clientHeight > scrollTop) {
-			blockIndex = Number(element.dataset.chunkIndex ?? 0);
-			fraction =
-				element.clientHeight > 0
-					? clamp01((scrollTop - element.offsetTop) / element.clientHeight)
-					: 0;
-			sectionFraction =
-				nodes.length > 0 ? clamp01((i + fraction) / nodes.length) : 0;
-			// Bottom of the viewport at the end of the content = finished.
-			if (
-				container.scrollTop + container.clientHeight >=
-				container.scrollHeight - 4
-			) {
-				sectionFraction = 1;
-			}
-			break;
+const isPaged = (container: HTMLElement) =>
+	container.dataset.layout === "pages";
+
+const blocksOf = (container: HTMLElement) =>
+	Array.from(container.querySelectorAll<HTMLElement>("[data-chunk-index]"));
+
+const indexOf = (block: HTMLElement) => Number(block.dataset.chunkIndex ?? 0);
+
+/** Where the view is: down the chapter, or along its pages. */
+export const offsetOf = (container: HTMLElement) =>
+	isPaged(container) ? container.scrollLeft : container.scrollTop;
+
+export const moveTo = (
+	container: HTMLElement,
+	offset: number,
+	behavior: ScrollBehavior = "instant",
+) =>
+	container.scrollTo({
+		[isPaged(container) ? "left" : "top"]: offset,
+		behavior,
+	});
+
+export const pageWidth = (container: HTMLElement) =>
+	container.getBoundingClientRect().width || 1;
+
+// Text begins below the bar on top, not at the edge of the window.
+const readingLine = (container: HTMLElement) => {
+	const inset = Number.parseFloat(getComputedStyle(container).scrollPaddingTop);
+	return Number.isFinite(inset) ? inset : 0;
+};
+
+/** The pieces of a block, one for each column it runs through. */
+const piecesOf = (container: HTMLElement, block: HTMLElement) => {
+	const origin = container.getBoundingClientRect().left - container.scrollLeft;
+	return Array.from(block.getClientRects(), (rect) => ({
+		left: rect.left - origin,
+		right: rect.right - origin,
+		height: rect.height,
+	}));
+};
+
+/** The first block that is not over yet. They are in order. */
+const firstOpen = (
+	blocks: HTMLElement[],
+	isOver: (block: HTMLElement) => boolean,
+) => {
+	let low = 0;
+	let high = blocks.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (isOver(blocks[middle])) {
+			low = middle + 1;
+		} else {
+			high = middle;
 		}
 	}
-	return { blockIndex, fraction, sectionFraction };
+	return low;
+};
+
+export function findAnchor(
+	container: HTMLElement,
+	offset = offsetOf(container),
+): Anchor {
+	const blocks = blocksOf(container);
+	const start: Anchor = { blockIndex: 0, fraction: 0, sectionFraction: 0 };
+	if (blocks.length === 0 || offset <= 0) {
+		return start;
+	}
+	const at = (i: number, fraction: number, isEnd: boolean): Anchor => ({
+		blockIndex: indexOf(blocks[i]),
+		fraction,
+		sectionFraction: isEnd ? 1 : clamp01((i + fraction) / blocks.length),
+	});
+
+	if (isPaged(container)) {
+		const isEnd = offset + container.clientWidth >= container.scrollWidth - 4;
+		const i = firstOpen(blocks, (block) => {
+			const last = piecesOf(container, block).at(-1);
+			return !last || last.right <= offset + 1;
+		});
+		if (i === blocks.length) {
+			// Only the way to the next chapter is left on this page.
+			return at(i - 1, 1, isEnd);
+		}
+		const pieces = piecesOf(container, blocks[i]);
+		const height = (list: typeof pieces) =>
+			list.reduce((sum, piece) => sum + piece.height, 0);
+		const past = height(pieces.filter((piece) => piece.right <= offset + 1));
+		return at(i, clamp01(past / (height(pieces) || 1)), isEnd);
+	}
+
+	const line = offset + readingLine(container);
+	// The space above the first block belongs to the chapter, not to the block.
+	if (line <= blocks[0].offsetTop) {
+		return start;
+	}
+	const isEnd = offset + container.clientHeight >= container.scrollHeight - 4;
+	const i = Math.min(
+		// A pixel of tolerance, since browsers round where they scroll to.
+		firstOpen(
+			blocks,
+			(block) => block.offsetTop + block.clientHeight <= line + 1,
+		),
+		blocks.length - 1,
+	);
+	const { offsetTop, clientHeight } = blocks[i];
+	return at(i, clamp01((line - offsetTop) / (clientHeight || 1)), isEnd);
 }
 
-export function anchorScrollTop(
+/** Where to move the view for a place. null if the chapter has no such block. */
+export function anchorOffset(
 	container: HTMLElement,
-	blockIndex: number,
-	fraction: number,
+	{ blockIndex, fraction }: Place,
 ): number | null {
-	// (0, 0) is the canonical section-start anchor, including chapters whose
-	// duplicate first heading is omitted and therefore have no rendered block 0.
+	// Also when the first heading is not among the blocks, being the title above.
 	if (blockIndex === 0 && fraction === 0) {
 		return 0;
 	}
-	const target = container.querySelector(
+	const block = container.querySelector<HTMLElement>(
 		`[data-chunk-index="${blockIndex}"]`,
-	) as HTMLElement | null;
-	if (!target) {
+	);
+	if (!block) {
 		return null;
 	}
-	return target.offsetTop + clamp01(fraction) * target.clientHeight;
-}
-
-/**
- * Places an explicitly selected search/bookmark anchor below the reader's
- * visible content inset. Progress restoration intentionally uses the raw
- * anchor above; navigation destinations must be visible beneath fixed chrome.
- */
-export function visibleAnchorScrollTop(
-	container: HTMLElement,
-	blockIndex: number,
-	fraction: number,
-): number | null {
-	const top = anchorScrollTop(container, blockIndex, fraction);
-	if (top === null || top === 0) {
-		return top;
+	if (isPaged(container)) {
+		const pieces = piecesOf(container, block);
+		const height = pieces.reduce((sum, piece) => sum + piece.height, 0);
+		// Half a pixel further, to be past the end of the piece before.
+		const wanted = clamp01(fraction) * height + 0.5;
+		let past = 0;
+		const piece =
+			pieces.find((candidate) => {
+				past += candidate.height;
+				return past > wanted;
+			}) ?? pieces.at(-1);
+		const width = pageWidth(container);
+		return piece ? Math.floor((piece.left + 1) / width) * width : null;
 	}
-	const inset = Number.parseFloat(
-		window.getComputedStyle(container).scrollPaddingTop,
+	return Math.max(
+		0,
+		block.offsetTop +
+			clamp01(fraction) * block.clientHeight -
+			readingLine(container),
 	);
-	return Math.max(0, top - (Number.isFinite(inset) ? inset : 0));
 }

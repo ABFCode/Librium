@@ -8,10 +8,11 @@ export type IconName =
 	| "chevron-left"
 	| "chevron-right"
 	| "arrow-left"
+	| "arrow-right"
 	| "menu"
 	| "search"
 	| "bookmark"
-	| "settings"
+	| "text"
 	| "sun"
 	| "moon"
 	| "check"
@@ -46,6 +47,7 @@ const GLYPHS: Record<IconName, React.ReactNode> = {
 			<path d="M12 19l-7-7 7-7" />
 		</>
 	),
+	"arrow-right": <path d="M5 12h14M13 6l6 6-6 6" />,
 	menu: (
 		<>
 			<path d="M4 6h16" />
@@ -60,10 +62,12 @@ const GLYPHS: Record<IconName, React.ReactNode> = {
 		</>
 	),
 	bookmark: <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />,
-	settings: (
+	// Aa
+	text: (
 		<>
-			<circle cx="12" cy="12" r="3" />
-			<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08A1.65 1.65 0 0 0 9 4.09V4a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08A1.65 1.65 0 0 0 19.91 11H20a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+			<path d="M2.5 18 8 5.5 13.5 18M4.6 13.5h6.8" />
+			<circle cx="18" cy="14.7" r="3.3" />
+			<path d="M21.3 11.2V18" />
 		</>
 	),
 	sun: (
