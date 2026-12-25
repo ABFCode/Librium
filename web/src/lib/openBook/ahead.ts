@@ -8,10 +8,13 @@ import {
 	keepPicture,
 	keptPicture,
 	type OpenedBook,
+	type Plan,
 	pictureOf,
+	placeOf,
 	planFor,
 	type Scene,
 } from "./picture";
+import { comparePlaces } from "./place";
 import { withDrawing } from "./studio";
 
 // Slower devices draw a book when it is looked at, not eight in advance.
@@ -29,12 +32,12 @@ let waiting: Scene[] = [];
 let current: AbortController | null = null;
 let holds = 0;
 
-const isNeeded = async (scene: Scene, key: string) => {
+const isNeeded = async (scene: Scene, { key, spot: { place } }: Plan) => {
 	const kept = await keptPicture(scene.bookId, scene);
-	// One of an earlier chapter stays: a page turns when it is looked at.
+	// One of an earlier page stays: a page turns when it is looked at.
 	return (
 		!kept ||
-		(kept.sectionIndex === scene.sectionIndex &&
+		(comparePlaces(placeOf(kept), place) === 0 &&
 			(kept.key !== key || !fits(kept, scene)))
 	);
 };
@@ -49,7 +52,7 @@ const work = async () => {
 		while (waiting.length > 0 && !run.signal.aborted) {
 			const [scene] = waiting;
 			const plan = await planFor(scene);
-			if (await isNeeded(scene, plan.key)) {
+			if (await isNeeded(scene, plan)) {
 				await withDrawing(async (draw) => {
 					if (run.signal.aborted) {
 						return;

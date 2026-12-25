@@ -1,5 +1,5 @@
-// What the pages say unless someone asks for their own words: anyone who walks
-// past the screen can read it.
+// What the pages say when someone hides their own words, or this device doesn't
+// have them.
 const PARAGRAPHS = [
 	"There is a particular quiet that belongs to an open book. It is not the quiet of an empty room, because someone has just been here, and will be back before long. The chair is still warm and the page has not had time to forget.",
 	"Every reader leaves a book in the middle of something. A door is half open, a letter has not been answered, a boat is still a long way from the shore. None of it moves until you do.",

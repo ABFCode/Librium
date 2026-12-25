@@ -10,12 +10,14 @@ import {
 	keptPicture,
 	lastOpenBook,
 	pictureOf,
+	placeOf,
 	planFor,
 	rememberOpenBook,
 	type Scene,
 	type Setting,
 	spreadOf,
 } from "./picture";
+import { comparePlaces } from "./place";
 import { warmUp, withDrawing } from "./studio";
 
 const FADE_MS = 450;
@@ -97,16 +99,18 @@ export const createScene = (host: HTMLElement, onMissing: () => void) => {
 				return;
 			}
 			draw.resize(scene.width, scene.height);
+			const step = old ? comparePlaces(plan.spot.place, placeOf(old)) : 0;
 			if (
 				old &&
-				old.sectionIndex !== plan.sectionIndex &&
+				step !== 0 &&
 				!matchMedia("(prefers-reduced-motion: reduce)").matches &&
 				draw.canTurn() &&
 				!document.hidden
 			) {
 				const from: Spot = {
+					place: placeOf(old),
 					progress: old.progress,
-					spread: await spreadOf(scene, old.sectionIndex, old.progress),
+					spread: await spreadOf(scene, placeOf(old), old.progress),
 				};
 				await draw.turn(plan.look, from, plan.spot, signal, () => {
 					host.append(draw.canvas);

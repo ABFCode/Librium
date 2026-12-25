@@ -1,15 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { db } from "../db";
 
-// Off unless this device was told otherwise: anyone who sees the library could
-// read the page.
+// On unless this device was told otherwise: anyone who sees the library can read
+// the page.
 const STORAGE_KEY = "librium:own-words";
 
 const read = () => {
 	try {
-		return localStorage.getItem(STORAGE_KEY) === "true";
+		return localStorage.getItem(STORAGE_KEY) !== "false";
 	} catch {
-		return false;
+		return true;
 	}
 };
 

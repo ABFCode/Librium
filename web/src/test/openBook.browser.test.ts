@@ -3,7 +3,7 @@ import { db, deleteLocalBook } from "../lib/db";
 import { drawAhead } from "../lib/openBook/ahead";
 import { startDrawing } from "../lib/openBook/drawing";
 import { setOwnWords } from "../lib/openBook/ownWords";
-import { type Scene, spreadOf } from "../lib/openBook/picture";
+import { keptPicture, type Scene, spreadOf } from "../lib/openBook/picture";
 import { createScene } from "../lib/openBook/scene";
 import { resetStudio } from "../lib/openBook/studio";
 import { setSkyChoice } from "../lib/sky";
@@ -19,6 +19,11 @@ const scene: Scene = {
 	width: 80,
 	height: 40,
 };
+const at = (sectionIndex: number, blockIndex = 0, fraction = 0) => ({
+	sectionIndex,
+	blockIndex,
+	fraction,
+});
 const paragraph = (text: string) => ({
 	kind: "paragraph",
 	inlines: [{ kind: "text", text }],
@@ -54,7 +59,7 @@ describe("open book in the library", () => {
 			made.dispose();
 		}
 		host.remove();
-		setOwnWords(false);
+		setOwnWords(true);
 		setSkyChoice("auto");
 		resetStudio();
 		vi.unstubAllEnvs();
@@ -66,7 +71,7 @@ describe("open book in the library", () => {
 			throw new Error("not drawn");
 		}
 		drawing.resize(80, 40);
-		const spread = await spreadOf(scene, 10, 0.1);
+		const spread = await spreadOf(scene, at(10), 0.1);
 		const blob = await drawing.picture(
 			{
 				isDay: true,
@@ -74,7 +79,7 @@ describe("open book in the library", () => {
 				cloth: { hue: 200, saturation: 30, lightness: 25 },
 				thickness: 0.4,
 			},
-			{ progress: 0.1, spread },
+			{ place: at(10), progress: 0.1, spread },
 			new AbortController().signal,
 		);
 		const image = await createImageBitmap(blob as Blob);
@@ -151,7 +156,7 @@ describe("open book in the library", () => {
 
 		// Looking at it finds it at once.
 		onMissing.mockClear();
-		open().update({ ...scene, width, height });
+		open().update({ ...scene, hasOwnWords: true, width, height });
 		await expect.poll(onPage).toEqual(["IMG"]);
 		expect(onMissing).not.toHaveBeenCalled();
 	}, 90_000);
@@ -163,49 +168,118 @@ describe("open book in the library", () => {
 		expect(await kept()).toHaveLength(0);
 	}, 15_000);
 
-	it("shows the book's own words only when asked, and forgets them after", async () => {
-		await db.sections.bulkPut([
-			{
+	it("opens at the very place where someone stopped", async () => {
+		const own = { ...scene, hasOwnWords: true };
+		const save = (orderIndex: number, title: string, texts: string[]) =>
+			db.sections.put({
 				bookId: "book",
-				orderIndex: 9,
-				title: "Nine",
-				depth: 0,
-				blocks: [paragraph("Before.")],
-			},
-			{
-				bookId: "book",
-				orderIndex: 10,
-				title: "Ten",
+				orderIndex,
+				title,
 				depth: 0,
 				blocks: [
-					{ ...paragraph("Ten"), kind: "heading" },
-					paragraph("Secret."),
+					{ ...paragraph(title), kind: "heading" },
+					...texts.map(paragraph),
 				],
-			},
-		]);
-		const plain = await spreadOf(scene, 10, 0.1);
-		expect(plain.chapter).toBe("Ten");
-		expect(JSON.stringify(plain)).not.toMatch(/Secret|Before/);
+			});
+		const long = Array.from({ length: 40 }, (_, i) =>
+			`${i + 1}. `.padEnd(200, "word "),
+		);
+		await save(9, "Nine", ["The end of nine."]);
+		await save(10, "Ten", long);
 
+		// At the start: the last page of the chapter before, and the heading.
+		expect(await spreadOf(own, at(10), 0.1)).toMatchObject({
+			chapter: "Ten",
+			starts: "right",
+			left: ["The end of nine."],
+			right: long.slice(0, 8),
+		});
+		// A page in, the chapter starts on the left and runs on.
+		const early = await spreadOf(own, at(10, 7), 0.1);
+		expect(early).toMatchObject({ starts: "left", right: [] });
+		expect(early.left[0]).toBe(long[0]);
+		// Further on: up to here on the left, from here on the right. The heading
+		// is block 0, so block 21 is the 21st paragraph.
+		const middle = await spreadOf(own, at(10, 21, 0.5), 0.1);
+		expect(middle.starts).toBeNull();
+		expect(middle.left.at(-2)).toBe(long[19]);
+		expect(`${middle.left.at(-1)} ${middle.right[0]}`.trim()).toBe(
+			long[20].trim(),
+		);
+		expect(middle.right[1]).toBe(long[21]);
+
+		// At the very end the last page stays full, and nothing is lost between.
+		const end = await spreadOf(own, at(10, 40, 1), 0.1);
+		expect(end.right.length).toBeGreaterThan(4);
+		expect(end.right.at(-1)?.trim()).toBe(long[39].trim());
+		expect(end.left.at(-1)).toBe(long[39 - end.right.length]);
+
+		// Another chapter isn't on this device: the stand-in.
+		const away = await spreadOf(own, at(50), 0.5);
+		expect(away).toMatchObject({ chapter: "Chapter 51", starts: "right" });
+		expect(away.right.length).toBeGreaterThan(3);
+	});
+
+	it("hides the book's own words from one moment to the next", async () => {
+		await db.sections.put({
+			bookId: "book",
+			orderIndex: 10,
+			title: "Ten",
+			depth: 0,
+			blocks: [paragraph("Secret.")],
+		});
+		expect(JSON.stringify(await spreadOf(scene, at(10), 0.1))).not.toContain(
+			"Secret",
+		);
 		const own = { ...scene, hasOwnWords: true };
-		expect(await spreadOf(own, 10, 0.1)).toMatchObject({
-			left: ["Before."],
-			right: ["Secret."],
-		});
-		// A long chapter isn't kept whole.
-		await db.sections.update(["book", 10], {
-			blocks: Array.from({ length: 50 }, () => paragraph("x".repeat(400))),
-		});
-		expect((await spreadOf(own, 10, 0.1)).right).toHaveLength(4);
-		// Not on this device: the stand-in again.
-		expect((await spreadOf(own, 50, 0.5)).right).not.toHaveLength(0);
-
-		setOwnWords(true);
 		open().update(own);
 		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
+		expect((await kept())[0].key).toContain("Secret");
+		expect(await keptPicture("book", own)).toBeDefined();
+		expect(await keptPicture("book", scene)).toBeUndefined();
 		setOwnWords(false);
 		await expect.poll(kept).toHaveLength(0);
 	}, 15_000);
+
+	it("turns a page within a chapter, too", async () => {
+		await db.sections.put({
+			bookId: "book",
+			orderIndex: 10,
+			title: "Ten",
+			depth: 0,
+			blocks: Array.from({ length: 60 }, (_, i) =>
+				paragraph(`${i} `.repeat(90)),
+			),
+		});
+		const stop = (blockIndex: number) =>
+			db.progress.put({
+				bookId: "book",
+				sectionIndex: 10,
+				blockIndex,
+				blockOffset: 0,
+				editedAt: 1,
+				dirty: 0,
+				syncedServerTime: 1,
+			});
+		const own = { ...scene, hasOwnWords: true };
+		await stop(20);
+		const made = open();
+		made.update(own);
+		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
+		await expect.poll(onPage).toEqual(["IMG"]);
+		let sawLeaf = false;
+		const watch = new MutationObserver(() => {
+			sawLeaf ||= onPage().includes("CANVAS");
+		});
+		watch.observe(host, { childList: true });
+		await stop(40);
+		made.update(own);
+		await expect
+			.poll(async () => (await kept())[0].place?.blockIndex, { timeout: 8000 })
+			.toBe(40);
+		expect(sawLeaf).toBe(true);
+		watch.disconnect();
+	}, 20_000);
 
 	it("shows the chapter, not the title page, just after starting", async () => {
 		open().update({ ...scene, sectionIndex: 1, progress: 0.001 });
