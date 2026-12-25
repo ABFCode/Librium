@@ -85,6 +85,13 @@ export async function seedBookFromR2(
 		bytes = new Uint8Array(await res.arrayBuffer());
 	}
 	const payload = await parseEpubOffThread(bytes);
+	await convex
+		.mutation(api.books.setSectionCount, {
+			bookId: bookId as never,
+			sectionCount: payload.sections.length,
+		})
+		// The book can be read all the same.
+		.catch((err) => console.warn("Chapter count not saved", err));
 	if (opts?.replace) {
 		// Replacing a stale parse wholesale — section counts may differ.
 		await targetDb.sections.where("bookId").equals(bookId).delete();

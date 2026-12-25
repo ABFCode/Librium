@@ -59,11 +59,7 @@ export function rewriteEpubBytes(
 		: undefined;
 	spec.metadata.collections = undefined;
 	if (cover && cover.bytes.length > 0) {
-		// Only the cover changes. The source's cover image stays in the book:
-		// a drawn (SVG) cover page points at that file, and removing it left
-		// the page pointing at nothing. The writer replaces in place whatever
-		// already sits at the new cover's path, so a second export of our own
-		// output does not collide either.
+		// Also on the cover page inside the book, which spine points at it.
 		spec.cover = { bytes: cover.bytes, mediaType: cover.mediaType };
 	}
 	return writeEpub(spec);

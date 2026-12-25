@@ -1,28 +1,15 @@
-// Librium's EPUB → ingest-payload assembler. Port of the Go parser service's
-// build* functions (main.go), now running on @/spine (the TS Spine port).
-// Produces the same JSON contract the Go service produced.
+// Turns an EPUB, as read by @abfcode/spine, into what Librium stores: the
+// chapters with their blocks, the pictures, the cover and the details.
 
-import type { Block, Book, Inline, TOCItem } from "@abfcode/spine";
-import { parse, posixClean, SpineError } from "@abfcode/spine";
-
-const CHUNKING = { mode: "size" as const, maxChars: 2000 };
+import type { Block, Book, Inline, Position, TocItem } from "@abfcode/spine";
+import { comparePositions, isSpineError, parse } from "@abfcode/spine";
 
 export interface SectionPayload {
 	title: string;
 	orderIndex: number;
 	depth: number;
-	parentOrderIndex?: number;
 	href?: string;
 	anchor?: string;
-}
-
-export interface ChunkPayload {
-	sectionOrderIndex: number;
-	chunkIndex: number;
-	startOffset: number;
-	endOffset: number;
-	wordCount: number;
-	content: string;
 }
 
 export interface SectionBlocksPayload {
@@ -51,35 +38,22 @@ export interface EpubPayload {
 		identifiers: { id: string; scheme: string; value: string; type: string }[];
 	};
 	sections: SectionPayload[];
-	chunks: ChunkPayload[];
 	sectionBlocks: SectionBlocksPayload[];
 	images: ImagePayload[];
 	cover?: { contentType: string; bytes: Uint8Array<ArrayBuffer> };
 }
 
-interface SectionInfo {
+interface Section {
 	title: string;
-	orderIndex: number;
-	anchorHref: string;
 	depth: number;
-	parentOrderIndex?: number;
 	href: string;
-	anchor: string;
+	// Neither, if the list names a page the book does not have.
+	start?: Position;
+	// The first block after it.
+	end?: Position;
 }
 
-function splitHrefAnchor(href: string): [string, string] {
-	const i = href.indexOf("#");
-	return i === -1 ? [href, ""] : [href.slice(0, i), href.slice(i + 1)];
-}
-
-function normalizeHrefPath(href: string): string {
-	let clean = href.trim();
-	if (!clean) return "";
-	clean = clean.split("#")[0].split("?")[0];
-	clean = clean.replace(/^\.\//, "").replace(/^\//, "");
-	clean = posixClean(clean);
-	return clean === "." ? "" : clean;
-}
+const BEGINNING: Position = { spineIndex: 0, blockIndex: 0 };
 
 // spine ≥0.6 resolves internal srcs to archive-relative paths (directly
 // usable with openResource) and passes external URLs through untouched —
@@ -94,60 +68,81 @@ function isExternalSrc(src: string): boolean {
 	);
 }
 
-function flattenTOC(
-	items: TOCItem[],
-	out: SectionInfo[],
-	depth: number,
-	parent?: number,
-): void {
-	for (const item of items) {
-		let href = item.href;
-		if (!href && item.target) href = item.target.href;
-		const [hrefOnly, anchor] = splitHrefAnchor(href);
-		out.push({
-			title: item.label,
-			orderIndex: out.length,
-			anchorHref: href,
-			depth,
-			parentOrderIndex: parent,
-			href: hrefOnly,
-			anchor,
-		});
-		if (item.children.length > 0) {
-			const currentIndex = out.length - 1;
-			flattenTOC(item.children, out, depth + 1, currentIndex);
-		}
-	}
-}
+const flatten = (
+	items: TocItem[],
+	depth = 0,
+): { title: string; depth: number; href: string }[] =>
+	items.flatMap((item) => [
+		{ title: item.label, depth, href: item.href },
+		...flatten(item.children, depth + 1),
+	]);
 
-function buildSections(book: Book): SectionInfo[] {
-	const sections: SectionInfo[] = [];
-	if (book.toc.length > 0) flattenTOC(book.toc, sections, 0, undefined);
-	if (sections.length === 0) {
-		book.spine.forEach((item, i) => {
-			sections.push({
-				title: item.href || `Section ${i + 1}`,
-				orderIndex: i,
-				anchorHref: item.href,
-				depth: 0,
-				href: item.href,
-				anchor: "",
-			});
-		});
-	}
-	sections.forEach((s, i) => {
-		s.orderIndex = i;
-		if (!s.title) s.title = `Section ${i + 1}`;
-		if (s.anchorHref) {
-			const [href, anchor] = splitHrefAnchor(s.anchorHref);
-			s.href = normalizeHrefPath(href);
-			s.anchor = anchor.trim();
-		} else {
-			s.href = normalizeHrefPath(s.href);
-		}
+/**
+ * The chapters of a book, which together hold all of its text.
+ *
+ * They are the entries of its contents list, one for one, because saved places
+ * count them. Many books have a list that is of no use, with a single entry
+ * such as "Start". Theirs are found by spine.
+ */
+function buildSections(book: Book): Section[] {
+	const listed: Section[] = flatten(book.toc).map((entry) => {
+		const at = entry.href ? book.resolveAnchor(entry.href) : undefined;
+		return {
+			...entry,
+			start: at && { spineIndex: at.spineIndex, blockIndex: at.blockIndex },
+		};
 	});
+	const chapters = book.chapters();
+	if (chapters.length === 1 && book.spine.length > 2) {
+		// Nothing in it names a chapter. Its files are at least of a size to read.
+		return withoutBareCover(
+			book,
+			book.chapters({ granularity: "spine", titleSource: "heading" }),
+		);
+	}
+	const hrefs = new Set(listed.map((entry) => entry.href));
+	const named = chapters.filter((chapter) => hrefs.has(chapter.href));
+	if (named.length < chapters.length / 2) {
+		return withoutBareCover(book, chapters);
+	}
+
+	const starts = listed
+		.flatMap((entry) => entry.start ?? [])
+		.sort(comparePositions);
+	const last: Position = { spineIndex: book.spine.length, blockIndex: 0 };
+	const sections = listed.map((entry) => {
+		const { start } = entry;
+		return {
+			...entry,
+			end:
+				start && (starts.find((s) => comparePositions(s, start) > 0) ?? last),
+		};
+	});
+	// A title page the list leaves out belongs to the first chapter.
+	const first = sections.find(
+		(s) => s.start && comparePositions(s.start, starts[0]) === 0,
+	);
+	if (first && hasText(book.blocksInRange(BEGINNING, starts[0]))) {
+		first.start = BEGINNING;
+	}
 	return sections;
 }
+
+const hasText = (blocks: Block[]) =>
+	blocks.some(
+		(block) =>
+			block.table ||
+			[...(block.inlines ?? []), ...(block.figure?.caption ?? [])].some(
+				(inline) => inline.kind !== "image" && inline.text?.trim(),
+			),
+	);
+
+// The library shows the cover. A chapter with nothing else in it is in the way.
+const withoutBareCover = (book: Book, chapters: Section[]) =>
+	chapters.length > 1 &&
+	!hasText(book.blocksInRange(BEGINNING, chapters[0].end as Position))
+		? chapters.slice(1)
+		: chapters;
 
 function convertInlines(
 	inlines: Inline[],
@@ -207,181 +202,19 @@ function ensureImage(
 	images.set(href, { href, bytes });
 }
 
-function buildSectionBlocks(
-	book: Book,
-	sections: SectionInfo[],
-): { sectionBlocks: SectionBlocksPayload[]; images: ImagePayload[] } {
-	const images = new Map<string, ImagePayload>();
-	if (sections.length === 0) return { sectionBlocks: [], images: [] };
-
-	const spineIndexByHref = new Map<string, number>();
-	book.spine.forEach((item, i) => {
-		const n = normalizeHrefPath(item.href);
-		if (n) spineIndexByHref.set(n, i);
-	});
-
-	interface Target {
-		sectionIndex: number;
-		spineIndex: number;
-		blockIndex: number;
-	}
-	const targets: Target[] = [];
-	for (const section of sections) {
-		if (section.anchorHref) {
-			const ref = book.resolveAnchor(section.anchorHref);
-			if (ref) {
-				targets.push({
-					sectionIndex: section.orderIndex,
-					spineIndex: ref.spineIndex,
-					blockIndex: ref.blockIndex,
-				});
-				continue;
-			}
-		}
-		if (section.href) {
-			const idx = spineIndexByHref.get(normalizeHrefPath(section.href));
-			if (idx !== undefined) {
-				targets.push({
-					sectionIndex: section.orderIndex,
-					spineIndex: idx,
-					blockIndex: 0,
-				});
-			}
-		}
-	}
-	if (targets.length === 0) return { sectionBlocks: [], images: [] };
-
-	const bySpine = new Map<number, Target[]>();
-	for (const t of targets) {
-		const list = bySpine.get(t.spineIndex) ?? [];
-		list.push(t);
-		bySpine.set(t.spineIndex, list);
-	}
-
-	const sectionBlocksMap = new Map<number, Block[]>();
-	for (const [spineIndex, list] of bySpine) {
-		const blocks = book.blocks(spineIndex);
-		list.sort((a, b) =>
-			a.blockIndex === b.blockIndex
-				? a.sectionIndex - b.sectionIndex
-				: a.blockIndex - b.blockIndex,
-		);
-		for (let i = 0; i < list.length; i++) {
-			const target = list[i];
-			let start = Math.max(target.blockIndex, 0);
-			if (start > blocks.length) start = blocks.length;
-			let end = blocks.length;
-			for (let j = i + 1; j < list.length; j++) {
-				if (list[j].blockIndex > start) {
-					end = list[j].blockIndex;
-					break;
-				}
-			}
-			if (end < start) end = start;
-			const slice = blocks.slice(start, end);
-			const payloadBlocks = slice.map((b) => convertBlock(b, book, images));
-			if (payloadBlocks.length > 0)
-				sectionBlocksMap.set(target.sectionIndex, payloadBlocks);
-		}
-	}
-
-	const sectionBlocks: SectionBlocksPayload[] = [];
-	for (const section of sections) {
-		const blocks = sectionBlocksMap.get(section.orderIndex);
-		if (blocks)
-			sectionBlocks.push({ sectionOrderIndex: section.orderIndex, blocks });
-	}
-	const imageList = [...images.values()].sort((a, b) =>
-		a.href < b.href ? -1 : a.href > b.href ? 1 : 0,
-	);
-	return { sectionBlocks, images: imageList };
-}
-
-function countWords(text: string): number {
-	let count = 0;
-	let inWord = false;
-	for (const ch of text) {
-		if (ch === " " || ch === "\n" || ch === "\t" || ch === "\r") {
-			inWord = false;
-			continue;
-		}
-		if (!inWord) {
-			count++;
-			inWord = true;
-		}
-	}
-	return count;
-}
-
-function buildChunkPayloads(
-	book: Book,
-	sections: SectionInfo[],
-): ChunkPayload[] {
-	const chunks = book.chunks(CHUNKING);
-	const secs =
-		sections.length > 0
-			? sections
-			: [{ orderIndex: 0, anchorHref: "" } as SectionInfo];
-	const chunkIndexByID = new Map<string, number>();
-	chunks.forEach((c, i) => {
-		chunkIndexByID.set(c.id, i);
-	});
-
-	const anchors: { sectionIndex: number; chunkIndex: number }[] = [];
-	for (const section of secs) {
-		if (!section.anchorHref) continue;
-		const ref = book.resolveAnchor(section.anchorHref);
-		if (!ref) continue;
-		const chunkIdx = chunkIndexByID.get(ref.chunkId);
-		if (chunkIdx === undefined) continue;
-		anchors.push({ sectionIndex: section.orderIndex, chunkIndex: chunkIdx });
-	}
-	if (anchors.length === 0 && secs.length > 0)
-		anchors.push({ sectionIndex: 0, chunkIndex: 0 });
-
-	const resolveSectionIndex = (chunkIndex: number): number => {
-		if (anchors.length === 0) return 0;
-		let best = anchors[0].sectionIndex;
-		let bestChunk = anchors[0].chunkIndex;
-		for (const a of anchors) {
-			if (a.chunkIndex <= chunkIndex && a.chunkIndex >= bestChunk) {
-				best = a.sectionIndex;
-				bestChunk = a.chunkIndex;
-			}
-		}
-		return best;
-	};
-
-	const counters = new Map<number, number>();
-	return chunks.map((chunk, i) => {
-		const sectionIndex = resolveSectionIndex(i);
-		const chunkIndex = counters.get(sectionIndex) ?? 0;
-		counters.set(sectionIndex, chunkIndex + 1);
-		return {
-			sectionOrderIndex: sectionIndex,
-			chunkIndex,
-			startOffset: chunk.startOffset,
-			endOffset: chunk.endOffset,
-			wordCount: countWords(chunk.text),
-			content: chunk.text,
-		};
-	});
-}
-
 // Shown wherever a parse error surfaces: the import queue, a re-download and
 // the reader. spine's own wording ("no spine content found") means nothing
 // to a reader.
 export const NO_READABLE_TEXT_MESSAGE =
 	"No readable text was found in this file.";
 
-// spine 0.16 throws for a file with nothing readable in it, where it used to
-// return an empty book. Translate that one case; every other error keeps
+// spine throws for a file with nothing readable in it. Translate that one case; every other error keeps
 // spine's message.
 function parseBook(bytes: Uint8Array): Book {
 	try {
 		return parse(bytes);
 	} catch (err) {
-		if (err instanceof SpineError && err.code === "no_spine") {
+		if (isSpineError(err, "no_spine")) {
 			throw new Error(NO_READABLE_TEXT_MESSAGE);
 		}
 		throw err;
@@ -391,9 +224,16 @@ function parseBook(bytes: Uint8Array): Book {
 /** Parse EPUB bytes into the Librium ingest payload. */
 export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 	const book = parseBook(bytes);
-	const sectionInfos = buildSections(book);
-	const chunks = buildChunkPayloads(book, sectionInfos); // builds chunks + anchors first
-	const { sectionBlocks, images } = buildSectionBlocks(book, sectionInfos);
+	const sections = buildSections(book);
+	const images = new Map<string, ImagePayload>();
+	const sectionBlocks: SectionBlocksPayload[] = [];
+	sections.forEach(({ start, end }, sectionOrderIndex) => {
+		if (!start || !end) return;
+		const blocks = book
+			.blocksInRange(start, end)
+			.map((block) => convertBlock(block, book, images));
+		if (blocks.length > 0) sectionBlocks.push({ sectionOrderIndex, blocks });
+	});
 	const cover = book.cover();
 	const meta = book.metadata;
 	return {
@@ -402,25 +242,30 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 			authors: meta.authors,
 			language: meta.language || undefined,
 			publisher: meta.publisher || undefined,
-			publishedAt: meta.pubDate || undefined,
-			series: meta.series || undefined,
-			seriesIndex: meta.seriesIndex || undefined,
+			publishedAt: meta.date || undefined,
+			series: meta.series?.name || undefined,
+			seriesIndex: meta.series?.index || undefined,
 			subjects: meta.subjects.map((s) => s.value).filter(Boolean),
-			identifiers: meta.identifiers,
+			// The server still asks for a type, which spine now gives as scheme.
+			identifiers: meta.identifiers.map(({ id, scheme, value }) => ({
+				id,
+				scheme,
+				value,
+				type: "",
+			})),
 		},
-		sections: sectionInfos.map((s) => ({
-			title: s.title,
-			orderIndex: s.orderIndex,
-			depth: s.depth,
-			parentOrderIndex: s.parentOrderIndex,
-			href: s.href || undefined,
-			anchor: s.anchor || undefined,
-		})),
-		chunks,
+		sections: sections.map(({ title, depth, href }, orderIndex) => {
+			const [path, anchor] = href.split("#");
+			return {
+				title: title.trim() || `Section ${orderIndex + 1}`,
+				orderIndex,
+				depth,
+				href: path || undefined,
+				anchor: anchor || undefined,
+			};
+		}),
 		sectionBlocks,
-		images,
-		cover: cover
-			? { contentType: cover.contentType, bytes: cover.bytes }
-			: undefined,
+		images: [...images.values()],
+		cover: cover && { contentType: cover.mediaType, bytes: cover.bytes },
 	};
 }

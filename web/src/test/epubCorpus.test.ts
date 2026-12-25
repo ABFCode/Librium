@@ -42,7 +42,6 @@ function collectImageSrcs(payload: Payload): string[] {
 function expectCoherent(payload: Payload) {
 	expect(payload.sections.length).toBeGreaterThan(0);
 	expect(payload.sectionBlocks.length).toBeGreaterThan(0);
-	expect(payload.chunks.length).toBeGreaterThan(0);
 	// Every section has a title; orderIndexes are dense.
 	payload.sections.forEach((s, i) => {
 		expect(s.orderIndex).toBe(i);
@@ -132,10 +131,7 @@ describe.skipIf(!existsSync(TESTBOOKS_DIR))(
 			const payload = parseEpubToPayload(testbook("memorizeFIN.epub"));
 			expect(payload.metadata.title).toBe("Mesmorize");
 			expect(payload.metadata.authors).toEqual(["Bob"]);
-			// Section structure is deterministic for a fixed fixture + parser major
-			// behavior; chunk counts stay loose (they track the chunker, not us).
 			expect(payload.sections.length).toBe(1003);
-			expect(payload.chunks.length).toBeGreaterThan(5000);
 			expectCoherent(payload);
 		});
 
@@ -143,7 +139,6 @@ describe.skipIf(!existsSync(TESTBOOKS_DIR))(
 			const payload = parseEpubToPayload(testbook("worm4.epub"));
 			expect(payload.metadata.title).toBe("Worm");
 			expect(payload.sections.length).toBe(32);
-			expect(payload.chunks.length).toBeGreaterThan(3000);
 			expectCoherent(payload);
 		});
 

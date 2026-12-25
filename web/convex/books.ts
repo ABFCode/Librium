@@ -120,6 +120,23 @@ export const registerImport = mutation({
 	},
 });
 
+/**
+ * How many chapters a book has, after a device has read its file again. A newer
+ * parser may find more of them, and a saved place is held to this number.
+ */
+export const setSectionCount = mutation({
+	args: { bookId: v.id("books"), sectionCount: v.number() },
+	handler: async (ctx, { bookId, sectionCount }) => {
+		const { book } = await requireBookOwner(ctx, bookId);
+		if (!Number.isInteger(sectionCount) || sectionCount < 1) {
+			throw new Error("Invalid chapter count.");
+		}
+		if (book.sectionCount !== sectionCount) {
+			await ctx.db.patch(bookId, { sectionCount });
+		}
+	},
+});
+
 // The one place the key layout lives — every mint/attach/verify/delete site
 // derives from here so they can never disagree about where an object is.
 export const bookAssetKey = (

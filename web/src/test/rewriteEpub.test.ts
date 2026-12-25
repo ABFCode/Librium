@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import { buildFixtureEpub } from "../../e2e/fixtureEpub";
 import { parseEpubToPayload } from "../lib/epub";
 import { rewriteEpubBytes } from "../lib/rewriteEpubCore";
-import { DOT_PNG, TESTBOOKS_DIR, testbook } from "./corpusFixtures";
+import {
+	DOT_PNG,
+	payloadText,
+	TESTBOOKS_DIR,
+	testbook,
+} from "./corpusFixtures";
 
 // Round-trip: the exported file must carry the edited identity when parsed
 // back, and its content must survive the rewrite unharmed.
@@ -116,7 +121,7 @@ describe("rewriteEpubBytes", () => {
 		expect(opf).not.toContain("Stale Calibre Series");
 	});
 
-	it("keeps the image a drawn cover page still points at", () => {
+	it("puts the new cover on a drawn cover page, too", () => {
 		const out = rewriteEpubBytes(
 			buildSvgCoverEpub(),
 			{ title: "Drawn Cover" },
@@ -128,12 +133,19 @@ describe("rewriteEpubBytes", () => {
 		expect(payload.sections.length).toBe(
 			parseEpubToPayload(buildSvgCoverEpub()).sections.length,
 		);
-		// ...and the cover page's own image is still in the file. Removing it
-		// left that page pointing at nothing.
-		const sizes = Object.entries(unzipSync(out))
-			.filter(([name]) => name.endsWith(".png"))
-			.map(([, bytes]) => bytes.length);
-		expect(sizes).toContain(OLD_COVER.length);
+		// ...and the page inside the book shows it.
+		const files = unzipSync(out);
+		const drawn = Object.values(files)
+			.map((bytes) => new TextDecoder().decode(bytes))
+			.find((text) => text.includes("<svg"));
+		const name = drawn
+			?.match(/href="([^"]+\.png)"/)?.[1]
+			?.split("/")
+			.pop();
+		const shown = Object.entries(files).find(([path]) =>
+			path.endsWith(`/${name}`),
+		);
+		expect(shown?.[1].length).toBe(DOT_PNG.length);
 	});
 
 	it("bakes edited metadata and a replaced cover into the output", () => {
@@ -157,9 +169,7 @@ describe("rewriteEpubBytes", () => {
 		// Content unharmed: same chapters, same prose.
 		const original = parseEpubToPayload(buildFixtureEpub("Clockwork Draft"));
 		expect(payload.sections.length).toBe(original.sections.length);
-		expect(payload.chunks.map((c) => c.content).join("")).toContain(
-			"what are you doing out here",
-		);
+		expect(payloadText(payload)).toContain("what are you doing out here");
 	});
 
 	it("treats the given metadata as the whole identity — absent fields clear", () => {
