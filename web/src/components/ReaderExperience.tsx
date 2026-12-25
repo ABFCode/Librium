@@ -1873,7 +1873,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 										// progress (Content-Length), then a brief parse.
 										<div role="status" aria-label="Downloading book">
 											<ParagraphSkeleton />
-											<div className="mt-8 flex flex-col gap-2">
+											<div className="mt-8">
 												<div className="h-0.5 w-full overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--reader-muted)_20%,transparent)]">
 													<div
 														className={`h-full rounded-full bg-[var(--accent)] transition-[width] duration-200 ${
@@ -1888,13 +1888,6 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 														}
 													/>
 												</div>
-												<p className="text-xs text-[var(--reader-muted)]">
-													{seedProgress?.total
-														? seedProgress.loaded >= seedProgress.total
-															? "Preparing book…"
-															: `Downloading book — ${Math.min(100, Math.round((seedProgress.loaded / seedProgress.total) * 100))}%`
-														: "Downloading book…"}
-												</p>
 											</div>
 										</div>
 									) : seedError ? (

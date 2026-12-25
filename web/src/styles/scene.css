@@ -66,8 +66,9 @@
 }
 
 @layer components {
+	/* Grows with the window, so that a wide screen is not mostly empty. */
 	.page-width {
-		padding-inline: max(28px, calc((100vw - 1320px) / 2));
+		padding-inline: max(28px, calc((100vw - clamp(1320px, 86vw, 1840px)) / 2));
 	}
 
 	.app-header {
@@ -235,7 +236,7 @@
 		content: "";
 		position: absolute;
 		inset: -40px;
-		background: var(--first-strip) center / var(--strip-width) auto;
+		background: var(--first-strip) center / var(--strip-width) auto no-repeat;
 		filter: blur(18px);
 	}
 
@@ -259,6 +260,18 @@
 		max-width: none;
 		height: auto;
 		transform: translate(-50%, -50%);
+	}
+
+	/* Wider than the picture: its ends fade into the table. */
+	@media (min-width: 2700px) {
+		.scene:not(.is-full) .scene-picture {
+			mask-image: linear-gradient(
+				90deg,
+				transparent calc(50% - 1474px),
+				#000 calc(50% - 1150px) calc(50% + 1150px),
+				transparent calc(50% + 1474px)
+			);
+		}
 	}
 
 	@media (max-width: 735px) {
