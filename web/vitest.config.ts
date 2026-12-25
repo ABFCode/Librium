@@ -86,7 +86,11 @@ export default defineConfig({
 					fileParallelism: false,
 					browser: {
 						enabled: true,
-						provider: playwright(),
+						// The open book is drawn with WebGL, also where there is no
+						// graphics chip.
+						provider: playwright({
+							launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+						}),
 						instances: [{ browser: "chromium" }],
 						// Headless unless explicitly asked otherwise: a headed run
 						// pops browser windows onto the developer's desktop.

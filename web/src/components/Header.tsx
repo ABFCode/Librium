@@ -7,7 +7,7 @@ import { AccountMenu } from "./AccountMenu";
 import { Icon } from "./Icon";
 
 type HeaderProps = {
-	// Lies on top of the page's landscape instead of above the page.
+	// Lies on top of the page's picture instead of above the page.
 	isOverScene?: boolean;
 };
 
@@ -60,7 +60,7 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 					{user ? (
 						<>
 							<Link
-								className="seal is-small"
+								className="pill is-small"
 								to="/import"
 								activeProps={{ className: "hidden" }}
 							>
@@ -80,7 +80,7 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 							</Link>
 							{signupEnabled ? (
 								<Link
-									className="seal is-small ml-2"
+									className="pill is-small ml-2"
 									to="/sign-up"
 									activeProps={{ className: "hidden" }}
 								>

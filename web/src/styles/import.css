@@ -4,6 +4,11 @@
 		height: 400px;
 	}
 
+	/* The top of the book, not its middle. */
+	.scene.is-adding img {
+		object-position: 50% 14%;
+	}
+
 	.scene.is-adding h1 {
 		padding-top: 18px;
 		font-size: clamp(34px, 4.4vw, 54px);
@@ -24,7 +29,7 @@
 		content: "";
 		position: absolute;
 		inset: 20px;
-		border: 3px dashed color-mix(in srgb, var(--on-sky) 70%, transparent);
+		border: 3px dashed color-mix(in srgb, var(--on-scene) 70%, transparent);
 		border-radius: 12px;
 		pointer-events: none;
 	}

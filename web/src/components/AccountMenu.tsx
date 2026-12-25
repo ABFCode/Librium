@@ -8,22 +8,15 @@ import {
 	promptInstall,
 	subscribeInstallPrompt,
 } from "../lib/installPrompt";
-import { PALETTES } from "../lib/landscape";
+import { setOwnWords, useOwnWords } from "../lib/openBook/ownWords";
 import { SKIES, type SkyChoice, setSkyChoice, useSkyChoice } from "../lib/sky";
 import { AccountStorageDialog } from "./AccountStorageDialog";
 
-const SKY_NAMES: Record<SkyChoice, string> = {
+const LIGHT_NAMES: Record<SkyChoice, string> = {
 	auto: "Real time",
-	dawn: "Dawn",
-	day: "Day",
-	dusk: "Dusk",
-	night: "Night",
+	day: "Daylight",
+	night: "Lamplight",
 };
-
-const swatch = (choice: SkyChoice): string =>
-	choice === "auto"
-		? `linear-gradient(90deg, ${SKIES.map((sky, i) => `${PALETTES[sky].middle} ${i * 25}% ${(i + 1) * 25}%`).join(", ")})`
-		: `linear-gradient(${PALETTES[choice].top}, ${PALETTES[choice].middle} 55%, ${PALETTES[choice].hills[2]} 56%)`;
 
 type AccountMenuProps = {
 	user: { email?: string | null; name?: string | null };
@@ -36,6 +29,7 @@ export const AccountMenu = ({ user, showAdmin }: AccountMenuProps) => {
 	const [isAccountOpen, setIsAccountOpen] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const choice = useSkyChoice();
+	const hasOwnWords = useOwnWords();
 	const installReady = useSyncExternalStore(
 		subscribeInstallPrompt,
 		canPromptInstall,
@@ -66,10 +60,10 @@ export const AccountMenu = ({ user, showAdmin }: AccountMenuProps) => {
 						) : null}
 					</div>
 					<div className="menu-section">
-						<div className="menu-heading" id="sky-heading">
-							Sky
+						<div className="menu-heading" id="light-heading">
+							Light
 						</div>
-						<fieldset className="sky-choices" aria-labelledby="sky-heading">
+						<fieldset className="light-choices" aria-labelledby="light-heading">
 							{(["auto", ...SKIES] as const).map((option) => (
 								<button
 									key={option}
@@ -77,11 +71,25 @@ export const AccountMenu = ({ user, showAdmin }: AccountMenuProps) => {
 									aria-pressed={choice === option}
 									onClick={() => setSkyChoice(option)}
 								>
-									<i style={{ background: swatch(option) }} />
-									{SKY_NAMES[option]}
+									<i data-light={option} />
+									{LIGHT_NAMES[option]}
 								</button>
 							))}
 						</fieldset>
+						<label className="menu-item flex cursor-pointer items-start gap-2.5">
+							<input
+								type="checkbox"
+								className="checkbox mt-0.5 shrink-0"
+								checked={hasOwnWords}
+								onChange={(event) => setOwnWords(event.target.checked)}
+							/>
+							<span>
+								Show the real page in the library
+								<span className="block text-[13px] text-[var(--muted-2)]">
+									Anyone who sees your screen can read it.
+								</span>
+							</span>
+						</label>
 					</div>
 					<div className="menu-section">
 						{/* The links beside the name are hidden on phones. */}

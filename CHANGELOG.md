@@ -1,8 +1,9 @@
 # Changelog
 
 ## Unreleased
-- **A new Library.** Mountains stand behind the book you're reading, and a traveller on the ridge shows how far you are. The sky follows the time of day and sets a light or dark look, or you choose one from the menu behind your initial. Below it, shelves and collections are always in view, one at a time, with covers or a list.
-- **Less to look at.** Sorting is one menu, with "Recently added" and "Length" as new choices. Account, sky, installing and signing out are behind your initial. "Select all" does what the separate buttons for downloading, exporting or deleting everything did. "Want to read" is now "Not started" and "Abandoned" is "Dropped".
+- **A new Library.** The book you're reading lies open on a table at the page where you stopped. Its cloth takes the colour of the cover, a long web novel is thicker than a novella, and the pages move from right to left as you read. Each book is drawn once and the picture is kept on your device. When you come back having read on, a page turns. It is lit by the sun or by a lamp, following the time of day, or you choose from the menu behind your initial. Below it, shelves and collections are always in view, one at a time, with covers or a list.
+- **Your page stays private.** The open book shows its real title and chapter, but other text. If you want your own page there, turn on "Show the real page in the library" in the same menu, on each device.
+- **Less to look at.** Sorting is one menu, with "Recently added" and "Length" as new choices. Account, light, installing and signing out are behind your initial. "Select all" does what the separate buttons for downloading, exporting or deleting everything did. "Want to read" is now "Not started" and "Abandoned" is "Dropped".
 - **Searching looks through every shelf**, not only the one that is open. The page keeps its shape while it loads instead of saying "Loading…".
 - **Adding books starts by itself.** Drop files or a folder anywhere on the page. Each file is a plain cover until its own is found, and you can open a book as soon as it is ready while the rest keep coming. More can be added meanwhile, and a file that failed can be tried again.
 - **The front page and signing in** share the new look, and the front page has the form on it. Signing out leads straight to it.
