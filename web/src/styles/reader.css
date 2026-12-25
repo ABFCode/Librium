@@ -10,7 +10,9 @@
 		--side: 0px;
 		position: relative;
 		height: 100dvh;
-		overflow: hidden;
+		/* Not hidden: a browser may scroll that, to reach a field in a panel that is
+		   still on its way in, and everything would stay out of place. */
+		overflow: clip;
 		background: var(--bg);
 	}
 
