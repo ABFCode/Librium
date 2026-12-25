@@ -233,9 +233,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		() => sections?.findIndex((section) => section._id === sectionId) ?? -1,
 		[sections, sectionId],
 	);
-	const shownSection = sections?.find(
-		(section) => section._id === loadedSectionId,
-	);
+	const shownIndex =
+		sections?.findIndex((section) => section._id === loadedSectionId) ?? -1;
+	const shownSection = sections?.[shownIndex];
 	const hasText = Boolean(blocks?.length);
 	const opening = useMemo(
 		() => chapterOpening(shownSection?.title ?? "", blocks ?? []),
@@ -1019,23 +1019,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	};
 	// The chapter under the thumb while the line is dragged.
 	const [dragged, setDragged] = useState<number | null>(null);
-	const slider = useRef<HTMLInputElement>(null);
 	const latestGoTo = useRef(goTo);
 	latestGoTo.current = goTo;
 	const hasBars = Boolean(sections?.length) && activeIndex >= 0;
-	useEffect(() => {
-		const input = slider.current;
-		if (!hasBars || !input) {
-			return;
-		}
-		// React's change event comes with every step, this one when it is let go.
+	// React's change event comes with every step, this one when it is let go. Not
+	// in an effect, which can miss the line when it appears later than the rest.
+	const slider = useCallback((input: HTMLInputElement) => {
 		const onLetGo = () => {
 			setDragged(null);
 			latestGoTo.current(Number(input.value), CHAPTER_START, true);
 		};
 		input.addEventListener("change", onLetGo);
 		return () => input.removeEventListener("change", onLetGo);
-	}, [hasBars]);
+	}, []);
 	const fraction =
 		effectiveProgress?.sectionIndex === activeIndex
 			? effectiveProgress.sectionFraction
@@ -1268,12 +1264,13 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 										<ParagraphSkeleton />
 									</div>
 								)}
-								{sections && activeIndex >= 0 && blocks ? (
+								{/* Belongs to the text above it, also while the next one is fetched. */}
+								{sections && shownIndex >= 0 && blocks ? (
 									<nav
 										className="reader-chapter-end"
 										aria-label="Chapter navigation"
 									>
-										{isLast ? (
+										{shownIndex >= sections.length - 1 ? (
 											<Link className="reader-turn is-next" to="/library">
 												<span>
 													<small>The end</small>
@@ -1285,27 +1282,27 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 											<button
 												type="button"
 												className="reader-turn is-next"
-												onClick={() => goTo(activeIndex + 1)}
+												onClick={() => goTo(shownIndex + 1)}
 											>
 												<span>
 													<small>
 														Next
-														{words?.[activeIndex + 1]
-															? `, ${readingTime(words[activeIndex + 1])}`
+														{words?.[shownIndex + 1]
+															? `, ${readingTime(words[shownIndex + 1])}`
 															: ""}
 													</small>
-													<b>{sections[activeIndex + 1].title}</b>
+													<b>{sections[shownIndex + 1].title}</b>
 												</span>
 												<Icon name="arrow-right" size={24} />
 											</button>
 										)}
-										{isFirst ? null : (
+										{shownIndex === 0 ? null : (
 											<button
 												type="button"
 												className="reader-turn is-prev"
-												onClick={() => goTo(activeIndex - 1)}
+												onClick={() => goTo(shownIndex - 1)}
 											>
-												Back to {shortTitle(sections[activeIndex - 1].title)}
+												Back to {shortTitle(sections[shownIndex - 1].title)}
 											</button>
 										)}
 									</nav>

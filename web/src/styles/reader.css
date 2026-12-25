@@ -7,7 +7,8 @@
 	   reader has no sky. */
 	html:has(> body:not([data-sky])),
 	body:not([data-sky]) {
-		height: 100%;
+		/* Not 100%, which leaves out the strip Chrome gains when its bar goes. */
+		height: 100dvh;
 		min-height: 0;
 		overflow: hidden;
 		/* Nor does pulling down at the start of a chapter load the page again. */

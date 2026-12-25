@@ -2,6 +2,9 @@
 
 ## Unreleased
 - **Only the text moves on a phone.** With the browser's address bar showing, the whole reader could be dragged up a little, in Pages and in Scroll. Pulling down at the start of a chapter no longer reloads the page either.
+- **Nothing is cut off at the bottom of the reader.** The lines with the chapter and the time left were missing when you opened a book after scrolling down in the Library, because the address bar was gone by then.
+- **The line at the bottom works after a reload.** If the reader was the first thing to open, dragging the line to another chapter did nothing, and the chapter's name stayed on the page.
+- **The card at a chapter's end keeps still as you go on.** For an instant it named the chapter after the next one.
 - **Text doesn't jump when you scroll up past pictures.** On iPhones a picture had no height until it was loaded. Now each has its room from the start, which also keeps the page count steady.
 - **Scrolling right after opening a book works from the first moment.** While one page faded into the next, a finger did nothing.
 
