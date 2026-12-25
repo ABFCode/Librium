@@ -765,6 +765,10 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			const now = swipe.current;
 			swipe.current = null;
 			if (!now?.isOn) {
+				// A finger may have stopped a page on its way.
+				if (Math.abs(container.scrollLeft - putAt.current) > 1) {
+					moveTo(container, putAt.current, "smooth");
+				}
 				return;
 			}
 			const by = event.changedTouches[0].clientX - now.x;
@@ -814,7 +818,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			!from ||
 			!scroller.current ||
 			Date.now() - from.at > 400 ||
-			Math.abs(offsetOf(scroller.current) - from.offset) > 6 ||
+			// Not in pages: the last one may still be on its way, and someone who
+			// taps quickly means every tap.
+			(!isPaged && Math.abs(offsetOf(scroller.current) - from.offset) > 6) ||
 			Math.hypot(event.clientX - from.x, event.clientY - from.y) > 12 ||
 			(event.target as HTMLElement).closest("a, button") ||
 			getSelection()?.toString()
