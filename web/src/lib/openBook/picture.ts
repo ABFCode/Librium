@@ -6,6 +6,7 @@ import { bookHue } from "../shelves";
 import type { Spot } from "./drawing";
 import { type Cloth, clothOf, type Look, shapeOf, thicknessOf } from "./look";
 import type { Spread } from "./pages";
+import type { Place } from "./place";
 import { standInPages } from "./standIn";
 
 /** A book, and how far someone is in it. */
@@ -27,69 +28,141 @@ export type Setting = {
 export type Scene = OpenedBook & Setting;
 
 // Counts up when the drawing changes, so that kept pictures are drawn again.
-const VERSION = 1;
+const VERSION = 2;
 const MOST_KEPT = 40;
 
 const RIGHT_TO_LEFT = /[\u0590-\u08ff]/;
+const WIDE = /[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/g;
+/** How much room text takes, in letters. Chinese or Korean ones count double. */
+const roomOf = (text: string) => text.length + (text.match(WIDE)?.length ?? 0);
+const roomOfAll = (texts: string[]) =>
+	texts.reduce((sum, text) => sum + roomOf(text), 0);
+// About as much as fits, and some to spare.
+const PAGE = 1500;
 
-const paragraphsOf = async (bookId: string, sectionIndex: number) => {
-	const section = await db.sections.get([bookId, sectionIndex]);
-	return ((section?.blocks ?? []) as BlockPayload[])
+/** The exact place, when this device knows it. Otherwise the chapter's start. */
+const placeIn = async (
+	bookId: string,
+	sectionIndex: number,
+): Promise<Place> => {
+	const saved = await db.progress.get(bookId);
+	return saved?.sectionIndex === sectionIndex
+		? {
+				sectionIndex,
+				blockIndex: saved.blockIndex,
+				fraction: Math.round((saved.blockOffset ?? 0) * 20) / 20,
+			}
+		: { sectionIndex, blockIndex: 0, fraction: 0 };
+};
+
+const textOf = (blocks: BlockPayload[]) =>
+	blocks
 		.filter((block) => block.kind !== "heading" && !block.table)
 		.map(blockToText)
 		.filter(Boolean);
-};
 
-/** The end of a chapter: the last paragraphs that fill about a page. */
-const lastPage = (paragraphs: string[]) => {
-	let length = 0;
-	let start = paragraphs.length;
-	while (start > 0 && length < 1100) {
-		start--;
-		length += paragraphs[start].length;
+const blocksOf = async (bookId: string, sectionIndex: number) =>
+	((await db.sections.get([bookId, sectionIndex]))?.blocks ??
+		[]) as BlockPayload[];
+
+/** The first page's worth of paragraphs, or the last. */
+const atMost = (paragraphs: string[], room: number, isEnd = false) => {
+	const kept: string[] = [];
+	let used = 0;
+	for (const paragraph of isEnd ? [...paragraphs].reverse() : paragraphs) {
+		if (used >= room) {
+			break;
+		}
+		used += roomOf(paragraph);
+		kept.push(paragraph);
 	}
-	return paragraphs.slice(start);
+	return isEnd ? kept.reverse() : kept;
 };
 
-/** The start of a chapter, no more than a page of it. */
-const firstPage = (paragraphs: string[]) => {
-	let length = 0;
-	return paragraphs.filter((paragraph) => {
-		const fits = length < 1500;
-		length += paragraph.length;
-		return fits;
-	});
+/** The two pages around a place, as they would lie open in print. */
+const ownPages = async (
+	bookId: string,
+	{ sectionIndex, blockIndex, fraction }: Place,
+): Promise<Pick<Spread, "starts" | "left" | "right"> | null> => {
+	const blocks = await blocksOf(bookId, sectionIndex);
+	const whole = textOf(blocks);
+	// Right to left would come out in the wrong order.
+	if (whole.length === 0 || RIGHT_TO_LEFT.test(whole.join(""))) {
+		return null;
+	}
+	const before = textOf(blocks.slice(0, blockIndex));
+	const after = textOf(blocks.slice(blockIndex));
+	// Pages end in the middle of paragraphs, too.
+	const words = (after[0] ?? "").split(" ");
+	const isText = textOf(blocks.slice(blockIndex, blockIndex + 1)).length > 0;
+	const read = isText ? Math.floor(words.length * fraction) : 0;
+	if (read > 0) {
+		before.push(words.slice(0, read).join(" "));
+		const unread = words.slice(read).join(" ");
+		after.splice(0, 1, ...(unread ? [unread] : []));
+	}
+	// At the end of a chapter the right page would be empty, so it takes the last
+	// page that has something on it.
+	while (roomOfAll(after) < PAGE * 0.7 && before.length > 0) {
+		after.unshift(before.pop() ?? "");
+	}
+	const come = roomOfAll(before);
+	if (come < PAGE * 0.6) {
+		const previous =
+			sectionIndex > 0 ? textOf(await blocksOf(bookId, sectionIndex - 1)) : [];
+		return {
+			starts: "right",
+			left: atMost(previous, PAGE, true),
+			right: atMost(whole, PAGE),
+		};
+	}
+	if (come < PAGE * 1.5) {
+		return { starts: "left", left: atMost(whole, PAGE * 2), right: [] };
+	}
+	return {
+		starts: null,
+		left: atMost(before, PAGE, true),
+		right: atMost(after, PAGE),
+	};
+};
+
+/** The first chapter with something to read: books begin with a cover. */
+const firstWords = async (bookId: string) => {
+	for (let index = 0; index < 6; index++) {
+		const text = textOf(await blocksOf(bookId, index));
+		if (roomOfAll(text) > 600) {
+			return RIGHT_TO_LEFT.test(text.join("")) ? null : atMost(text, PAGE);
+		}
+	}
+	return null;
 };
 
 export const spreadOf = async (
-	scene: Pick<Scene, "bookId" | "title" | "hasOwnWords">,
-	sectionIndex: number,
+	{
+		bookId,
+		title,
+		hasOwnWords,
+	}: Pick<Scene, "bookId" | "title" | "hasOwnWords">,
+	place: Place,
 	progress: number,
 ): Promise<Spread> => {
-	const { bookId, title, hasOwnWords } = scene;
-	const standIn = standInPages(sectionIndex);
+	const standIn = standInPages(place.sectionIndex);
 	if (progress === 0) {
 		// The first page, with nothing before it.
-		return { title: "", chapter: title, left: [], right: standIn.right };
+		const own = hasOwnWords ? await firstWords(bookId) : null;
+		return {
+			title: "",
+			chapter: title,
+			starts: "right",
+			left: [],
+			right: own ?? standIn.right,
+		};
 	}
 	const chapter =
-		(await db.sections.get([bookId, sectionIndex]))?.title ||
-		`Chapter ${(sectionIndex + 1).toLocaleString()}`;
-	if (hasOwnWords) {
-		const right = await paragraphsOf(bookId, sectionIndex);
-		const left =
-			sectionIndex > 0 ? await paragraphsOf(bookId, sectionIndex - 1) : [];
-		// Right to left would come out in the wrong order.
-		if (right.length > 0 && !RIGHT_TO_LEFT.test(right.join(""))) {
-			return {
-				title,
-				chapter,
-				left: lastPage(left),
-				right: firstPage(right),
-			};
-		}
-	}
-	return { title, chapter, ...standIn };
+		(await db.sections.get([bookId, place.sectionIndex]))?.title ||
+		`Chapter ${(place.sectionIndex + 1).toLocaleString()}`;
+	const own = hasOwnWords ? await ownPages(bookId, place) : null;
+	return { title, chapter, starts: "right", ...(own ?? standIn) };
 };
 
 const clothFor = async (bookId: string, title: string): Promise<Cloth> => {
@@ -151,7 +224,8 @@ export const keptPicture = async (
 		isDay ? "day" : "night",
 		shapeOf(width, height),
 	]);
-	return picture?.hasOwnWords === hasOwnWords ? picture : undefined;
+	// Someone who hides their words must not see them for even a moment.
+	return picture?.hasOwnWords && !hasOwnWords ? undefined : picture;
 };
 
 export type Plan = Pick<
@@ -161,6 +235,7 @@ export type Plan = Pick<
 	| "shape"
 	| "key"
 	| "sectionIndex"
+	| "place"
 	| "progress"
 	| "hasOwnWords"
 > & { look: Look; spot: Spot };
@@ -174,9 +249,10 @@ export const planFor = async (scene: Scene): Promise<Plan> => {
 		scene.progress > 0
 			? Math.max(0.005, Math.round(scene.progress * 200) / 200)
 			: 0;
+	const place = await placeIn(bookId, sectionIndex);
 	const [cloth, spread] = await Promise.all([
 		clothFor(bookId, title),
-		spreadOf(scene, sectionIndex, progress),
+		spreadOf(scene, place, progress),
 	]);
 	const look = { isDay, shape, cloth, thickness: thicknessOf(scene.chapters) };
 	return {
@@ -185,10 +261,11 @@ export const planFor = async (scene: Scene): Promise<Plan> => {
 		shape,
 		key: JSON.stringify([VERSION, look, progress, spread]),
 		sectionIndex,
+		place,
 		progress,
 		hasOwnWords,
 		look,
-		spot: { progress, spread },
+		spot: { place, progress, spread },
 	};
 };
 
@@ -197,6 +274,10 @@ export const pictureOf = (
 	blob: Blob,
 	{ width, height }: { width: number; height: number },
 ): LocalBookPicture => ({ ...plan, blob, width, height, drawnAt: Date.now() });
+
+/** Where a kept picture is open. Older ones know only the chapter. */
+export const placeOf = ({ place, sectionIndex }: LocalBookPicture): Place =>
+	place ?? { sectionIndex, blockIndex: 0, fraction: 0 };
 
 /** The book as this device knows it, without asking the server. */
 export const bookOnDevice = async (

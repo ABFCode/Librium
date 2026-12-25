@@ -4,8 +4,10 @@
 export type Spread = {
 	/** At the top of the left page. */
 	title: string;
-	/** At the top of the right page, where the chapter starts. */
 	chapter: string;
+	/** The page with the chapter's heading, if either has it. */
+	starts: "left" | "right" | null;
+	/** Only the end of it, unless the chapter starts here and runs on. */
 	left: string[];
 	right: string[];
 };
@@ -93,7 +95,7 @@ export const piecesOf = (text: string): string[] => text.match(PIECES) ?? [];
 let sheet: HTMLCanvasElement | null = null;
 
 /** Sets two facing pages, the way a printed novel is set. Black on white. */
-export const setSpread = ({ title, chapter, left, right }: Spread) => {
+export const setSpread = ({ title, chapter, starts, left, right }: Spread) => {
 	sheet ??= Object.assign(document.createElement("canvas"), {
 		width: PAGE_WIDTH * 2,
 		height: PAGE_HEIGHT,
@@ -129,82 +131,102 @@ export const setSpread = ({ title, chapter, left, right }: Spread) => {
 		return { line, end };
 	};
 
-	const heading = (text: string, middle: number, y: number, size: number) => {
+	const heading = (
+		text: string,
+		middle: number,
+		y: number,
+		size: number,
+		rows: number,
+	) => {
 		pen.font = `650 ${size}px ${TYPE}`;
 		pen.textAlign = "center";
 		const pieces = piecesOf(text);
 		let lineY = y;
-		for (let i = 0; i < 3 && pieces.length > 0; i++) {
+		for (let row = 0; row < rows && pieces.length > 0; row++) {
 			const { line } = takeLine(pieces, TEXT_WIDTH);
 			const words = line.reduce(
-				(all, { piece, x }, j) =>
-					j > 0 && x > line[j - 1].x + line[j - 1].width
+				(all, { piece, x }, i) =>
+					i > 0 && x > line[i - 1].x + line[i - 1].width
 						? `${all} ${piece}`
 						: all + piece,
 				"",
 			);
-			pen.fillText(words, middle, lineY, TEXT_WIDTH);
+			const isCut = row === rows - 1 && pieces.length > 0;
+			pen.fillText(isCut ? `${words}…` : words, middle, lineY, TEXT_WIDTH);
 			lineY += size * 1.3;
 		}
 		pen.textAlign = "left";
 		return lineY - size * 1.3;
 	};
 
-	const flow = (
-		paragraphs: string[],
-		pageX: number,
-		top: number,
-		hasCapital: boolean,
-	) => {
-		let y = top;
+	type Line = { piece: string; x: number; width: number }[];
+	/** Breaks paragraphs into lines with both edges straight. */
+	const linesOf = (paragraphs: string[], capitalWidth = 0): Line[] => {
 		pen.font = BODY;
+		const lines: Line[] = [];
 		for (const [i, paragraph] of paragraphs.entries()) {
 			const pieces = piecesOf(paragraph);
 			let indent = i === 0 ? 0 : 38;
-			let capitalLines = 0;
-			// The first letter of a chapter stands three lines tall.
-			const capital = i === 0 && hasCapital && pieces[0]?.match(/^\p{L}/u)?.[0];
-			if (capital && !IS_WHOLE.test(capital)) {
-				pen.font = `600 ${LINE * 3.05}px ${TYPE}`;
-				pen.fillText(capital, pageX - 4, y + LINE * 1.98);
-				indent = widthOf(capital) + 12;
-				capitalLines = 3;
-				pen.font = BODY;
-				pieces[0] = pieces[0].slice(capital.length);
-				if (!pieces[0]) {
-					pieces.shift();
-				}
-			}
 			while (pieces.length > 0) {
-				if (y > BOTTOM) {
-					return;
-				}
-				const room = TEXT_WIDTH - indent;
-				const { line, end } = takeLine(pieces, room);
-				// Both edges straight, except on the last line of a paragraph.
+				// Three lines stand beside the capital.
+				const start = lines.length < 3 && i === 0 ? capitalWidth : indent;
+				const { line, end } = takeLine(pieces, TEXT_WIDTH - start);
+				// The last line of a paragraph keeps its own length.
 				const slack =
 					pieces.length > 0 && line.length > 1
-						? (room - end) / (line.length - 1)
+						? (TEXT_WIDTH - start - end) / (line.length - 1)
 						: 0;
-				for (const [j, { piece, x, width }] of line.entries()) {
-					pen.fillText(piece, pageX + indent + x + slack * j, y, width);
-				}
-				y += LINE;
-				capitalLines--;
-				if (capitalLines <= 0) {
-					indent = 0;
-				}
+				lines.push(
+					line.map((item, j) => ({ ...item, x: start + item.x + slack * j })),
+				);
+				indent = 0;
+			}
+		}
+		return lines;
+	};
+	const roomFrom = (top: number) => Math.floor((BOTTOM - top) / LINE) + 1;
+	const print = (lines: Line[], pageX: number, top: number) => {
+		pen.font = BODY;
+		for (const [i, line] of lines.slice(0, roomFrom(top)).entries()) {
+			for (const { piece, x, width } of line) {
+				pen.fillText(piece, pageX + x, top + i * LINE, width);
 			}
 		}
 	};
-
-	heading(title, LEFT + TEXT_WIDTH / 2, 104, 24);
-	flow(left, LEFT, 200, false);
-	const middle = RIGHT + TEXT_WIDTH / 2;
-	const under = chapter ? heading(chapter, middle, 262, 56) + 40 : 230;
-	if (chapter) {
+	/** A page with the heading on it. Gives back the lines that don't fit. */
+	const printStart = (paragraphs: string[], pageX: number) => {
+		const middle = pageX + TEXT_WIDTH / 2;
+		const under = heading(chapter, middle, 262, 56, 3) + 40;
 		pen.fillRect(middle - 34, under, 68, 2.5);
+		const top = under + 110;
+		// The first letter of a chapter stands three lines tall.
+		const [first = "", ...others] = paragraphs;
+		const letter = first.match(/^\p{L}/u)?.[0];
+		if (!letter || IS_WHOLE.test(letter)) {
+			const lines = linesOf(paragraphs);
+			print(lines, pageX, top);
+			return lines.slice(roomFrom(top));
+		}
+		pen.font = `600 ${LINE * 3.05}px ${TYPE}`;
+		pen.fillText(letter, pageX - 4, top + LINE * 1.98);
+		const width = widthOf(letter) + 12;
+		const lines = linesOf([first.slice(letter.length), ...others], width);
+		print(lines, pageX, top);
+		return lines.slice(roomFrom(top));
+	};
+
+	const TOP = 200;
+	heading(title, LEFT + TEXT_WIDTH / 2, 104, 24, 1);
+	if (starts === "left") {
+		print(printStart(left, LEFT), RIGHT, TOP);
+		return sheet;
 	}
-	flow(right, RIGHT, under + 110, true);
+	print(linesOf(left).slice(-roomFrom(TOP)), LEFT, TOP);
+	if (starts === "right") {
+		printStart(right, RIGHT);
+	} else {
+		heading(chapter, RIGHT + TEXT_WIDTH / 2, 104, 24, 1);
+		print(linesOf(right), RIGHT, TOP);
+	}
 	return sheet;
 };

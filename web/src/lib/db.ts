@@ -159,6 +159,8 @@ export type LocalBookPicture = {
 	// Everything that was drawn. A different key means it is out of date.
 	key: string;
 	sectionIndex: number;
+	// The exact place in that chapter.
+	place?: { sectionIndex: number; blockIndex: number; fraction: number };
 	progress: number;
 	// Shows text of the book itself, not the stand-in.
 	hasOwnWords: boolean;

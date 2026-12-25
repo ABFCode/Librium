@@ -1,8 +1,9 @@
 import { type Look, viewOf } from "./look";
 import { loadType, type Spread, setSpread } from "./pages";
+import { comparePlaces, type Place } from "./place";
 import { createRenderer } from "./renderer";
 
-export type Spot = { progress: number; spread: Spread };
+export type Spot = { place: Place; progress: number; spread: Spread };
 
 const PASSES = 40;
 const TURN_MS = 1500;
@@ -94,7 +95,7 @@ export const startDrawing = async ({ allowSoftware = false } = {}) => {
 			signal: AbortSignal,
 			onFirstFrame: () => void,
 		) => {
-			const isForward = to.progress >= from.progress;
+			const isForward = comparePlaces(to.place, from.place) >= 0;
 			// The earlier spread lies open, the later one is under the leaf.
 			const [earlier, later] = isForward ? [from, to] : [to, from];
 			renderer.setSpread(0, setSpread(earlier.spread));
