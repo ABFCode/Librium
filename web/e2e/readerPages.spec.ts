@@ -175,3 +175,61 @@ test("a phone turns pages with a tap or a swipe", async ({ browser }) => {
 	await expect(pageNumber(page)).toHaveText(/^1 of/);
 	await context.close();
 });
+
+test("the line leads to a chapter, also after a reload", async ({ page }) => {
+	test.setTimeout(120_000);
+	await openNewBook(page, "Line");
+	const dragTo = async (part: number) => {
+		// It fades in first.
+		await page.waitForTimeout(500);
+		const line = await chapterLine(page).boundingBox();
+		if (!line) {
+			throw new Error("There is no line");
+		}
+		const y = line.y + line.height / 2;
+		await page.mouse.move(line.x + line.width / 2, y);
+		await page.mouse.down();
+		await page.mouse.move(line.x + line.width * part, y, { steps: 5 });
+		await page.mouse.up();
+		await expect(page.locator(".reader-tip")).toHaveCount(0);
+	};
+	const start = await text(page).innerText();
+	await dragTo(0.98);
+	await expect(text(page)).not.toContainText("Chapter one, paragraph 2");
+	await page.reload();
+	await expect(text(page)).toContainText("paragraph 2");
+	await dragTo(0.02);
+	await expect.poll(() => text(page).innerText()).toBe(start);
+});
+
+test("the end of a chapter names the one after it, also while that opens", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await openNewBook(page, "Card");
+	const next = page.locator(".reader-turn.is-next");
+	const named = await next.innerText();
+	await page.evaluate(() => {
+		const seen = new Set<string>();
+		Object.assign(window, { seen });
+		new MutationObserver(() => {
+			const text = document.querySelector(".reader-title")?.textContent;
+			const card = document.querySelector(".reader-turn.is-next")?.textContent;
+			seen.add(`${text} > ${card}`);
+		}).observe(document.body, {
+			subtree: true,
+			childList: true,
+			characterData: true,
+		});
+	});
+	await next.click();
+	await expect(next).not.toHaveText(named);
+	await page.waitForTimeout(300);
+	const seen = await page.evaluate(() => [
+		...(window as unknown as { seen: Set<string> }).seen,
+	]);
+	// Each title only ever with its own card.
+	expect(new Set(seen.map((pair) => pair.split(" > ")[0])).size).toBe(
+		seen.length,
+	);
+});
