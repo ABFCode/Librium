@@ -33,3 +33,34 @@ export const localCovers = (books: LocalBook[]): Record<string, string> => {
 	}
 	return urls;
 };
+
+// Decoded and held on to, or the browser would drop them and show a gap first.
+const ready = new Map<string, HTMLImageElement>();
+const MOST = 60;
+
+/** Whether a cover can be shown in this very frame. */
+export const isCoverReady = (url: string) => ready.has(url);
+
+export const readyCovers = (urls: string[]) => {
+	for (const url of urls.slice(0, MOST)) {
+		if (ready.has(url)) {
+			continue;
+		}
+		const image = new Image();
+		image.src = url;
+		void image.decode().then(
+			() => {
+				ready.set(url, image);
+				for (const old of ready.keys()) {
+					if (ready.size <= MOST) {
+						break;
+					}
+					ready.delete(old);
+				}
+			},
+			() => {
+				// It shows by itself, or its plain cover stays.
+			},
+		);
+	}
+};

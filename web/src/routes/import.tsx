@@ -9,6 +9,7 @@ import { RequireAuth } from "../components/RequireAuth";
 import { useImportFlow } from "../hooks/useImportFlow";
 import { filesFromDataTransfer } from "../lib/fileTree";
 import type { ImportItem } from "../lib/importQueue";
+import { useLastAnswer } from "../lib/keep";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
 import { formatStorage } from "../lib/quotaErrors";
 
@@ -35,9 +36,10 @@ function ImportPage() {
 
 // Only meaningful while limits are on. Otherwise the line stays silent.
 function StorageLine() {
-	const storage = useQuery(api.quota.getStorage);
+	const storage = useLastAnswer("storage", useQuery(api.quota.getStorage));
 	if (!storage?.enforced || storage.limitBytes === null) {
-		return null;
+		// Its room, so that nothing moves whether there is a limit or not.
+		return <p className="scene-small">&nbsp;</p>;
 	}
 	const isNearlyFull = storage.usedBytes / storage.limitBytes >= 0.9;
 	return (

@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { memo, useRef } from "react";
 import { useDismissable } from "../hooks/useDismissable";
+import { isCoverReady } from "../lib/covers";
 import { formatAgo } from "../lib/formatAgo";
 import { bookHue } from "../lib/shelves";
 import { type ReadingStatus, STATUS_OPTIONS } from "../lib/status";
@@ -43,9 +44,6 @@ type BookItemProps = {
 	onViewHistory: (bookId: string) => void;
 };
 
-// Covers that have been on the page already are there at once the next time.
-const seen = new Set<string>();
-
 /** The cover, or a plain cloth one in the book's own colour until it is there. */
 export const Cover = ({
 	title,
@@ -64,9 +62,8 @@ export const Cover = ({
 			<img
 				src={url}
 				alt=""
-				className={seen.has(url) ? "" : "is-new"}
-				decoding={seen.has(url) ? "sync" : "async"}
-				onLoad={() => seen.add(url)}
+				className={isCoverReady(url) ? "" : "is-new"}
+				decoding={isCoverReady(url) ? "sync" : "async"}
 			/>
 		) : (
 			<span className="book-cover-title" aria-hidden="true">

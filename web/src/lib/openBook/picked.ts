@@ -6,3 +6,15 @@ export const pickedBook = () => picked;
 export const pickBook = (bookId: string | null) => {
 	picked = bookId;
 };
+
+// Names of chapters seen since the page opened.
+const chapterNames = new Map<string, string>();
+export const nameChapter = (
+	bookId: string,
+	sectionIndex: number,
+	title: string,
+) => {
+	chapterNames.set(`${bookId}/${sectionIndex}`, title);
+};
+export const chapterName = (bookId: string, sectionIndex: number) =>
+	chapterNames.get(`${bookId}/${sectionIndex}`);

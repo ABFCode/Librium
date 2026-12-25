@@ -1,6 +1,6 @@
 // What is drawn for a book, and the pictures kept on this device.
 import { type BlockPayload, blockToText } from "../blockText";
-import { db, type LocalBookPicture } from "../db";
+import { db, type LocalBookPicture, type LocalProgress } from "../db";
 import { bookProgress } from "../progress";
 import { bookHue } from "../shelves";
 import type { Spot } from "./drawing";
@@ -16,6 +16,8 @@ export type OpenedBook = {
 	chapters: number;
 	sectionIndex: number;
 	progress: number;
+	// The exact place in that chapter, when it is known.
+	place?: Place;
 };
 
 export type Setting = {
@@ -34,11 +36,20 @@ const MOST_KEPT = 40;
 const RIGHT_TO_LEFT = /[\u0590-\u08ff]/;
 const WIDE = /[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/g;
 /** How much room text takes, in letters. Chinese or Korean ones count double. */
-const roomOf = (text: string) => text.length + (text.match(WIDE)?.length ?? 0);
+export const roomOf = (text: string) =>
+	text.length + (text.match(WIDE)?.length ?? 0);
 const roomOfAll = (texts: string[]) =>
 	texts.reduce((sum, text) => sum + roomOf(text), 0);
 // About as much as fits, and some to spare.
 const PAGE = 1500;
+
+export const placeFrom = (
+	saved: Pick<LocalProgress, "sectionIndex" | "blockIndex" | "blockOffset">,
+): Place => ({
+	sectionIndex: saved.sectionIndex,
+	blockIndex: saved.blockIndex,
+	fraction: Math.round((saved.blockOffset ?? 0) * 20) / 20,
+});
 
 /** The exact place, when this device knows it. Otherwise the chapter's start. */
 const placeIn = async (
@@ -47,11 +58,7 @@ const placeIn = async (
 ): Promise<Place> => {
 	const saved = await db.progress.get(bookId);
 	return saved?.sectionIndex === sectionIndex
-		? {
-				sectionIndex,
-				blockIndex: saved.blockIndex,
-				fraction: Math.round((saved.blockOffset ?? 0) * 20) / 20,
-			}
+		? placeFrom(saved)
 		: { sectionIndex, blockIndex: 0, fraction: 0 };
 };
 
@@ -249,7 +256,7 @@ export const planFor = async (scene: Scene): Promise<Plan> => {
 	const { bookId, title, sectionIndex, isDay, hasOwnWords } = scene;
 	const shape = shapeOf(scene.width, scene.height);
 	const progress = roundProgress(scene.progress);
-	const place = await placeIn(bookId, sectionIndex);
+	const place = scene.place ?? (await placeIn(bookId, sectionIndex));
 	const [cloth, spread] = await Promise.all([
 		clothFor(bookId, title),
 		spreadOf(scene, place, progress),

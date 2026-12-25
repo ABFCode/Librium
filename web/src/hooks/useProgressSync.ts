@@ -30,9 +30,15 @@ export type EffectiveProgress = {
 type UseProgressSyncArgs = {
 	bookId: string;
 	canQuery: boolean;
+	// What is on this device, if someone has looked already.
+	initial?: LocalProgress | null;
 };
 
-export function useProgressSync({ bookId, canQuery }: UseProgressSyncArgs) {
+export function useProgressSync({
+	bookId,
+	canQuery,
+	initial,
+}: UseProgressSyncArgs) {
 	// Pin this hook to the account database it mounted with. The exported `db`
 	// binding changes on account switch; an old in-flight response must never
 	// acknowledge or merge into the next account's database.
@@ -53,6 +59,7 @@ export function useProgressSync({ bookId, canQuery }: UseProgressSyncArgs) {
 		async () =>
 			((await syncDb.progress.get(bookId)) ?? null) as LocalProgress | null,
 		[bookId],
+		initial,
 	);
 
 	const remoteRecord: LocalProgress | null = useMemo(() => {

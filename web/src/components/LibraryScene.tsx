@@ -2,9 +2,14 @@ import { Link } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
 import { db } from "../lib/db";
-import { useLastAnswer } from "../lib/keep";
-import { pickBook, pickedBook } from "../lib/openBook/picked";
-import { rememberOpenBook } from "../lib/openBook/picture";
+import {
+	chapterName,
+	nameChapter,
+	pickBook,
+	pickedBook,
+} from "../lib/openBook/picked";
+import { rememberOpenBook, roomOf } from "../lib/openBook/picture";
+import type { Place } from "../lib/openBook/place";
 import { Cover, type LibraryBook } from "./BookCard";
 import { OpenBook, StillBook } from "./OpenBook";
 
@@ -12,6 +17,7 @@ export type SceneBook = {
 	book: LibraryBook;
 	progress: number;
 	sectionIndex: number;
+	place?: Place;
 };
 
 type LibrarySceneProps = {
@@ -47,20 +53,19 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 		entry.book._id,
 		entry.sectionIndex,
 	]);
-	const names = useLastAnswer(
-		"chapters",
-		useLiveQuery(
-			async () =>
-				Object.fromEntries(
-					(await db.sections.bulkGet(places)).flatMap((section) =>
-						section ? [[section.bookId, section.title]] : [],
-					),
-				),
-			[JSON.stringify(places)],
-		),
-	);
+	useLiveQuery(async () => {
+		const missing = places.filter((place) => !chapterName(...place));
+		for (const section of await db.sections.bulkGet(missing)) {
+			if (section) {
+				nameChapter(section.bookId, section.orderIndex, section.title);
+			}
+		}
+		return missing.length;
+	}, [JSON.stringify(places)]);
 	const chapterTitle =
-		current && current.progress > 0 ? names?.[current.book._id] : undefined;
+		current && current.progress > 0
+			? chapterName(current.book._id, current.sectionIndex)
+			: undefined;
 
 	if (books?.length === 0) {
 		return (
@@ -91,6 +96,7 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 								title: current.book.title,
 								chapters: current.book.sectionCount ?? 0,
 								sectionIndex: current.sectionIndex,
+								place: current.place,
 								progress: current.progress,
 								coverUrl: coverUrls[current.book._id] ?? undefined,
 							}
@@ -101,15 +107,16 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 				<div className="scene-now page-width">
 					<h1
 						title={current.book.title}
-						className={current.book.title.length > 26 ? "is-long" : ""}
+						className={roomOf(current.book.title) > 26 ? "is-long" : ""}
 					>
 						{current.book.title}
 					</h1>
+					{chapterTitle ? (
+						<p className="scene-chapter">{chapterTitle}</p>
+					) : null}
 					<p>
 						{current.progress > 0
-							? [chapterTitle, `${Math.round(current.progress * 100)}% read`]
-									.filter(Boolean)
-									.join(", ")
+							? `${Math.round(current.progress * 100)}% read`
 							: (current.book.author ?? "Not started")}
 					</p>
 					<Link

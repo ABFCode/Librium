@@ -151,6 +151,13 @@ export type LocalPendingUpload = {
 	lastError?: string;
 };
 
+export type Chapter = Pick<
+	LocalSection,
+	"title" | "orderIndex" | "href" | "anchor"
+>;
+/** A book's chapters without their text, which is megabytes in a long novel. */
+export type LocalContents = { bookId: string; chapters: Chapter[] };
+
 /** The open book in the library, drawn once for each book. See openBook. */
 export type LocalBookPicture = {
 	bookId: string;
@@ -204,6 +211,7 @@ class LibriumDB extends Dexie {
 	pendingUploads!: Table<LocalPendingUpload, string>;
 	settings!: Table<LocalReaderSettings, string>;
 	bookPictures!: Table<LocalBookPicture, [string, string, string]>;
+	contents!: Table<LocalContents, string>;
 
 	constructor(name = "librium") {
 		super(name);
@@ -231,6 +239,9 @@ class LibriumDB extends Dexie {
 		});
 		this.version(7).stores({
 			bookPictures: "[bookId+sky+shape], bookId, drawnAt",
+		});
+		this.version(8).stores({
+			contents: "bookId",
 		});
 	}
 }
@@ -375,9 +386,7 @@ export async function saveImportedBook(
 	const { bookId } = input;
 	await targetDb.transaction(
 		"rw",
-		targetDb.books,
-		targetDb.sections,
-		targetDb.images,
+		[targetDb.books, targetDb.sections, targetDb.images, targetDb.contents],
 		async () => {
 			await targetDb.books.put({
 				bookId,
@@ -395,8 +404,45 @@ export async function saveImportedBook(
 			await targetDb.images.bulkPut(
 				input.images.map((img) => ({ bookId, ...img })),
 			);
+			await targetDb.contents.put({
+				bookId,
+				chapters: input.sections.map(asChapter),
+			});
 		},
 	);
+}
+
+const asChapter = ({ title, orderIndex, href, anchor }: Chapter): Chapter => ({
+	title,
+	orderIndex,
+	href,
+	anchor,
+});
+
+export async function chaptersOf(
+	bookId: string,
+	targetDb: LibriumDatabase = db,
+): Promise<Chapter[]> {
+	const contents = await targetDb.contents.get(bookId);
+	if (contents) {
+		return contents.chapters;
+	}
+	// Books from before there was a table for them.
+	const sections = await targetDb.sections
+		.where("bookId")
+		.equals(bookId)
+		.sortBy("orderIndex");
+	return sections.map(asChapter);
+}
+
+/** Once for a book from before: from then on its text is left alone. */
+export async function keepChapters(bookId: string, chapters: Chapter[]) {
+	await db.transaction("rw", db.sections, db.contents, async () => {
+		const count = await db.sections.where("bookId").equals(bookId).count();
+		if (count === chapters.length && !(await db.contents.get(bookId))) {
+			await db.contents.put({ bookId, chapters });
+		}
+	});
 }
 
 export async function getLocalBlocks(
@@ -416,12 +462,11 @@ export async function removeLocalContent(
 ) {
 	await targetDb.transaction(
 		"rw",
-		targetDb.books,
-		targetDb.sections,
-		targetDb.images,
+		[targetDb.books, targetDb.sections, targetDb.images, targetDb.contents],
 		async () => {
 			await targetDb.sections.where("bookId").equals(bookId).delete();
 			await targetDb.images.where("bookId").equals(bookId).delete();
+			await targetDb.contents.delete(bookId);
 			// parserVersion doubles as the "content is on this device" marker.
 			await targetDb.books
 				.where("bookId")
@@ -439,9 +484,7 @@ export async function removeLocalContent(
 export async function purgeOrphanedContent(targetDb: LibriumDatabase = db) {
 	await targetDb.transaction(
 		"rw",
-		targetDb.books,
-		targetDb.sections,
-		targetDb.images,
+		[targetDb.books, targetDb.sections, targetDb.images, targetDb.contents],
 		async () => {
 			const known = new Set(
 				(await targetDb.books.toCollection().primaryKeys()) as string[],
@@ -456,6 +499,7 @@ export async function purgeOrphanedContent(targetDb: LibriumDatabase = db) {
 				if (!known.has(bookId)) {
 					await targetDb.sections.where("bookId").equals(bookId).delete();
 					await targetDb.images.where("bookId").equals(bookId).delete();
+					await targetDb.contents.delete(bookId);
 				}
 			}
 		},
@@ -480,6 +524,7 @@ export async function deleteLocalBook(
 			targetDb.collectionBooks,
 			targetDb.pendingUploads,
 			targetDb.bookPictures,
+			targetDb.contents,
 		],
 		async () => {
 			await targetDb.books.delete(bookId);
@@ -491,6 +536,7 @@ export async function deleteLocalBook(
 			await targetDb.collectionBooks.where("bookId").equals(bookId).delete();
 			await targetDb.pendingUploads.delete(bookId);
 			await targetDb.bookPictures.where("bookId").equals(bookId).delete();
+			await targetDb.contents.delete(bookId);
 		},
 	);
 }

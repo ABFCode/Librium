@@ -21,6 +21,7 @@ import {
 	type InlinePayload,
 } from "../lib/blockText";
 import {
+	chaptersOf,
 	db,
 	deleteLocalBook,
 	getLocalBlocks,
@@ -29,7 +30,7 @@ import {
 	PARSER_VERSION,
 } from "../lib/db";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
-import { pickBook } from "../lib/openBook/picked";
+import { nameChapter, pickBook } from "../lib/openBook/picked";
 import { rememberOpenBook } from "../lib/openBook/picture";
 import { bookProgress } from "../lib/progress";
 import {
@@ -38,6 +39,7 @@ import {
 	visibleAnchorScrollTop,
 } from "../lib/readerAnchors";
 import { normalizeAnchor, normalizeHref } from "../lib/readerLinks";
+import type { ReaderStart } from "../lib/readerStart";
 import { scanSections } from "../lib/searchScan";
 import { seedBookFromR2 } from "../lib/seedBook";
 import { Icon } from "./Icon";
@@ -49,7 +51,7 @@ import { RequireAuth } from "./RequireAuth";
 // by the chapter-loading and book-downloading states.
 function ParagraphSkeleton() {
 	return (
-		<div className="flex flex-col">
+		<div className="reader-skeleton flex flex-col">
 			{[94, 100, 97, 88, 99, 91, 58].map((width) => (
 				<div
 					key={`line-${width}`}
@@ -76,6 +78,8 @@ type ReaderChunk = {
 
 type ReaderExperienceProps = {
 	bookId: string;
+	// What could be found before the reader opened. It only spares the wait.
+	start?: ReaderStart | null;
 };
 
 // Keep the interaction and layout breakpoints identical. Narrow windows use
@@ -84,7 +88,7 @@ type ReaderExperienceProps = {
 const PHONE_READER_MEDIA =
 	"(max-width: 599px), (pointer: coarse) and (max-width: 899px)";
 
-export function ReaderExperience({ bookId }: ReaderExperienceProps) {
+export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const readerDb = db;
 	const { isAuthenticated } = useConvexAuth();
 	const canQuery = isAuthenticated;
@@ -112,11 +116,16 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 	// Local-first: IndexedDB is the only content source. Books not on this
 	// device are seeded from R2 (download EPUB → re-parse → IndexedDB) below.
 	const localSectionRows = useLiveQuery(
-		() => readerDb.sections.where("bookId").equals(bookId).sortBy("orderIndex"),
+		() => chaptersOf(bookId, readerDb),
 		[bookId],
+		start?.chapters,
 	);
 	// Book title for the panel header (local row works offline).
-	const localBookRow = useLiveQuery(() => readerDb.books.get(bookId), [bookId]);
+	const localBookRow = useLiveQuery(
+		() => readerDb.books.get(bookId),
+		[bookId],
+		start?.book,
+	);
 	const bookTitle = localBookRow?.title ?? remoteBook?.title ?? "";
 	const sections: ReaderSection[] | undefined = useMemo(() => {
 		if (!localSectionRows) {
@@ -190,6 +199,7 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 	const { effectiveProgress, saveProgress } = useProgressSync({
 		bookId,
 		canQuery,
+		initial: start?.progress,
 	});
 	const isProgressReady = effectiveProgress !== undefined;
 
@@ -258,9 +268,14 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 		});
 		return () => window.cancelAnimationFrame(frame);
 	}, [editingBookmarkKey]);
-	const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
+	const startSectionId = start
+		? localSectionKey(bookId, start.chapters[start.sectionIndex].orderIndex)
+		: null;
+	const [activeSectionId, setActiveSectionId] = useState(startSectionId);
 	const [chunks, setChunks] = useState<ReaderChunk[]>([]);
-	const [blocks, setBlocks] = useState<BlockPayload[] | null>(null);
+	const [blocks, setBlocks] = useState<BlockPayload[] | null>(
+		start?.blocks ?? null,
+	);
 	const [isLoading, setIsLoading] = useState(false);
 	const [isTocOpen, setIsTocOpen] = useState(false);
 	const parentRef = useRef<HTMLDivElement | null>(null);
@@ -361,8 +376,8 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 	// Which section the currently rendered blocks belong to. Restore/jump
 	// effects must not touch the DOM until it matches sectionId — otherwise a
 	// cross-section jump anchors against the previous chapter's content.
-	const [loadedSectionId, setLoadedSectionId] = useState<string | null>(null);
-	const activeSectionRef = useRef<string | null>(null);
+	const [loadedSectionId, setLoadedSectionId] = useState(startSectionId);
+	const activeSectionRef = useRef(startSectionId);
 	const lastProgressAtRef = useRef<number>(0);
 	const trailingEmitRef = useRef<number | null>(null);
 	// Anchor to apply after a cross-section jump (search result / bookmark).
@@ -376,7 +391,7 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 	// Where the initial restore put the view, and when we mounted — used to
 	// allow cross-device hand-off correction while the reader is still showing
 	// that restored location (explicit navigation changes it).
-	const initialRestoreTargetRef = useRef<string | null>(null);
+	const initialRestoreTargetRef = useRef(startSectionId);
 	const initialProgressRef = useRef(false);
 	const scrollRestoredRef = useRef<string | null>(null);
 	// Restore is applied synchronously, then silently re-anchored while fonts
@@ -419,6 +434,11 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 		return sections.find((section) => section._id === sectionId) ?? null;
 	}, [sections, sectionId]);
 
+	const shownSection =
+		loadedSectionId === sectionId
+			? activeSection
+			: sections?.find((section) => section._id === loadedSectionId);
+
 	const fontSize = 16 + fontScale * 2;
 	const themeClass =
 		theme === "paper"
@@ -433,6 +453,14 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 		}
 		return sections.findIndex((section) => section._id === sectionId);
 	}, [sections, sectionId]);
+
+	// So that the library has the chapter's name at once on the way back.
+	const chapterTitle = activeSection?.title;
+	useEffect(() => {
+		if (chapterTitle && activeIndex >= 0) {
+			nameChapter(bookId, activeIndex, chapterTitle);
+		}
+	}, [bookId, activeIndex, chapterTitle]);
 
 	const captureVisibleBookmarkAnchor = useCallback(() => {
 		if (!parentRef.current || activeIndex < 0) {
@@ -685,7 +713,9 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: load exactly once per section change; loadSection reads the render-current sections list
 	useEffect(() => {
-		void loadSection(sectionId);
+		if (loadedSectionId !== sectionId) {
+			void loadSection(sectionId);
+		}
 	}, [sectionId]);
 
 	useEffect(() => {
@@ -1045,19 +1075,21 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 		if (bookTextCacheRef.current?.rows === rows) {
 			return bookTextCacheRef.current.perSection;
 		}
-		// The rows (with blocks) are already in memory via the live query — no
-		// second IndexedDB read.
+		// The text is read only now, a hundred chapters at a time.
 		const perSection: { texts: string[]; lower: string[] }[] = [];
-		for (let i = 0; i < rows.length; i++) {
-			const texts = (rows[i].blocks ?? []).map((block) =>
-				blockToText(block as BlockPayload),
+		for (let from = 0; from < rows.length; from += 100) {
+			const part = rows.slice(from, from + 100);
+			const sections = await readerDb.sections.bulkGet(
+				part.map((row): [string, number] => [bookId, row.orderIndex]),
 			);
-			perSection[i] = { texts, lower: texts.map((t) => t.toLowerCase()) };
-			if (i % 100 === 99) {
-				await new Promise((resolve) => setTimeout(resolve));
-				if (searchTokenRef.current !== token) {
-					return null;
-				}
+			if (searchTokenRef.current !== token) {
+				return null;
+			}
+			for (const section of sections) {
+				const texts = (section?.blocks ?? []).map((block) =>
+					blockToText(block as BlockPayload),
+				);
+				perSection.push({ texts, lower: texts.map((t) => t.toLowerCase()) });
 			}
 		}
 		bookTextCacheRef.current = { rows, perSection };
@@ -1618,7 +1650,7 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 						<Icon name="arrow-left" />
 					</Link>
 					<div className="reader-topbar-title">
-						{activeSection?.title ?? "Reading"}
+						{activeSection?.title ?? bookTitle}
 					</div>
 					{sections && sections.length > 0 && activeIndex >= 0 ? (
 						<div
@@ -1827,11 +1859,12 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 								className="mx-auto"
 								style={{ maxWidth: `${contentWidth}px` }}
 							>
-								{!blocks || blocks.length === 0 ? (
+								{(!blocks || blocks.length === 0) &&
+								(activeSection || bookTitle) ? (
 									<h1 className="mb-6 text-2xl text-[var(--reader-ink)]">
 										{/* While seeding there's no section yet — the book's own
 										    title beats a placeholder. */}
-										{activeSection?.title ?? (bookTitle || "Untitled chapter")}
+										{activeSection?.title ?? bookTitle}
 									</h1>
 								) : null}
 								{(blocks && blocks.length > 0 ? false : chunks.length === 0) ? (
@@ -1864,11 +1897,9 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 												</p>
 											</div>
 										</div>
-									) : seedError || !sectionId ? (
+									) : seedError ? (
 										<p className="text-sm text-[var(--reader-muted)]">
-											{seedError
-												? `Could not download this book: ${seedError}`
-												: "Select a chapter to begin reading."}
+											{`Could not download this book: ${seedError}`}
 										</p>
 									) : (
 										<div role="status" aria-label="Loading chapter">
@@ -1879,8 +1910,10 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 									<ReaderBlocks
 										blocks={blocks}
 										imageUrls={imageUrls}
-										activeSectionTitle={activeSection?.title}
-										activeSectionHref={activeSection?.href}
+										// Of the chapter on the page. While the next one is fetched
+										// that is still the one before.
+										activeSectionTitle={shownSection?.title}
+										activeSectionHref={shownSection?.href}
 										sectionLinkIndex={sectionLinkIndex}
 										onNavigateToSection={goToSectionStart}
 									/>

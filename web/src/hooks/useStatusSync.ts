@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
-import { useKeptQuery, useLastAnswer } from "../lib/keep";
+import { useKeptTable, useLastAnswer } from "../lib/keep";
 import type { ReadingStatus } from "../lib/status";
 import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
@@ -31,7 +31,7 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 	} = useSyncWakeSignal();
 	const remote = useQuery(api.userBooks.listByUser, canQuery ? {} : "skip");
 	const shown = useLastAnswer("progress", remote);
-	const local = useKeptQuery("bookStatus", (own) => own.bookStatus.toArray());
+	const local = useKeptTable("bookStatus");
 
 	// Merge pass: adopt newer remote state into IndexedDB so it survives going
 	// offline. userBooks.updatedAt also bumps on progress writes, so some

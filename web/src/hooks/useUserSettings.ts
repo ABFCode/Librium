@@ -55,6 +55,24 @@ const valuesOf = (row: LocalReaderSettings): UserSettingsState => ({
 	fontFamily: row.fontFamily,
 });
 
+// The look the reader had last. The real settings come from a database, a moment
+// too late for the first frame, and the text would jump to its size.
+const LOOK_KEY = "librium:reader-look";
+const lastLook = (): Partial<UserSettingsState> => {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}");
+		return Object.fromEntries(
+			Object.entries(saved ?? {}).filter(
+				([key, value]) =>
+					key in defaults &&
+					typeof value === typeof defaults[key as keyof UserSettingsState],
+			),
+		);
+	} catch {
+		return {};
+	}
+};
+
 export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 	const syncDb = db;
 	const { isAuthenticated } = useConvexAuth();
@@ -76,9 +94,16 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 	const initial = useMemo(() => {
 		const storedTheme =
 			typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
-		return { ...defaults, theme: storedTheme ?? defaults.theme };
+		return { ...defaults, theme: storedTheme ?? defaults.theme, ...lastLook() };
 	}, []);
 	const [state, setState] = useState<UserSettingsState>(initial);
+	useEffect(() => {
+		try {
+			localStorage.setItem(LOOK_KEY, JSON.stringify(state));
+		} catch {
+			// Storage unavailable: the reader starts with the usual look.
+		}
+	}, [state]);
 	const stateRef = useRef(state);
 	// Serialized push queue; wedged passes are abandoned and re-tried via the
 	// wake. Rejection ambiguity is resolved server-side (same-device

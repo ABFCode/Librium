@@ -6,12 +6,14 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import { type ComponentProps, useLayoutEffect } from "react";
+import { type ComponentProps, useEffect, useLayoutEffect } from "react";
 
 import Header from "../components/Header";
 import { LocalDatabaseBoundary } from "../components/LocalDatabaseBoundary";
 import { convexClient } from "../convexClient";
 import { authClient } from "../lib/auth-client";
+import { activeLocalUserId } from "../lib/db";
+import { warmLibrary } from "../lib/keep";
 import { applySky, useSky } from "../lib/sky";
 
 // Route-config-driven chrome: any route can opt out of the app header via
@@ -43,6 +45,14 @@ function RootLayout() {
 		select: (state) =>
 			state.matches.some((match) => match.staticData.gate === true),
 	});
+	// Wherever someone starts, the library is ready when they go there.
+	useEffect(() => {
+		if (activeLocalUserId() === null) {
+			return;
+		}
+		const later = window.setTimeout(warmLibrary, 1000);
+		return () => window.clearTimeout(later);
+	}, []);
 	// The reader has no header and its own themes.
 	const sky = useSky();
 	useLayoutEffect(() => applySky(hideChrome ? null : sky), [hideChrome, sky]);

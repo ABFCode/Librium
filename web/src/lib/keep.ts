@@ -3,7 +3,8 @@
 // account, and another account starts with nothing.
 import { liveQuery, type Subscription } from "dexie";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { db, type LibriumDatabase } from "./db";
+import { localCovers, readyCovers } from "./covers";
+import { db, type LibriumDatabase, type LocalBook } from "./db";
 
 type Watched = {
 	value: unknown;
@@ -29,47 +30,81 @@ const check = () => {
 	}
 };
 
-/**
- * Like useLiveQuery, but it goes on watching after the page is left. The answer
- * is there at once on the next visit, and it is up to date.
- */
-export const useKeptQuery = <T>(
-	key: string,
-	query: (database: LibriumDatabase) => Promise<T>,
-): T | undefined => {
+const TABLES = {
+	books: (own: LibriumDatabase) => own.books.toArray(),
+	progress: (own: LibriumDatabase) => own.progress.toArray(),
+	bookStatus: (own: LibriumDatabase) => own.bookStatus.toArray(),
+	collections: (own: LibriumDatabase) => own.collections.toArray(),
+	collectionBooks: (own: LibriumDatabase) => own.collectionBooks.toArray(),
+};
+type TableName = keyof typeof TABLES;
+type Rows<K extends TableName> = Awaited<ReturnType<(typeof TABLES)[K]>>;
+
+const watch = (table: TableName): Watched => {
 	check();
-	let entry = watched.get(key);
-	if (!entry) {
-		const database = db;
-		const created: Watched = {
-			value: undefined,
-			listeners: new Set(),
-			subscription: liveQuery(() => query(database)).subscribe({
-				next: (value) => {
-					created.value = value;
-					for (const listener of created.listeners) {
-						listener();
-					}
-				},
-				// The database is closed when the account changes.
-				error: () => {},
-			}),
-		};
-		entry = created;
-		watched.set(key, entry);
+	const known = watched.get(table);
+	if (known) {
+		return known;
 	}
-	const { listeners } = entry;
-	const current = entry;
+	const database = db;
+	const entry: Watched = {
+		value: undefined,
+		listeners: new Set(),
+		subscription: liveQuery(
+			(): Promise<unknown> => TABLES[table](database),
+		).subscribe({
+			next: (value) => {
+				entry.value = value;
+				for (const listener of entry.listeners) {
+					listener();
+				}
+			},
+			// The database is closed when the account changes.
+			error: () => {},
+		}),
+	};
+	watched.set(table, entry);
+	return entry;
+};
+
+/**
+ * Like useLiveQuery for a whole table, but it goes on watching after the page is
+ * left. The rows are there at once on the next visit, and they are up to date.
+ */
+export const useKeptTable = <K extends TableName>(
+	table: K,
+): Rows<K> | undefined => {
+	const entry = watch(table);
 	return useSyncExternalStore(
 		useCallback(
 			(listener: () => void) => {
-				listeners.add(listener);
-				return () => listeners.delete(listener);
+				entry.listeners.add(listener);
+				return () => entry.listeners.delete(listener);
 			},
-			[listeners],
+			[entry],
 		),
-		() => current.value as T | undefined,
+		() => entry.value as Rows<K> | undefined,
 	);
+};
+
+/** Has the library ready before anyone goes there. */
+export const warmLibrary = () => {
+	for (const table of Object.keys(TABLES) as TableName[]) {
+		watch(table);
+	}
+	// The reader's typefaces, or the first book opened would change its lines.
+	for (const font of ['"IBM Plex Sans"', '"Fraunces Variable"']) {
+		void document.fonts.load(`16px ${font}`);
+	}
+	const books = watch("books");
+	const ready = () => {
+		if (books.value) {
+			books.listeners.delete(ready);
+			readyCovers(Object.values(localCovers(books.value as LocalBook[])));
+		}
+	};
+	books.listeners.add(ready);
+	ready();
 };
 
 /**

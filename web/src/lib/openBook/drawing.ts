@@ -6,7 +6,7 @@ import { createRenderer } from "./renderer";
 export type Spot = { place: Place; progress: number; spread: Spread };
 
 const PASSES = 40;
-const TURN_MS = 1500;
+const TURN_MS = 1200;
 const MOST_PIXELS = 2e6;
 // A whole picture may take this long. It is drawn once, in small pieces.
 const SLOWEST_PICTURE_MS = 15_000;

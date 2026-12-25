@@ -10,6 +10,8 @@ export const router = createRouter({
 	// A page's code is there before the click is over.
 	defaultPreload: "intent",
 	defaultPreloadStaleTime: 0,
+	// One page fades into the next. See ::view-transition in base.css.
+	defaultViewTransition: true,
 });
 
 // Register the router instance for type safety
