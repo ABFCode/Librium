@@ -212,6 +212,8 @@ class LibriumDB extends Dexie {
 	settings!: Table<LocalReaderSettings, string>;
 	bookPictures!: Table<LocalBookPicture, [string, string, string]>;
 	contents!: Table<LocalContents, string>;
+	// What the server said last. Only ever shown, see lib/keep.ts.
+	answers!: Table<{ key: string; value: unknown }, string>;
 
 	constructor(name = "librium") {
 		super(name);
@@ -242,6 +244,9 @@ class LibriumDB extends Dexie {
 		});
 		this.version(8).stores({
 			contents: "bookId",
+		});
+		this.version(9).stores({
+			answers: "key",
 		});
 	}
 }
@@ -365,24 +370,40 @@ export const isLocalSectionKey = (id: string) => id.startsWith("local:");
 
 // ── Import path ──────────────────────────────────────────────────────────────
 
-export async function saveImportedBook(
-	input: {
-		bookId: string;
+type ImportedBook = {
+	bookId: string;
+	title: string;
+	author?: string;
+	cover?: { blob: Blob; contentType?: string };
+	sections: {
+		orderIndex: number;
 		title: string;
-		author?: string;
-		cover?: { blob: Blob; contentType?: string };
-		sections: {
-			orderIndex: number;
-			title: string;
-			depth: number;
-			href?: string;
-			anchor?: string;
-			blocks: unknown[];
-		}[];
-		images: { href: string; blob: Blob; contentType?: string }[];
-	},
+		depth: number;
+		href?: string;
+		anchor?: string;
+		blocks: unknown[];
+	}[];
+	images: { href: string; blob: Blob; contentType?: string }[];
+};
+
+export async function saveImportedBook(
+	input: ImportedBook,
 	targetDb: LibriumDatabase = db,
 ) {
+	try {
+		await saveBook(input, targetDb);
+	} catch (error) {
+		// Safari keeps no files in a private tab. The words are worth having.
+		const isFull =
+			error instanceof Error && error.name === "QuotaExceededError";
+		if (isFull || (!input.cover && input.images.length === 0)) {
+			throw error;
+		}
+		await saveBook({ ...input, cover: undefined, images: [] }, targetDb);
+	}
+}
+
+async function saveBook(input: ImportedBook, targetDb: LibriumDatabase) {
 	const { bookId } = input;
 	await targetDb.transaction(
 		"rw",
