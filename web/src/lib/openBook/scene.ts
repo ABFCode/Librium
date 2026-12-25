@@ -1,9 +1,9 @@
 // Keeps a book's own picture on the page. It is drawn once and kept on this
 // device. When someone comes back having read on, a page turns, and only then
 // is anything drawn live.
-import type { LocalBookPicture } from "../db";
 import { holdAhead } from "./ahead";
 import type { Spot } from "./drawing";
+import { shapeOf } from "./look";
 import {
 	fits,
 	keepPicture,
@@ -12,60 +12,55 @@ import {
 	pictureOf,
 	placeOf,
 	planFor,
-	rememberOpenBook,
 	type Scene,
 	type Setting,
 	spreadOf,
 } from "./picture";
 import { comparePlaces } from "./place";
+import { makePrint, type Print, readyPrint } from "./prints";
 import { warmUp, withDrawing } from "./studio";
 
-const FADE_MS = 450;
+const FADE_MS = 260;
 
 /** onMissing: there is no picture of this book, at least for a while. */
 export const createScene = (host: HTMLElement, onMissing: () => void) => {
 	let run: AbortController | null = null;
-	// When the picture on the page was drawn.
-	let shown = 0;
+	let shown: Print | null = null;
+	// The book that was open when the page came up. Only its pages turn: when
+	// someone picks another book, that book is simply there.
+	let arrivedWith: string | null = null;
 
-	/** Fades a picture in over whatever is there. */
-	const show = async (
-		{ blob, drawnAt }: Pick<LocalBookPicture, "blob" | "drawnAt">,
-		signal: AbortSignal,
-	) => {
-		if (shown === drawnAt) {
+	/** Puts a picture over whatever is there. At once when there is nothing. */
+	const show = async (print: Print) => {
+		if (shown === print && host.contains(print.canvas)) {
 			return;
 		}
-		const image = new Image();
-		const url = URL.createObjectURL(blob);
-		image.alt = "";
-		image.src = url;
-		try {
-			await image.decode();
-		} catch {
-			signal = AbortSignal.abort();
-		}
-		URL.revokeObjectURL(url);
-		if (signal.aborted) {
+		shown = print;
+		const before = [...host.children].filter((it) => it !== print.canvas);
+		if (host.contains(print.canvas)) {
+			// Still there, under a page that was turning.
+			for (const element of before) {
+				element.remove();
+			}
 			return;
 		}
-		const isFirst = shown === 0;
-		shown = drawnAt;
-		const before = [...host.children];
-		host.append(image);
-		await image.animate([{ opacity: 0 }, { opacity: 1 }], {
-			duration: isFirst ? FADE_MS / 3 : FADE_MS,
-			easing: "ease",
-		}).finished;
+		for (const animation of print.canvas.getAnimations()) {
+			animation.cancel();
+		}
+		host.append(print.canvas);
+		if (before.length > 0) {
+			await print.canvas.animate([{ opacity: 0 }, { opacity: 1 }], FADE_MS)
+				.finished;
+		}
 		for (const element of before) {
 			element.remove();
 		}
 	};
 	const clear = async () => {
 		onMissing();
-		shown = 0;
+		shown = null;
 		for (const element of [...host.children]) {
-			await element.animate({ opacity: 0 }, FADE_MS / 2).finished;
+			await element.animate({ opacity: 0 }, FADE_MS).finished;
 			element.remove();
 		}
 	};
@@ -78,10 +73,15 @@ export const createScene = (host: HTMLElement, onMissing: () => void) => {
 		if (!old) {
 			onMissing();
 		}
-		const [plan] = await Promise.all([
-			planFor(scene),
-			old && show(old, signal),
-		]);
+		const print = old && (await makePrint(old));
+		if (signal.aborted) {
+			return;
+		}
+		if (print) {
+			// Interrupted when something else is shown meanwhile.
+			void show(print).catch(() => {});
+		}
+		const plan = await planFor(scene);
 		if (signal.aborted || (old?.key === plan.key && fits(old, scene))) {
 			return;
 		}
@@ -103,6 +103,7 @@ export const createScene = (host: HTMLElement, onMissing: () => void) => {
 			if (
 				old &&
 				step !== 0 &&
+				arrivedWith === scene.bookId &&
 				!matchMedia("(prefers-reduced-motion: reduce)").matches &&
 				draw.canTurn() &&
 				!document.hidden
@@ -113,6 +114,7 @@ export const createScene = (host: HTMLElement, onMissing: () => void) => {
 					spread: await spreadOf(scene, placeOf(old), old.progress),
 				};
 				await draw.turn(plan.look, from, plan.spot, signal, () => {
+					shown = null;
 					host.append(draw.canvas);
 					draw.canvas.animate([{ opacity: 0 }, { opacity: 1 }], 200);
 				});
@@ -127,7 +129,12 @@ export const createScene = (host: HTMLElement, onMissing: () => void) => {
 			}
 			const drawn = pictureOf(plan, blob, draw.canvas);
 			await keepPicture(drawn);
-			await show(drawn, signal);
+			const finished = await makePrint(drawn);
+			if (signal.aborted) {
+				draw.canvas.remove();
+				return;
+			}
+			await show(finished);
 		});
 	};
 
@@ -143,26 +150,44 @@ export const createScene = (host: HTMLElement, onMissing: () => void) => {
 			.finally(release);
 	};
 
+	/** What can be there in this very frame. */
+	const showReady = (bookId: string, setting: Setting) => {
+		const print = readyPrint({
+			bookId,
+			sky: setting.isDay ? "day" : "night",
+			shape: shapeOf(setting.width, setting.height),
+		});
+		if (print) {
+			// Interrupted when something else is shown meanwhile.
+			void show(print).catch(() => {});
+		}
+	};
+
 	return {
 		update: (scene: Scene) => {
-			rememberOpenBook(scene.bookId);
+			arrivedWith ??= scene.bookId;
+			showReady(scene.bookId, scene);
 			begin((signal) => update(scene, signal));
 		},
 		/** Before the library is there: most likely the same book as last time. */
-		guess: (setting: Setting) =>
+		guess: (setting: Setting) => {
+			const last = lastOpenBook();
+			if (last) {
+				showReady(last, setting);
+			}
 			begin(async (signal) => {
-				const last = lastOpenBook();
 				const kept = last ? await keptPicture(last, setting) : undefined;
-				if (signal.aborted) {
-					return;
-				}
 				if (kept) {
-					await show(kept, signal);
-				} else {
+					const print = await makePrint(kept);
+					if (!signal.aborted) {
+						await show(print);
+					}
+				} else if (!signal.aborted) {
 					onMissing();
 					warmUp();
 				}
-			}),
+			});
+		},
 		dispose: () => {
 			run?.abort();
 			host.replaceChildren();

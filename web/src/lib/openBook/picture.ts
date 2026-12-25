@@ -28,7 +28,7 @@ export type Setting = {
 export type Scene = OpenedBook & Setting;
 
 // Counts up when the drawing changes, so that kept pictures are drawn again.
-const VERSION = 2;
+const VERSION = 3;
 const MOST_KEPT = 40;
 
 const RIGHT_TO_LEFT = /[\u0590-\u08ff]/;
@@ -240,15 +240,15 @@ export type Plan = Pick<
 	| "hasOwnWords"
 > & { look: Look; spot: Spot };
 
+/** Small steps, so that the picture isn't drawn again for every page read. */
+export const roundProgress = (progress: number) =>
+	// Someone on the second chapter of a thousand has started, though.
+	progress > 0 ? Math.max(0.005, Math.round(progress * 200) / 200) : 0;
+
 export const planFor = async (scene: Scene): Promise<Plan> => {
 	const { bookId, title, sectionIndex, isDay, hasOwnWords } = scene;
 	const shape = shapeOf(scene.width, scene.height);
-	// Small steps, so that the picture isn't drawn again for every page read.
-	// Someone on the second chapter of a thousand has started, though.
-	const progress =
-		scene.progress > 0
-			? Math.max(0.005, Math.round(scene.progress * 200) / 200)
-			: 0;
+	const progress = roundProgress(scene.progress);
 	const place = await placeIn(bookId, sectionIndex);
 	const [cloth, spread] = await Promise.all([
 		clothFor(bookId, title),
@@ -278,6 +278,23 @@ export const pictureOf = (
 /** Where a kept picture is open. Older ones know only the chapter. */
 export const placeOf = ({ place, sectionIndex }: LocalBookPicture): Place =>
 	place ?? { sectionIndex, blockIndex: 0, fraction: 0 };
+
+// The size the library's picture had last. Pictures drawn ahead have the same, or
+// the book would shift a little when it is drawn again.
+let librarySize: { width: number; height: number } | null = null;
+let windowWidth = 0;
+export const rememberSize = (size: { width: number; height: number }) => {
+	librarySize = size;
+	windowWidth = window.innerWidth;
+};
+/** As in library.css when the library hasn't been open in this window. */
+export const sizeAhead = () =>
+	librarySize && windowWidth === window.innerWidth
+		? librarySize
+		: {
+				width: document.documentElement.clientWidth,
+				height: window.innerWidth < 820 ? 566 : 614,
+			};
 
 /** The book as this device knows it, without asking the server. */
 export const bookOnDevice = async (

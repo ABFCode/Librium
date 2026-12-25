@@ -3,6 +3,7 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useEffect } from "react";
 import { api } from "../../convex/_generated/api";
 import { authClient } from "../lib/auth-client";
+import { activeLocalUserId } from "../lib/db";
 import { AccountMenu } from "./AccountMenu";
 import { Icon } from "./Icon";
 
@@ -12,8 +13,11 @@ type HeaderProps = {
 };
 
 export default function Header({ isOverScene = false }: HeaderProps) {
-	const { data: session } = authClient.useSession();
+	const { data: session, isPending } = authClient.useSession();
 	const user = session?.user;
+	// Someone who was signed in here most likely still is. Saying "Sign in" until
+	// the server answers would flash by on every visit.
+	const isMember = Boolean(user) || (isPending && activeLocalUserId() !== null);
 	const { isAuthenticated } = useConvexAuth();
 	const ensureViewer = useMutation(api.users.ensureViewer);
 	// No sign-up link unless it is known to be open.
@@ -33,10 +37,10 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 	return (
 		<header className={`app-header ${isOverScene ? "is-over-scene" : ""}`}>
 			<nav className="page-width flex h-full items-center gap-7">
-				<Link className="wordmark" to="/">
+				<Link className="wordmark" to={isMember ? "/library" : "/"}>
 					Librium
 				</Link>
-				{user ? (
+				{isMember ? (
 					<div className="hidden items-center gap-5 md:flex">
 						<Link
 							className="header-link"
@@ -57,7 +61,7 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 					</div>
 				) : null}
 				<div className="ml-auto flex items-center gap-2.5">
-					{user ? (
+					{isMember ? (
 						<>
 							<Link
 								className="pill is-small"
@@ -67,7 +71,11 @@ export default function Header({ isOverScene = false }: HeaderProps) {
 								<Icon name="plus" size={16} />
 								<span className="max-sm:sr-only">Add books</span>
 							</Link>
-							<AccountMenu user={user} showAdmin={showAdmin} />
+							{user ? (
+								<AccountMenu user={user} showAdmin={showAdmin} />
+							) : (
+								<span className="account-initial" />
+							)}
 						</>
 					) : (
 						<>

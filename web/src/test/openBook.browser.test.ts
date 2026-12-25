@@ -3,7 +3,14 @@ import { db, deleteLocalBook } from "../lib/db";
 import { drawAhead } from "../lib/openBook/ahead";
 import { startDrawing } from "../lib/openBook/drawing";
 import { setOwnWords } from "../lib/openBook/ownWords";
-import { keptPicture, type Scene, spreadOf } from "../lib/openBook/picture";
+import {
+	keptPicture,
+	rememberOpenBook,
+	rememberSize,
+	type Scene,
+	spreadOf,
+} from "../lib/openBook/picture";
+import { forgetPrints, readyPrint } from "../lib/openBook/prints";
 import { createScene } from "../lib/openBook/scene";
 import { resetStudio } from "../lib/openBook/studio";
 import { setSkyChoice } from "../lib/sky";
@@ -39,7 +46,11 @@ describe("open book in the library", () => {
 		return made;
 	};
 	const kept = () => db.bookPictures.toArray();
-	const onPage = () => [...host.children].map((element) => element.tagName);
+	// A kept picture, or the one being drawn.
+	const onPage = () =>
+		[...host.children].map((element) =>
+			element.hasAttribute("data-live") ? "LIVE" : "PICTURE",
+		);
 
 	beforeEach(async () => {
 		vi.stubEnv("VITE_SOFTWARE_BOOK", "true");
@@ -62,6 +73,7 @@ describe("open book in the library", () => {
 		setOwnWords(true);
 		setSkyChoice("auto");
 		resetStudio();
+		forgetPrints();
 		vi.unstubAllEnvs();
 	});
 
@@ -97,7 +109,7 @@ describe("open book in the library", () => {
 	it("draws a book once, and turns a page only after reading on", async () => {
 		open().update(scene);
 		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
-		await expect.poll(onPage).toEqual(["IMG"]);
+		await expect.poll(onPage).toEqual(["PICTURE"]);
 		const [first] = await kept();
 
 		// Another visit: the same picture, and nothing is drawn.
@@ -105,21 +117,21 @@ describe("open book in the library", () => {
 		const again = open();
 		onMissing.mockClear();
 		again.update(scene);
-		await expect.poll(onPage).toEqual(["IMG"]);
+		await expect.poll(onPage).toEqual(["PICTURE"]);
 		expect(onMissing).not.toHaveBeenCalled();
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		expect((await kept())[0].drawnAt).toBe(first.drawnAt);
 
 		let sawLeaf = false;
 		const watch = new MutationObserver(() => {
-			sawLeaf ||= onPage().includes("CANVAS");
+			sawLeaf ||= onPage().includes("LIVE");
 		});
 		watch.observe(host, { childList: true });
 		again.update({ ...scene, sectionIndex: 14, progress: 0.14 });
 		await expect
 			.poll(async () => (await kept())[0].sectionIndex, { timeout: 8000 })
 			.toBe(14);
-		await expect.poll(onPage).toEqual(["IMG"]);
+		await expect.poll(onPage).toEqual(["PICTURE"]);
 		expect(sawLeaf).toBe(true);
 		expect(await kept()).toHaveLength(1);
 		watch.disconnect();
@@ -132,34 +144,73 @@ describe("open book in the library", () => {
 		scenes[0].update(scene);
 		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
 		scenes.pop()?.dispose();
+		rememberOpenBook("book");
 
 		onMissing.mockClear();
 		open().guess(setting);
-		await expect.poll(onPage).toEqual(["IMG"]);
+		await expect.poll(onPage).toEqual(["PICTURE"]);
 		expect(onMissing).not.toHaveBeenCalled();
 	}, 15_000);
 
-	it("draws books nobody has looked at, but leaves a page to turn", async () => {
+	it("draws books nobody has looked at, and shows them in the same moment", async () => {
 		// One light is enough here.
 		setSkyChoice("day");
-		const width = document.documentElement.clientWidth;
-		const height = window.innerWidth < 820 ? 566 : 614;
-		drawAhead([scene]);
-		await expect.poll(kept, { timeout: 60_000 }).toHaveLength(1);
+		rememberSize({ width: 80, height: 40 });
+		const own = { ...scene, hasOwnWords: true };
+		drawAhead([own]);
+		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
 		const [first] = await kept();
 		expect(first).toMatchObject({ sky: "day", sectionIndex: 10 });
 
-		// Read on since: the old one stays, and there is nothing to draw.
-		drawAhead([{ ...scene, sectionIndex: 20, progress: 0.2 }]);
-		await new Promise((resolve) => setTimeout(resolve, 400));
-		expect((await kept())[0].drawnAt).toBe(first.drawnAt);
+		// Read on since: it is brought up to date before anyone looks.
+		drawAhead([{ ...own, sectionIndex: 20, progress: 0.2 }]);
+		await expect
+			.poll(async () => (await kept())[0].sectionIndex, { timeout: 8000 })
+			.toBe(20);
+		await expect.poll(() => readyPrint(first)?.drawnAt).not.toBe(first.drawnAt);
 
-		// Looking at it finds it at once.
+		// No waiting at all, not even for one frame.
 		onMissing.mockClear();
-		open().update({ ...scene, hasOwnWords: true, width, height });
-		await expect.poll(onPage).toEqual(["IMG"]);
+		open().update({ ...own, sectionIndex: 20, progress: 0.2 });
+		expect(onPage()).toEqual(["PICTURE"]);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(onPage()).toEqual(["PICTURE"]);
 		expect(onMissing).not.toHaveBeenCalled();
-	}, 90_000);
+	}, 30_000);
+
+	it("turns no page when someone only picks another book", async () => {
+		await db.books.put({
+			bookId: "other",
+			title: "Other",
+			sectionCount: 100,
+			parserVersion: "1",
+			addedAt: 1,
+		});
+		const other = { ...scene, bookId: "other", title: "Other" };
+		open().update(other);
+		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
+		scenes.pop()?.dispose();
+
+		const made = open();
+		made.update(scene);
+		await expect.poll(kept, { timeout: 8000 }).toHaveLength(2);
+		let sawLeaf = false;
+		const watch = new MutationObserver(() => {
+			sawLeaf ||= onPage().includes("LIVE");
+		});
+		watch.observe(host, { childList: true });
+		made.update({ ...other, sectionIndex: 30, progress: 0.3 });
+		await expect
+			.poll(
+				async () =>
+					(await kept()).find((it) => it.bookId === "other")?.sectionIndex,
+				{ timeout: 8000 },
+			)
+			.toBe(30);
+		await expect.poll(onPage).toEqual(["PICTURE"]);
+		expect(sawLeaf).toBe(false);
+		watch.disconnect();
+	}, 30_000);
 
 	it("keeps nothing for a book that is gone", async () => {
 		open().update(scene);
@@ -266,10 +317,10 @@ describe("open book in the library", () => {
 		const made = open();
 		made.update(own);
 		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
-		await expect.poll(onPage).toEqual(["IMG"]);
+		await expect.poll(onPage).toEqual(["PICTURE"]);
 		let sawLeaf = false;
 		const watch = new MutationObserver(() => {
-			sawLeaf ||= onPage().includes("CANVAS");
+			sawLeaf ||= onPage().includes("LIVE");
 		});
 		watch.observe(host, { childList: true });
 		await stop(40);

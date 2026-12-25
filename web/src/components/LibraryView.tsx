@@ -1,5 +1,4 @@
 import { useAction, useConvex, useConvexAuth, useQuery } from "convex/react";
-import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { useCollectionSync } from "../hooks/useCollectionSync";
@@ -8,6 +7,7 @@ import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useStatusSync } from "../hooks/useStatusSync";
 import { authClient } from "../lib/auth-client";
+import { localCovers } from "../lib/covers";
 import {
 	db,
 	deleteLocalBook,
@@ -17,6 +17,7 @@ import {
 	removeLocalContent,
 } from "../lib/db";
 import { rewriteEpubForExport } from "../lib/exportEpub";
+import { useKeptQuery, useLastAnswer } from "../lib/keep";
 import { drawAhead } from "../lib/openBook/ahead";
 import { bookProgress } from "../lib/progress";
 import { seedBookFromR2 } from "../lib/seedBook";
@@ -59,6 +60,17 @@ const isSort = (value: string | null): value is LibrarySort =>
 const isView = (value: string | null): value is "covers" | "list" =>
 	value === "covers" || value === "list";
 
+const asLibraryBook = (book: LocalBook): LibraryBook => ({
+	_id: book.bookId,
+	title: book.title,
+	author: book.author,
+	series: book.series,
+	seriesIndex: book.seriesIndex,
+	sectionCount: book.sectionCount,
+	createdAt: book.addedAt,
+	updatedAt: book.addedAt,
+});
+
 export function Library() {
 	const libraryDb = db;
 	const convex = useConvex();
@@ -71,8 +83,11 @@ export function Library() {
 	// Local-first: the shelf renders from IndexedDB when the server list is
 	// unavailable (offline); the remote list is authoritative when present.
 	const remoteBooks = useQuery(api.books.listByOwner, canQuery ? {} : "skip");
-	const localBooks = useLiveQuery(() => libraryDb.books.toArray(), []);
-	const localProgress = useLiveQuery(() => libraryDb.progress.toArray(), []);
+	const localBooks = useKeptQuery("books", (own) => own.books.toArray());
+	const localProgress = useKeptQuery("progress", (own) =>
+		own.progress.toArray(),
+	);
+	const shownBooks = useLastAnswer("books", remoteBooks);
 
 	useEffect(() => {
 		const userId = authSession?.user?.id;
@@ -95,32 +110,30 @@ export function Library() {
 		if (localBooks === undefined) {
 			return undefined;
 		}
+		if (shownBooks) {
+			// As it was, and what has been added since.
+			const known = new Set(shownBooks.map((book) => book._id as string));
+			return [
+				...(shownBooks as LibraryBook[]),
+				...localBooks.filter((b) => !known.has(b.bookId)).map(asLibraryBook),
+			];
+		}
 		if (localBooks.length > 0) {
 			const progressTimes = new Map(
 				(localProgress ?? []).map((p) => [p.bookId, p.editedAt]),
 			);
 			return localBooks.map((b) => ({
-				_id: b.bookId,
-				title: b.title,
-				author: b.author,
-				series: b.series,
-				seriesIndex: b.seriesIndex,
-				sectionCount: b.sectionCount,
-				createdAt: b.addedAt,
+				...asLibraryBook(b),
 				updatedAt: progressTimes.get(b.bookId) ?? b.addedAt,
 			}));
 		}
 		// Empty local shelf: online, wait for the server; offline, show empty.
 		return canQuery ? undefined : [];
-	}, [remoteBooks, localBooks, localProgress, canQuery]);
+	}, [remoteBooks, shownBooks, localBooks, localProgress, canQuery]);
 
-	const progressEntries = useQuery(
-		api.userBooks.listByUser,
-		canQuery ? {} : "skip",
-	);
-	const recentEntries = useQuery(
-		api.userBooks.listRecentByUser,
-		canQuery ? { limit: books?.length ?? 200 } : "skip",
+	const progressEntries = useLastAnswer(
+		"progress",
+		useQuery(api.userBooks.listByUser, canQuery ? {} : "skip"),
 	);
 
 	// Which books have their content cached on this device (parserVersion set
@@ -331,60 +344,24 @@ export function Library() {
 		}
 	}, []);
 
-	// Covers: object URLs from local blobs; ask the server only for the rest.
-	const [localCoverUrls, setLocalCoverUrls] = useState<Record<string, string>>(
-		{},
+	// Covers: from this device, and from the server only for the rest.
+	const localCoverUrls = useMemo(
+		() => localCovers(localBooks ?? []),
+		[localBooks],
 	);
-	// Kept while the picture is the same: a new URL for each write to the
-	// database would make every cover on the page blink.
-	const coverCache = useRef(new Map<string, { key: string; url: string }>());
-	useEffect(() => {
-		if (!localBooks) {
-			return;
-		}
-		const cache = coverCache.current;
-		const urls: Record<string, string> = {};
-		for (const { bookId, coverBlob, coverVersion } of localBooks) {
-			if (!coverBlob) {
-				continue;
-			}
-			const key = `${coverVersion ?? 0}:${coverBlob.size}`;
-			const cached = cache.get(bookId);
-			if (cached?.key !== key) {
-				if (cached) {
-					URL.revokeObjectURL(cached.url);
-				}
-				cache.set(bookId, { key, url: URL.createObjectURL(coverBlob) });
-			}
-			urls[bookId] = cache.get(bookId)?.url ?? "";
-		}
-		for (const [bookId, { url }] of cache) {
-			if (!urls[bookId]) {
-				URL.revokeObjectURL(url);
-				cache.delete(bookId);
-			}
-		}
-		setLocalCoverUrls(urls);
-	}, [localBooks]);
-	useEffect(() => {
-		const cache = coverCache.current;
-		return () => {
-			for (const { url } of cache.values()) {
-				URL.revokeObjectURL(url);
-			}
-			cache.clear();
-		};
-	}, []);
 
 	const missingCoverIds = useMemo(
 		() => (books ?? []).map((b) => b._id).filter((id) => !localCoverUrls[id]),
 		[books, localCoverUrls],
 	);
-	const remoteCoverUrls = useQuery(
-		api.books.getCoverUrls,
-		canQuery && missingCoverIds.length > 0
-			? { bookIds: missingCoverIds as never }
-			: "skip",
+	const remoteCoverUrls = useLastAnswer(
+		"covers",
+		useQuery(
+			api.books.getCoverUrls,
+			canQuery && missingCoverIds.length > 0
+				? { bookIds: missingCoverIds as never }
+				: "skip",
+		),
 	);
 	const coverUrls = useMemo(
 		() => ({ ...(remoteCoverUrls ?? {}), ...localCoverUrls }),
@@ -666,64 +643,44 @@ export function Library() {
 			string,
 			{ progress: number; sectionIndex: number; lastReadAt: number | null }
 		>();
-		if (progressEntries) {
-			for (const entry of progressEntries) {
-				map.set(entry.bookId, {
-					progress: entry.progress,
-					sectionIndex: entry.lastSectionIndex,
-					lastReadAt: entry.lastReadAt ?? null,
-				});
-			}
-			return map;
+		const versions = new Map<string, number>();
+		for (const entry of progressEntries ?? []) {
+			versions.set(entry.bookId, entry.updatedAt);
+			map.set(entry.bookId, {
+				progress: entry.progress,
+				sectionIndex: entry.lastSectionIndex,
+				lastReadAt: entry.lastReadAt ?? null,
+			});
 		}
-		// Offline: derive progress from the local records.
-		if (localProgress) {
-			const counts = new Map(
-				(localBooks ?? []).map((b) => [b.bookId, b.sectionCount]),
-			);
-			for (const p of localProgress) {
-				const total = counts.get(p.bookId) ?? 0;
-				map.set(p.bookId, {
-					// Completed chapters + fraction of the current one — mirrors
-					// userBooks.listByUser.
-					progress: bookProgress(p.sectionIndex, p.sectionFraction ?? 0, total),
-					sectionIndex: p.sectionIndex,
-					lastReadAt: p.editedAt,
-				});
+		// What was read on this device since the server's answer, or all of it when
+		// there is none.
+		const counts = new Map(
+			(localBooks ?? []).map((b) => [b.bookId, b.sectionCount]),
+		);
+		for (const p of localProgress ?? []) {
+			const version = versions.get(p.bookId);
+			if (version !== undefined && !p.dirty && p.syncedServerTime <= version) {
+				continue;
 			}
+			const total = counts.get(p.bookId) ?? 0;
+			map.set(p.bookId, {
+				// Completed chapters + fraction of the current one — mirrors
+				// userBooks.listByUser.
+				progress: bookProgress(p.sectionIndex, p.sectionFraction ?? 0, total),
+				sectionIndex: p.sectionIndex,
+				lastReadAt: p.editedAt,
+			});
 		}
 		return map;
 	}, [progressEntries, localProgress, localBooks]);
 
-	const recentOrder = useMemo(() => {
-		if (!recentEntries) {
-			return new Map<string, number>();
-		}
-		const map = new Map<string, number>();
-		recentEntries.forEach((entry, index) => {
-			map.set(entry.book._id, index);
-		});
-		return map;
-	}, [recentEntries]);
-
 	const byRecent = useCallback(
-		(a: LibraryBook, b: LibraryBook) => {
-			const aRank = recentOrder.get(a._id);
-			const bRank = recentOrder.get(b._id);
-			if (aRank !== undefined && bRank !== undefined) {
-				return aRank - bRank;
-			}
-			if (aRank !== undefined) {
-				return -1;
-			}
-			if (bRank !== undefined) {
-				return 1;
-			}
-			return (
-				(b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0)
-			);
-		},
-		[recentOrder],
+		(a: LibraryBook, b: LibraryBook) =>
+			// Books nobody has read come after those someone has.
+			(progressByBookId.get(b._id)?.lastReadAt ?? 0) -
+				(progressByBookId.get(a._id)?.lastReadAt ?? 0) ||
+			(b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0),
+		[progressByBookId],
 	);
 
 	const statusOf = useCallback(

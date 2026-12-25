@@ -7,6 +7,8 @@ export const router = createRouter({
 	routeTree,
 
 	scrollRestoration: true,
+	// A page's code is there before the click is over.
+	defaultPreload: "intent",
 	defaultPreloadStaleTime: 0,
 });
 

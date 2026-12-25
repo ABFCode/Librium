@@ -5,6 +5,8 @@ import { render } from "vitest-browser-react";
 import { api } from "../../convex/_generated/api";
 import { Library } from "../components/LibraryView";
 import { db } from "../lib/db";
+import { forgetKept } from "../lib/keep";
+import { pickBook } from "../lib/openBook/picked";
 
 const books = [
 	{
@@ -50,21 +52,6 @@ const progressEntries = [
 	},
 ];
 
-const recentEntries = [
-	{
-		entryId: "entry2",
-		book: books[1],
-		lastSectionId: null,
-		updatedAt: 20,
-	},
-	{
-		entryId: "entry1",
-		book: books[0],
-		lastSectionId: null,
-		updatedAt: 10,
-	},
-];
-
 const coverUrls = {
 	book1: null,
 	book2: null,
@@ -101,9 +88,6 @@ const useQueryMock = vi.fn((query: unknown) => {
 	}
 	if (name === nameOf(api.userBooks.listByUser)) {
 		return progressEntries;
-	}
-	if (name === nameOf(api.userBooks.listRecentByUser)) {
-		return recentEntries;
 	}
 	if (name === nameOf(api.books.getCoverUrls)) {
 		return coverUrls;
@@ -143,6 +127,8 @@ const cardTitles = (screen: { container: HTMLElement }) =>
 
 describe("Library", () => {
 	beforeEach(async () => {
+		forgetKept();
+		pickBook(null);
 		localStorage.clear();
 		useQueryMock.mockClear();
 		// The component's sync hooks and reconcile pass write to the real
@@ -298,6 +284,26 @@ describe("Library", () => {
 		expect(cardTitles(screen)).toEqual(["Alice in Wonderland"]);
 	});
 
+	it("is there at once, as it was, when someone comes back", async () => {
+		const first = await render(<Library />);
+		await expect.poll(() => cardTitles(first).length).toBeGreaterThan(1);
+		const titles = cardTitles(first);
+		const heading = first.getByRole("heading", { level: 1 }).element();
+		const open = heading.textContent;
+		await first.unmount();
+
+		// The server hasn't answered yet.
+		const base = useQueryMock.getMockImplementation();
+		useQueryMock.mockImplementation(() => undefined);
+		const again = await render(<Library />);
+		expect(cardTitles(again)).toEqual(titles);
+		expect(again.container.querySelector("h1")?.textContent).toBe(open);
+		expect(again.container.querySelector(".book-placeholder")).toBeNull();
+		if (base) {
+			useQueryMock.mockImplementation(base);
+		}
+	});
+
 	it("offers the book being read first, and opens another", async () => {
 		await db.books.put({
 			bookId: "book3",
@@ -328,14 +334,6 @@ describe("Library", () => {
 			}
 			if (name === nameOf(api.userBooks.listByUser)) {
 				return [...progressEntries, entry("book3", 5), entry("book4", 1)];
-			}
-			if (name === nameOf(api.userBooks.listRecentByUser)) {
-				return [reading, other].map((book) => ({
-					entryId: book._id,
-					lastSectionId: null,
-					book,
-					updatedAt: 1,
-				}));
 			}
 			return base?.(query);
 		});

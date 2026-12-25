@@ -40,8 +40,8 @@ describe("open book", () => {
 	it("is thicker for longer books, within reason", () => {
 		const sizes = [0, 1, 30, 100, 1200, 9000].map(thicknessOf);
 		expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
-		expect(sizes[0]).toBeCloseTo(0.17);
-		expect(sizes.at(-1)).toBeCloseTo(0.64);
+		expect(sizes[0]).toBeCloseTo(0.22);
+		expect(sizes.at(-1)).toBeCloseTo(0.52);
 	});
 
 	it("is bound in the colour most of its cover has", () => {

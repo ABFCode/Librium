@@ -10,11 +10,11 @@ import {
 	type OpenedBook,
 	type Plan,
 	pictureOf,
-	placeOf,
 	planFor,
 	type Scene,
+	sizeAhead,
 } from "./picture";
-import { comparePlaces } from "./place";
+import { makePrint } from "./prints";
 import { withDrawing } from "./studio";
 
 // Slower devices draw a book when it is looked at, not eight in advance.
@@ -22,24 +22,19 @@ const SLOWEST_MS = 4_000;
 // Leaves most of every frame to whatever the page is doing.
 const FRAME_MS = 3;
 
-// The size of the picture in the library, as in library.css.
-const librarySize = () => ({
-	width: document.documentElement.clientWidth,
-	height: window.innerWidth < 820 ? 566 : 614,
-});
-
 let waiting: Scene[] = [];
 let current: AbortController | null = null;
 let holds = 0;
 
-const isNeeded = async (scene: Scene, { key, spot: { place } }: Plan) => {
+const isNeeded = async (scene: Scene, plan: Plan) => {
 	const kept = await keptPicture(scene.bookId, scene);
-	// One of an earlier page stays: a page turns when it is looked at.
-	return (
-		!kept ||
-		(comparePlaces(placeOf(kept), place) === 0 &&
-			(kept.key !== key || !fits(kept, scene)))
-	);
+	if (!kept || kept.key !== plan.key || !fits(kept, scene)) {
+		return true;
+	}
+	if (scene.isDay === (currentSky() === "day")) {
+		await makePrint(kept);
+	}
+	return false;
 };
 
 const work = async () => {
@@ -69,7 +64,11 @@ const work = async () => {
 						FRAME_MS,
 					);
 					if (blob && !run.signal.aborted) {
-						await keepPicture(pictureOf(plan, blob, draw.canvas));
+						const picture = pictureOf(plan, blob, draw.canvas);
+						await keepPicture(picture);
+						if (scene.isDay === (currentSky() === "day")) {
+							await makePrint(picture);
+						}
 					}
 				});
 			}
@@ -94,7 +93,7 @@ export const drawAhead = (books: OpenedBook[]) => {
 	if (isSkyAutomatic()) {
 		lights.push(sky !== "day");
 	}
-	const setting = { ...librarySize(), hasOwnWords: hasOwnWordsNow() };
+	const setting = { ...sizeAhead(), hasOwnWords: hasOwnWordsNow() };
 	const scenes = lights.flatMap((isDay) =>
 		books.map((book) => ({ ...book, ...setting, isDay })),
 	);

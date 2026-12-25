@@ -4,11 +4,6 @@
 		height: 400px;
 	}
 
-	/* The top of the book, not its middle. */
-	.scene.is-adding img {
-		object-position: 50% 14%;
-	}
-
 	.scene.is-adding h1 {
 		padding-top: 18px;
 		font-size: clamp(34px, 4.4vw, 54px);

@@ -26,6 +26,7 @@ export type Drawing = NonNullable<Awaited<ReturnType<typeof startDrawing>>>;
 /** null when this device can't draw the book, or would take too long. */
 export const startDrawing = async ({ allowSoftware = false } = {}) => {
 	const canvas = document.createElement("canvas");
+	canvas.dataset.live = "";
 	const [renderer] = await Promise.all([
 		createRenderer(canvas, { allowSoftware }),
 		loadType(),
