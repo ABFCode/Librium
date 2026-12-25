@@ -7,8 +7,7 @@
 	   reader has no sky. */
 	html:has(> body:not([data-sky])),
 	body:not([data-sky]) {
-		/* Not 100%, which leaves out the strip Chrome gains when its bar goes. */
-		height: 100dvh;
+		height: 100%;
 		min-height: 0;
 		overflow: hidden;
 		/* Nor does pulling down at the start of a chapter load the page again. */
@@ -22,14 +21,23 @@
 		--bar: 60px;
 		/* Taken by a panel beside the text. */
 		--side: 0px;
-		position: relative;
-		height: 100dvh;
+		/* Pinned to the edges. Chrome gains a strip when its address bar goes, which
+		   100% leaves out, and now and then counts twice in 100dvh. */
+		position: fixed;
+		inset: 0;
 		/* Not hidden: a browser may scroll that, to reach a field in a panel that is
 		   still on its way in, and everything would stay out of place. */
 		overflow: clip;
 		/* Two quick taps are two taps, and don't zoom in. */
 		touch-action: manipulation;
 		background: var(--bg);
+	}
+
+	/* While pages fade into each other, Chrome gives no finger to what is pinned. */
+	html:active-view-transition .reader-shell {
+		position: relative;
+		inset: auto;
+		height: 100dvh;
 	}
 
 	.reader-content {
