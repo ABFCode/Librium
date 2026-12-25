@@ -1,0 +1,25 @@
+/* The open book at the size of a stamp, blurred: it is there with the first
+   paint, before any picture has been loaded. */
+@layer base {
+	body[data-sky="day"] {
+		--first-strip: url("data:image/webp;base64,UklGRn4AAABXRUJQVlA4IHIAAACQAwCdASocAAwAPxGCtFIsKaUisAgBgCIJQBOgAGOLwkMy8tgAAOlOOEtGDguzCDERcpL/qsjRMVJJURhozkuFWDSNqbaBKJSMXhx6Szv6cB2MR8xIpzuaIvkTEsQ/iakiXTM58tjnyF6f7wn/xttAAAA=");
+		--first-full: url("data:image/webp;base64,UklGRpAAAABXRUJQVlA4IIQAAADQBACdASocABIAPxF4slIsJySisBgIAYAiCWMAx+QHPexcVomH+mITTLz926g9QADZD9pzm3f2NS3qgmkmTgBV4pU2TeX5GcC5P0qy2wyinqv8MYkhyCll+e+jZmTvum2MU3uasMsAZqLrLL9/+VmoSvykyLsbI3tarFpNEXM3hK7UAAA=");
+	}
+
+	body[data-sky="night"] {
+		--first-strip: url("data:image/webp;base64,UklGRngAAABXRUJQVlA4IGwAAAAQBACdASocAAwAPxF0sFAsJySisAgBgCIJZgCdMoADTYtHRcwsP18YAAD+7oWmhKY/W3dtu2jQZGRfCUA2KCI8RS17Fe+Yp73LZ/G/YxRKujXV30g113nGqnvMgjLXf0zWxG2FE0z0WmnnAAA=");
+		--first-full: url("data:image/webp;base64,UklGRm4AAABXRUJQVlA4IGIAAACwBACdASocABIAPwl0rFArpyQisAwBcCEJYwC7ACHfwFWnZ+yprSR83R/HFeLQAP7ucfzm1/CibowuaE3DPUFgISYenZHJ3DbTyPGXKMrML7frGrcminfbeekUK569EAAAAA==");
+	}
+
+	@media (max-width: 735px) {
+		body[data-sky="day"] {
+			--first-strip: url("data:image/webp;base64,UklGRoIAAABXRUJQVlA4IHYAAABwBACdASoQABcAPxFysFAsJqSisAgBgCIJQBOmUAA1lbqZmumcVg1cbjpoAADd2CElLMnYHZ94G+txSS+iLfGzU629bScho9QFgfl/gLeMfwW17epYsxnDSwmxHmNQPVF6VlzBJlrRnVLiWFn7Y//pBUX4AAAA");
+			--first-full: url("data:image/webp;base64,UklGRqgAAABXRUJQVlA4IJwAAAAwBQCdASoQACMAPwlyrVArpyQitVgIAXAhCUATpmX40iGMCpV1Lep+LfRzcW5uSRaSAADcU5Aq+p0d23Z1kAiW31Vil7Dp4zeHkChAZmwivawE1V/e8sQhFgOjLPN85RcUo3E/l2PRJZpzB4/mF9hzuanxWqFFlQRCJXrcO7PFgMwixynJsu1d2arKKwiAo6gzgvjOBDBJFLiAAAA=");
+		}
+
+		body[data-sky="night"] {
+			--first-strip: url("data:image/webp;base64,UklGRloAAABXRUJQVlA4IE4AAADQAgCdASoQABcABABoJYgCdL1ADo1vZ2b/gI3VEOYAAP71ZcAZBSvDwl5GZXbyAcW8Ghb+MExV5Fh52Dg+c68Uu7NTSrkE1wbbHqjIAAA=");
+			--first-full: url("data:image/webp;base64,UklGRl4AAABXRUJQVlA4IFIAAADwAwCdASoQACMAPxF0s1CsJqSiqqwBgCIJQBOgD0gtFliJzPrlB5dUAP747Ump1JrnwP0vLhbloajD7LIDQAhaT5mmXauyWYrU3OUcKeaEeAAA");
+		}
+	}
+}

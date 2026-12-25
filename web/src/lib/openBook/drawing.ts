@@ -81,6 +81,9 @@ export const startDrawing = async ({ allowSoftware = false } = {}) => {
 			canvas.width = Math.max(2, Math.round(width * density));
 			canvas.height = Math.max(2, Math.round(height * density));
 		},
+		isLost: () => renderer.isLost(),
+		/** How long the graphics chip works on one finished picture. */
+		pictureMs: () => (allowSoftware ? 0 : passMs() * PASSES),
 		/** Whether a page can turn smoothly enough to be worth watching. */
 		canTurn: () => passMs() * 2 * SMALLEST_SCALE ** 2 < 30,
 		/** Turns one leaf from one spot to the other. */
@@ -127,13 +130,14 @@ export const startDrawing = async ({ allowSoftware = false } = {}) => {
 			look: Look,
 			spot: Spot,
 			signal: AbortSignal,
+			frameMs = FRAME_MS,
 		): Promise<Blob | null> => {
 			const { width, height } = canvas;
 			const view = viewOf(look, spot.progress);
 			// In strips, so that the page stays quick while it is drawn.
 			const strips = allowSoftware
 				? 1
-				: Math.min(12, Math.max(1, Math.ceil(passMs() / FRAME_MS)));
+				: Math.min(12, Math.max(1, Math.ceil(passMs() / frameMs)));
 			renderer.setSpread(0, setSpread(spot.spread));
 			renderer.restart();
 			for (let pass = 0; pass < PASSES; pass++) {

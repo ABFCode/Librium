@@ -31,6 +31,8 @@ export const setOwnWords = (next: boolean) => {
 	}
 };
 
+export const hasOwnWordsNow = () => isOn;
+
 export const useOwnWords = () =>
 	useSyncExternalStore(
 		(listener) => {

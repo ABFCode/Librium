@@ -29,8 +29,10 @@ const readChoice = (): SkyChoice => {
 let choice = readChoice();
 const listeners = new Set<() => void>();
 
-const currentSky = (): Sky =>
+export const currentSky = (): Sky =>
 	choice === "auto" ? skyAt(new Date().getHours()) : choice;
+
+export const isSkyAutomatic = () => choice === "auto";
 
 const subscribe = (listener: () => void) => {
 	listeners.add(listener);

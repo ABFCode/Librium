@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, deleteLocalBook } from "../lib/db";
+import { drawAhead } from "../lib/openBook/ahead";
 import { startDrawing } from "../lib/openBook/drawing";
 import { setOwnWords } from "../lib/openBook/ownWords";
-import { createScene, type Scene, spreadOf } from "../lib/openBook/scene";
+import { type Scene, spreadOf } from "../lib/openBook/picture";
+import { createScene } from "../lib/openBook/scene";
+import { resetStudio } from "../lib/openBook/studio";
+import { setSkyChoice } from "../lib/sky";
 
 const scene: Scene = {
 	bookId: "book",
@@ -24,8 +28,8 @@ describe("open book in the library", () => {
 	let host: HTMLElement;
 	const onMissing = vi.fn();
 	const scenes: ReturnType<typeof createScene>[] = [];
-	const open = (allowSoftware = true) => {
-		const made = createScene(host, onMissing, allowSoftware);
+	const open = () => {
+		const made = createScene(host, onMissing);
 		scenes.push(made);
 		return made;
 	};
@@ -33,6 +37,8 @@ describe("open book in the library", () => {
 	const onPage = () => [...host.children].map((element) => element.tagName);
 
 	beforeEach(async () => {
+		vi.stubEnv("VITE_SOFTWARE_BOOK", "true");
+		localStorage.clear();
 		await Promise.all(db.tables.map((table) => table.clear()));
 		await db.books.put({
 			bookId: "book",
@@ -49,6 +55,9 @@ describe("open book in the library", () => {
 		}
 		host.remove();
 		setOwnWords(false);
+		setSkyChoice("auto");
+		resetStudio();
+		vi.unstubAllEnvs();
 	});
 
 	it("draws something on this machine's WebGL", async () => {
@@ -111,6 +120,42 @@ describe("open book in the library", () => {
 		watch.disconnect();
 	}, 20_000);
 
+	it("shows the last book before the library is there", async () => {
+		const setting = { isDay: true, hasOwnWords: false, width: 80, height: 40 };
+		open().guess(setting);
+		await expect.poll(() => onMissing.mock.calls.length).toBe(1);
+		scenes[0].update(scene);
+		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
+		scenes.pop()?.dispose();
+
+		onMissing.mockClear();
+		open().guess(setting);
+		await expect.poll(onPage).toEqual(["IMG"]);
+		expect(onMissing).not.toHaveBeenCalled();
+	}, 15_000);
+
+	it("draws books nobody has looked at, but leaves a page to turn", async () => {
+		// One light is enough here.
+		setSkyChoice("day");
+		const width = document.documentElement.clientWidth;
+		const height = window.innerWidth < 820 ? 566 : 614;
+		drawAhead([scene]);
+		await expect.poll(kept, { timeout: 60_000 }).toHaveLength(1);
+		const [first] = await kept();
+		expect(first).toMatchObject({ sky: "day", sectionIndex: 10 });
+
+		// Read on since: the old one stays, and there is nothing to draw.
+		drawAhead([{ ...scene, sectionIndex: 20, progress: 0.2 }]);
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		expect((await kept())[0].drawnAt).toBe(first.drawnAt);
+
+		// Looking at it finds it at once.
+		onMissing.mockClear();
+		open().update({ ...scene, width, height });
+		await expect.poll(onPage).toEqual(["IMG"]);
+		expect(onMissing).not.toHaveBeenCalled();
+	}, 90_000);
+
 	it("keeps nothing for a book that is gone", async () => {
 		open().update(scene);
 		await expect.poll(kept, { timeout: 8000 }).toHaveLength(1);
@@ -171,7 +216,8 @@ describe("open book in the library", () => {
 	}, 15_000);
 
 	it("leaves the ready-made picture where it can't draw", async () => {
-		open(false).update(scene);
+		vi.stubEnv("VITE_SOFTWARE_BOOK", "false");
+		open().update(scene);
 		await new Promise((resolve) => setTimeout(resolve, 800));
 		expect(onMissing).toHaveBeenCalled();
 		expect(onPage()).toEqual([]);

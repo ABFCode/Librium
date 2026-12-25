@@ -28,6 +28,8 @@ import {
 	localSectionKey,
 	PARSER_VERSION,
 } from "../lib/db";
+import { drawAheadOnDevice } from "../lib/openBook/ahead";
+import { rememberOpenBook } from "../lib/openBook/picture";
 import { bookProgress } from "../lib/progress";
 import {
 	anchorScrollTop,
@@ -189,6 +191,17 @@ export function ReaderExperience({ bookId }: ReaderExperienceProps) {
 		canQuery,
 	});
 	const isProgressReady = effectiveProgress !== undefined;
+
+	// The library will show this book next. Its picture is drawn now, at the
+	// place where this visit began, so that a page can turn on the way back.
+	useEffect(() => {
+		rememberOpenBook(bookId);
+		const settled = window.setTimeout(
+			() => void drawAheadOnDevice([bookId]),
+			4000,
+		);
+		return () => window.clearTimeout(settled);
+	}, [bookId]);
 
 	// Local-first bookmarks: changes work offline; tombstones propagate
 	// deletes across devices.
