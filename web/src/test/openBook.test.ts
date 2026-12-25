@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clothOf, shapeOf, thicknessOf } from "../lib/openBook/look";
 import { leafShape, pageHeight, piecesOf } from "../lib/openBook/pages";
-import { fits } from "../lib/openBook/scene";
+import { fits } from "../lib/openBook/picture";
 import { isShelf } from "../lib/shelves";
 import { choiceFrom, SKIES, skyAt } from "../lib/sky";
 

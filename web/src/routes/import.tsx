@@ -9,6 +9,7 @@ import { RequireAuth } from "../components/RequireAuth";
 import { useImportFlow } from "../hooks/useImportFlow";
 import { filesFromDataTransfer } from "../lib/fileTree";
 import type { ImportItem } from "../lib/importQueue";
+import { drawAheadOnDevice } from "../lib/openBook/ahead";
 import { formatStorage } from "../lib/quotaErrors";
 
 export const Route = createFileRoute("/import")({
@@ -56,6 +57,21 @@ const plural = (count: number) =>
 function AddBooks() {
 	const { items, error, setError, addFiles, retry, remove } = useImportFlow();
 	const [isDragging, setIsDragging] = useState(false);
+	// The newest are what the library shows first.
+	const newest = items.some(
+		(item) => item.status === "waiting" || item.status === "importing",
+	)
+		? ""
+		: items
+				.flatMap((item) => item.saved?.bookId ?? [])
+				.slice(-8)
+				.reverse()
+				.join();
+	useEffect(() => {
+		if (newest) {
+			void drawAheadOnDevice(newest.split(","));
+		}
+	}, [newest]);
 	const filesRef = useRef<HTMLInputElement>(null);
 	const folderRef = useRef<HTMLInputElement>(null);
 	const addRef = useRef(addFiles);

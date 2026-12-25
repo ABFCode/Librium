@@ -224,6 +224,18 @@
 		background: var(--table);
 	}
 
+	.scene-picture::before {
+		content: "";
+		position: absolute;
+		inset: -40px;
+		background: var(--first-strip) center / cover;
+		filter: blur(18px);
+	}
+
+	.scene.is-full .scene-picture::before {
+		background-image: var(--first-full);
+	}
+
 	.scene-picture img,
 	.scene-picture canvas,
 	.own-book {

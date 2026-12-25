@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOwnWords } from "../lib/openBook/ownWords";
-import { createScene, type Scene } from "../lib/openBook/scene";
+import type { OpenedBook } from "../lib/openBook/picture";
+import { createScene } from "../lib/openBook/scene";
 import { useSky } from "../lib/sky";
 
 // Drawn beforehand by the same code that draws each book's own picture.
@@ -41,28 +42,26 @@ export const StillBook = ({ view, progress = 0.5 }: StillBookProps) => {
 	));
 };
 
-type OpenBookProps = Omit<
-	Scene,
-	"isDay" | "hasOwnWords" | "width" | "height"
-> | null;
+// A new cover means new cloth.
+type Shown = OpenedBook & { coverUrl?: string };
 
-/** One book, open where someone stopped reading. */
-const OwnBook = ({
-	onMissing,
-	...book
-}: NonNullable<OpenBookProps> & { onMissing: () => void }) => {
+/** One book, open where someone stopped reading. null: not known yet. */
+export const OpenBook = ({ book }: { book: Shown | null }) => {
 	const host = useRef<HTMLDivElement>(null);
 	const scene = useRef<ReturnType<typeof createScene>>(null);
 	const [size, setSize] = useState<{ width: number; height: number }>();
+	// The ready-made picture waits until it is known to be needed, or another
+	// book would flash by before the right one.
+	const [isMissing, setIsMissing] = useState(false);
 	const isDay = useSky() === "day";
 	const hasOwnWords = useOwnWords();
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const node = host.current;
 		if (!node) {
 			return;
 		}
-		const current = createScene(node, onMissing);
+		const current = createScene(node, () => setIsMissing(true));
 		scene.current = current;
 		// Not for every step of a window being dragged.
 		let settled = 0;
@@ -79,46 +78,26 @@ const OwnBook = ({
 			observer.disconnect();
 			current.dispose();
 		};
-	}, [onMissing]);
+	}, []);
 
-	const { bookId, title, chapters, sectionIndex, progress, coverUrl } = book;
+	// Only what is drawn, so that nothing starts over when the rest changes.
+	const drawn = book && JSON.stringify(book);
 	useEffect(() => {
-		if (size && size.width > 0 && size.height > 0) {
-			scene.current?.update({
-				bookId,
-				title,
-				chapters,
-				sectionIndex,
-				progress,
-				coverUrl,
-				isDay,
-				hasOwnWords,
-				...size,
-			});
+		if (!size?.width || !size.height) {
+			return;
 		}
-	}, [
-		bookId,
-		title,
-		chapters,
-		sectionIndex,
-		progress,
-		coverUrl,
-		isDay,
-		hasOwnWords,
-		size,
-	]);
-	return <div ref={host} className="own-book" />;
-};
+		const setting = { ...size, isDay, hasOwnWords };
+		if (drawn) {
+			scene.current?.update({ ...(JSON.parse(drawn) as Shown), ...setting });
+		} else {
+			scene.current?.guess(setting);
+		}
+	}, [drawn, isDay, hasOwnWords, size]);
 
-export const OpenBook = ({ book }: { book: OpenBookProps }) => {
-	// Not before it is known to be needed, or another book would flash by
-	// before the right one on every visit.
-	const [isMissing, setIsMissing] = useState(false);
-	const onMissing = useCallback(() => setIsMissing(true), []);
 	return (
 		<div className="scene-picture" aria-hidden="true">
 			{isMissing ? <StillBook view="strip" progress={book?.progress} /> : null}
-			{book ? <OwnBook {...book} onMissing={onMissing} /> : null}
+			<div ref={host} className="own-book" />
 		</div>
 	);
 };

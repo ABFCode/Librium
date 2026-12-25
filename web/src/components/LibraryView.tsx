@@ -17,6 +17,7 @@ import {
 	removeLocalContent,
 } from "../lib/db";
 import { rewriteEpubForExport } from "../lib/exportEpub";
+import { drawAhead } from "../lib/openBook/ahead";
 import { bookProgress } from "../lib/progress";
 import { seedBookFromR2 } from "../lib/seedBook";
 import { groupBySeries } from "../lib/series";
@@ -838,6 +839,25 @@ export function Library() {
 		byRecent,
 		progressByBookId,
 	]);
+
+	// Once the page has settled, so that picking another book shows it at once.
+	useEffect(() => {
+		if (!sceneBooks) {
+			return;
+		}
+		const settled = window.setTimeout(() => {
+			drawAhead(
+				sceneBooks.map(({ book, progress, sectionIndex }) => ({
+					bookId: book._id,
+					title: book.title,
+					chapters: book.sectionCount ?? 0,
+					sectionIndex,
+					progress,
+				})),
+			);
+		}, 1500);
+		return () => window.clearTimeout(settled);
+	}, [sceneBooks]);
 
 	const handleDelete = useCallback(
 		async (bookId: string) => {
