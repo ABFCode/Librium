@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.1 - 2026-12-26
 - **The percentage goes by the length of the text.** It counted every entry of a book's contents as equally long, a dedication like a novel, and was off by 8 points in a typical book and by up to 70. Now it is within 2 points in 95 of 100 books. It is saved with your place, so your other devices show the same one, also when they don't have the book. Places from before get theirs when you open the Library on a device that has the book.
 - **A very long novel isn't "Finished" with hours to go.** From 99 % on a book counts as finished. In one with 2,000 chapters that was the last 20. Now no more than the last few pages may be left.
 - **What you read offline arrives without opening the book again.** When the app was closed before a place or a bookmark was sent, it waited on that device until the same book was opened there. Now the Library sends it. If another device has saved a place in the meantime, nothing is decided behind your back: that is still done when you open the book.
