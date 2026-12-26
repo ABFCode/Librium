@@ -254,7 +254,18 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			skip,
 			...name
 		} = chapterOpening(shownTitle, blocks?.slice(front) ?? []);
-		return { ...name, at: front + at, skip: front + skip };
+		const start = front + at;
+		const end = front + skip;
+		return {
+			...name,
+			at: start,
+			skip: end,
+			// Beside the words that it stands in for.
+			pictures: (blocks ?? [])
+				.slice(start, end)
+				.flatMap((block) => block.inlines ?? [])
+				.flatMap(({ kind, src }) => (kind === "image" && src ? [src] : [])),
+		};
 	}, [shownTitle, front, blocks]);
 	const images = useChapterImages(bookId, blocks);
 	const hasOpened = useRef(false);
@@ -1289,6 +1300,18 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 									/>
 								) : null}
 								<header className="reader-opening">
+									{opening.pictures.map((src) =>
+										images[src] ? (
+											<img
+												key={src}
+												src={images[src].url}
+												alt=""
+												width={images[src].size?.width}
+												height={images[src].size?.height}
+												className="reader-image"
+											/>
+										) : null,
+									)}
 									{opening.label ? <small>{opening.label}</small> : null}
 									{/* Before there is a chapter, the book has a name already. */}
 									<h1 className="reader-title">{opening.name || bookTitle}</h1>

@@ -374,6 +374,10 @@
 		text-align: center;
 	}
 
+	.reader-opening .reader-image {
+		margin-bottom: 18px;
+	}
+
 	.reader-opening small {
 		display: block;
 		margin-bottom: 10px;
