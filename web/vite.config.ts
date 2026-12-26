@@ -70,7 +70,11 @@ const config = defineConfig({
 				globPatterns: ["**/*.{js,css,html,svg,ico,png,woff,woff2}"],
 				// Pages may answer this page with status 404, and one failed file makes
 				// the whole install fail.
-				globIgnores: ["404.html"],
+				// Italics in other scripts are few and come when they are needed.
+				globIgnores: [
+					"404.html",
+					"**/literata-{cyrillic,greek,vietnamese,extra}*-italic-*",
+				],
 				navigateFallback: "/index.html",
 				// The ready-made pictures of the open book: each device needs only a
 				// few of them, so they are kept once they have been shown.

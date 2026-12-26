@@ -95,11 +95,12 @@ export const warmLibrary = () => {
 	}
 	// The reader's typefaces, or the first book opened would change its lines.
 	for (const font of [
-		'"Literata Variable"',
-		'"Hanken Grotesk Variable"',
-		'"Atkinson Hyperlegible Next Variable"',
+		'16px "Literata Variable"',
+		'italic 16px "Literata Variable"',
+		'16px "Hanken Grotesk Variable"',
+		'16px "Atkinson Hyperlegible Next Variable"',
 	]) {
-		void document.fonts.load(`16px ${font}`);
+		void document.fonts.load(font);
 	}
 	const books = watch("books");
 	const ready = () => {
