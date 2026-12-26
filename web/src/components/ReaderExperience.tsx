@@ -357,13 +357,18 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 	}, []);
 
+	const line = useRef<HTMLElement>(null);
 	const showLine = useCallback((container: HTMLElement) => {
 		const { scrollTop, scrollHeight, clientHeight } = container;
 		const done = Math.min(
 			1,
 			scrollTop / Math.max(1, scrollHeight - clientHeight),
 		);
-		container.parentElement?.style.setProperty("--read", String(done));
+		// On the line itself. A variable further up would have the browser look at
+		// every paragraph again with each step.
+		if (line.current) {
+			line.current.style.transform = `scaleX(${done})`;
+		}
 	}, []);
 
 	/** Counts the pages, and makes room to turn to the last one. */
@@ -1021,7 +1026,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const { hits, isSearching } = useBookSearch({
 		bookId,
 		chapters,
-		query: panel === "search" ? query : "",
+		isOpen: panel === "search",
+		query,
 		place: furthest,
 	});
 	const goToMatch = (match: SearchMatch) => {
@@ -1289,6 +1295,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				</header>
 
 				<div className="reader-content">
+					<i ref={line} className="reader-done" aria-hidden />
 					{hasText ? edge(-1) : null}
 					{hasText ? edge(1) : null}
 					{isSlow ? (

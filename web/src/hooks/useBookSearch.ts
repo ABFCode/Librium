@@ -10,6 +10,8 @@ import {
 type UseBookSearchArgs = {
 	bookId: string;
 	chapters: Chapter[] | undefined;
+	// Whether someone is about to search.
+	isOpen: boolean;
 	query: string;
 	// Results after this may give something away.
 	place: { sectionIndex: number; blockIndex: number };
@@ -19,20 +21,41 @@ type UseBookSearchArgs = {
 export const useBookSearch = ({
 	bookId,
 	chapters,
+	isOpen,
 	query,
 	place,
 }: UseBookSearchArgs) => {
 	const [hits, setHits] = useState<SearchHits | null>(null);
 	const [isSearching, setIsSearching] = useState(false);
-	// The text is read once, and again when the book was.
-	const book = useRef<{ chapters: Chapter[]; text: SectionText[] } | null>(
-		null,
-	);
+	// The text is read once, and again when the book was. That takes a moment in a
+	// book of thousands of chapters, so it begins before the first letter.
+	const book = useRef<{
+		chapters: Chapter[];
+		text: Promise<SectionText[]>;
+	} | null>(null);
+	useEffect(() => {
+		if (!isOpen || !chapters || book.current?.chapters === chapters) {
+			return;
+		}
+		const text: SectionText[] = [];
+		const reading = readBook(bookId, chapters, 100, (parts) => {
+			for (const texts of parts) {
+				text.push({ texts, lower: texts.map((t) => t.toLowerCase()) });
+			}
+			// Not when the book has been read again meanwhile.
+			return !book.current || book.current.chapters === chapters;
+		});
+		book.current = { chapters, text: reading.then(() => text) };
+		// Without it nothing is found. The next time the panel opens it is tried again.
+		reading.catch(() => {
+			book.current = null;
+		});
+	}, [isOpen, bookId, chapters]);
 	const wanted = query.trim();
 	const { sectionIndex, blockIndex } = place;
 
 	useEffect(() => {
-		if (wanted.length < 2 || !chapters) {
+		if (!isOpen || wanted.length < 2 || !chapters) {
 			setHits(null);
 			setIsSearching(false);
 			return;
@@ -40,21 +63,12 @@ export const useBookSearch = ({
 		let isOver = false;
 		const search = async () => {
 			setIsSearching(true);
-			if (book.current?.chapters !== chapters) {
-				const text: SectionText[] = [];
-				const isAll = await readBook(bookId, chapters, 100, (parts) => {
-					for (const texts of parts) {
-						text.push({ texts, lower: texts.map((t) => t.toLowerCase()) });
-					}
-					return !isOver;
-				});
-				if (!isAll) {
-					return;
-				}
-				book.current = { chapters, text };
+			const text = await book.current?.text.catch(() => []);
+			if (isOver || !text) {
+				return;
 			}
 			const found = await searchBook(
-				book.current.text,
+				text,
 				wanted,
 				{ sectionIndex, blockIndex },
 				{
@@ -74,7 +88,7 @@ export const useBookSearch = ({
 			isOver = true;
 			window.clearTimeout(timer);
 		};
-	}, [wanted, bookId, chapters, sectionIndex, blockIndex]);
+	}, [isOpen, wanted, chapters, sectionIndex, blockIndex]);
 
 	return { hits, isSearching };
 };
