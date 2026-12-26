@@ -119,7 +119,12 @@ const useMedia = (query: string) => {
 const lengthOf = (text: HTMLElement | null) =>
 	`${text?.scrollWidth} ${text?.scrollHeight}`;
 
-type Jump = { place: Place & { sectionFraction?: number }; isEnd?: boolean };
+type Jump = {
+	place: Place & { sectionFraction?: number };
+	isEnd?: boolean;
+	// To look something up. The bars come back, because they have the way back.
+	isLookup?: boolean;
+};
 const CHAPTER_START: Jump = { place: { blockIndex: 0, fraction: 0 } };
 
 export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
@@ -383,10 +388,13 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	/** Puts the view at a place, without anyone having moved. */
 	const placeAt = useCallback(
-		({ place: wanted, isEnd }: Jump) => {
+		({ place: wanted, isEnd, isLookup }: Jump) => {
 			const container = scroller.current;
 			if (!container) {
 				return;
+			}
+			if (isLookup) {
+				setAreBarsHidden(false);
 			}
 			const place = settled(container, wanted);
 			const count = countPages();
@@ -490,8 +498,6 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				return;
 			}
 			if (isLookup) {
-				// They have the way back.
-				setAreBarsHidden(false);
 				const from = held.current;
 				// Several lookups in a row lead back to where the first one began,
 				// unless someone read on in between.
@@ -509,11 +515,11 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			setFound(null);
 			if (target._id === sectionId && isLoaded) {
 				hasMoved.current = false;
-				placeAt(jump);
+				placeAt({ ...jump, isLookup });
 				saveSoon();
 				return;
 			}
-			pendingJump.current = jump;
+			pendingJump.current = { ...jump, isLookup };
 			setSectionId(target._id);
 		},
 		[chapters, sections, activeIndex, sectionId, isLoaded, placeAt, saveSoon],
