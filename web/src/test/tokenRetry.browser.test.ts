@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fetchRetryingToken, tokenRequest } from "../lib/tokenRetry";
 
 const TOKEN_URL = "https://auth.test/api/auth/convex/token";
 const fetchMock = vi.fn<typeof fetch>();
 const { askOnNewLine } = vi.hoisted(() => ({ askOnNewLine: vi.fn() }));
 vi.mock("../lib/newLine", () => ({ askOnNewLine }));
 
-beforeEach(() => {
+// Anew for each test, because it remembers how the last tries went.
+let fetchRetryingToken: typeof import("../lib/tokenRetry").fetchRetryingToken;
+let tokenRequest: typeof import("../lib/tokenRetry").tokenRequest;
+
+beforeEach(async () => {
+	vi.resetModules();
+	({ fetchRetryingToken, tokenRequest } = await import("../lib/tokenRetry"));
 	vi.useFakeTimers();
 	fetchMock.mockReset();
 	askOnNewLine.mockReset();
@@ -65,6 +70,24 @@ it("asks for the token again when nothing comes back", async () => {
 	expect(tokenRequest.isWaiting).toBe(false);
 });
 
+it("waits longer each time, for a line that is only slow", async () => {
+	// Takes 35 seconds, whoever asks.
+	fetchMock.mockImplementation(
+		(_input, init) =>
+			new Promise((resolve, reject) => {
+				setTimeout(() => resolve(new Response("{}")), 35_000);
+				init?.signal?.addEventListener("abort", () =>
+					reject(init.signal?.reason),
+				);
+			}),
+	);
+	const result = fetchRetryingToken(TOKEN_URL);
+	// 10 and 20 in vain, with 5 after each, and then 35.
+	await vi.advanceTimersByTimeAsync(76_000);
+	expect((await result).status).toBe(200);
+	expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
 it("gives up on a session check that never answers, so it can be repeated", async () => {
 	fetchMock.mockImplementation(neverAnswers);
 	const result = fetchRetryingToken("https://auth.test/api/auth/get-session");
@@ -97,7 +120,6 @@ it("asks on a new line when the usual one says nothing", async () => {
 	await vi.advanceTimersByTimeAsync(1);
 	expect((await next).status).toBe(200);
 	expect(askOnNewLine).toHaveBeenLastCalledWith("/get-session", "");
-	await vi.advanceTimersByTimeAsync(80_000);
 });
 
 it("leaves it at the usual line when that answers, or is offline", async () => {

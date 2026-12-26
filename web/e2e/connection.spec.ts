@@ -124,6 +124,51 @@ test("a live connection that never opens is explained and reported, and books st
 	}
 });
 
+test("a place is saved soon after the live connection has died", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	// Every line has a life of its own. A dead one passes nothing on and says nothing.
+	const lines: { isDead: boolean }[] = [];
+	await page.routeWebSocket(/\/sync$/, (socket) => {
+		const line = { isDead: false };
+		lines.push(line);
+		const server = socket.connectToServer();
+		socket.onMessage((message) => {
+			if (!line.isDead) {
+				server.send(message);
+			}
+		});
+		server.onMessage((message) => {
+			if (!line.isDead) {
+				socket.send(message);
+			}
+		});
+	});
+	await openNewBook(page, "Died While Reading");
+	const isSaved = () =>
+		page.evaluate(async () => {
+			const { db } = await import(
+				/* @vite-ignore */ `${location.origin}/src/lib/db.ts`
+			);
+			const [place] = await db.progress.toArray();
+			return Boolean(place) && !place.dirty;
+		});
+	await expect.poll(isSaved).toBe(true);
+
+	for (const line of lines) {
+		line.isDead = true;
+	}
+	const before = lines.length;
+	await page
+		.locator(".reader-main-scroll")
+		.evaluate((element) => element.scrollBy(0, 600));
+	await expect.poll(isSaved).toBe(false);
+	// Convex alone would take a minute to notice.
+	await expect.poll(isSaved, { timeout: 30_000 }).toBe(true);
+	expect(lines.length).toBeGreaterThan(before);
+});
+
 test("a page whose code never arrives says so", async ({ page }) => {
 	await page.route(/main\.tsx|\/static\/.*\.js/, () => {});
 	await page.goto("/", { waitUntil: "commit" });
