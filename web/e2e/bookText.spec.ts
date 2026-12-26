@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildEpub } from "./fixtureEpub";
 import { chapterLine } from "./reader";
-import { openNewBook, text } from "./readerFixture";
+import { isQuiet, openNewBook, shell, text } from "./readerFixture";
 
 // What real books do that a tidy one doesn't, and how the reader shows it.
 
@@ -60,6 +60,12 @@ test("line breaks, notes and repeated chapters", async ({ page }) => {
 	await expect(paragraph(page, "Another scene.")).toHaveClass(/has-pause/);
 
 	// The note itself, not the top of the notes, and back.
+	// With the bars away, which have the way back.
+	await text(page).evaluate((element) => {
+		element.dispatchEvent(new Event("touchmove", { bubbles: true }));
+		element.scrollTop = 60;
+	});
+	await expect(shell(page)).toHaveClass(isQuiet);
 	await text(page).getByRole("link", { name: "30" }).click();
 	await expect(chapterLine(page)).toHaveAttribute("aria-valuetext", "Notes");
 	await expect.poll(() => topOf(page, "Note 30.")).toBeLessThan(160);
