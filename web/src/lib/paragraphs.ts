@@ -13,9 +13,11 @@ const MARKUP: Record<string, string> = {
 	nbsp: "\u00a0",
 };
 export const withoutMarkup = (text: string) =>
-	/<br|&(?:#39|\w+);/i.test(text)
+	/<(?:br|chapter|episode)|&(?:#39|\w+);/i.test(text)
 		? text
 				.replace(/<br\s*\/?>/gi, "\n")
+				// What a translator, or its machine, noted before a title.
+				.replace(/^\s*<(?:chapter|episode)>\s*(?=\S)/i, "")
 				.replace(
 					/&(?:amp;)*(amp|lt|gt|quot|#39|nbsp);/g,
 					(_, name) => MARKUP[name],

@@ -50,15 +50,19 @@ export async function seedBookFromR2(
 	},
 ) {
 	const targetDb = opts?.database ?? db;
-	const url = (await convex.query(api.books.getEpubUrl, {
-		bookId: bookId as never,
-	})) as string | null;
+	const [url, saved] = await Promise.all([
+		convex.query(api.books.getEpubUrl, { bookId: bookId as never }),
+		convex.query(api.books.getBook, { bookId: bookId as never }),
+	]);
 	if (!url) {
 		throw new Error("No backup copy is available for this book yet.");
 	}
 	const file = await download(url, opts?.onProgress);
 	const bytes = new Uint8Array(await file.arrayBuffer());
-	const payload = await parseEpubOffThread(bytes);
+	// A saved place counts sections, on every device, as they were then.
+	const payload = await parseEpubOffThread(bytes, {
+		known: saved?.sectionCount,
+	});
 	await convex
 		.mutation(api.books.setSectionCount, {
 			bookId: bookId as never,

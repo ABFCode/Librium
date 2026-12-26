@@ -101,9 +101,11 @@ const flatten = (
  *
  * They are the entries of its contents list, one for one, because saved places
  * count them. Many books have a list that is of no use, with a single entry
- * such as "Start". Theirs are found by spine.
+ * such as "Start". Theirs are found by spine, and it finds more with each version.
+ * known is how many the book had when its places were first saved: they stay as
+ * they were then, and what is found now are chapters within them.
  */
-function buildSections(book: Book): Section[] {
+function buildSections(book: Book, known?: number): Section[] {
 	const listed: Section[] = flatten(book.toc).map((entry) => {
 		const at = entry.href ? book.resolveAnchor(entry.href) : undefined;
 		return {
@@ -111,18 +113,22 @@ function buildSections(book: Book): Section[] {
 			start: at && { spineIndex: at.spineIndex, blockIndex: at.blockIndex },
 		};
 	});
-	const chapters = book.chapters();
-	if (chapters.length === 1 && book.spine.length > 2) {
-		// Nothing in it names a chapter. Its files are at least of a size to read.
-		return withoutBareCover(
+	const byFile = () =>
+		withoutBareCover(
 			book,
 			book.chapters({ granularity: "spine", titleSource: "heading" }),
 		);
+	const chapters = book.chapters();
+	if (chapters.length === 1 && book.spine.length > 2) {
+		// Nothing in it names a chapter. Its files are at least of a size to read.
+		return byFile();
 	}
 	const hrefs = new Set(listed.map((entry) => entry.href));
 	const named = chapters.filter((chapter) => hrefs.has(chapter.href));
 	if (named.length < chapters.length / 2) {
-		return withoutBareCover(book, chapters);
+		const found = withoutBareCover(book, chapters);
+		const before = known && known !== found.length ? byFile() : found;
+		return before.length === known ? before : found;
 	}
 
 	const starts = listed
@@ -395,10 +401,13 @@ const bySpine = (
 const textOf = (block: Block) =>
 	(block.inlines ?? []).map(({ text }) => text ?? "").join("");
 
-/** Parse EPUB bytes into the Librium ingest payload. */
-export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
+/** Parse EPUB bytes into the Librium ingest payload. known: see buildSections. */
+export function parseEpubToPayload(
+	bytes: Uint8Array,
+	known?: number,
+): EpubPayload {
 	const book = parseBook(bytes);
-	const sections = buildSections(book);
+	const sections = buildSections(book, known);
 	const pictures: Pictures = { images: new Map(), missing: new Set() };
 	const sectionBlocks: SectionBlocksPayload[] = [];
 	const fronts: number[] = [];
@@ -478,13 +487,13 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 			}
 		}
 	}
-	const known = [byLinks(sectionBlocks), bySpine(book, sections, placeOf)];
+	const told = [byLinks(sectionBlocks), bySpine(book, sections, placeOf)];
 	const parts = new Map(
 		sectionBlocks.map(({ sectionOrderIndex: index, blocks }) => [
 			index,
 			findParts(
 				blocks,
-				known.map((found) => found.get(index) ?? []),
+				told.map((found) => found.get(index) ?? []),
 			),
 		]),
 	);

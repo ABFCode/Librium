@@ -30,6 +30,17 @@ describe("inParagraphs", () => {
 		).toEqual(["Rain,\nmore rain."]);
 	});
 
+	it("leaves out what a translator noted before a title", () => {
+		expect(
+			words(
+				inParagraphs(paragraph(text("<chapter> Rain (3)"), text(" <rain>"))),
+			),
+		).toEqual(["Rain (3) <rain>"]);
+		// A skill, or whatever else stands in such signs, is part of the text.
+		const skill = paragraph(text("<Chapter of Rain> was cast."));
+		expect(words(inParagraphs(skill))).toEqual(["<Chapter of Rain> was cast."]);
+	});
+
 	it("keeps styles, pictures and blank lines", () => {
 		const styled = paragraph({ ...text("One."), emph: true }, br, br, {
 			kind: "image",

@@ -7,7 +7,9 @@ import { parseEpubToPayload } from "./epub";
 // binary buffers (images/cover) instead of copying them.
 
 type WorkerScope = {
-	onmessage: ((event: MessageEvent<Uint8Array>) => void) | null;
+	onmessage:
+		| ((event: MessageEvent<{ bytes: Uint8Array; known?: number }>) => void)
+		| null;
 	postMessage: (message: unknown, transfer?: Transferable[]) => void;
 };
 
@@ -18,7 +20,7 @@ const scope = self as unknown as WorkerScope;
 // not receive a reference and worker MessageEvents have no navigable origin.
 scope.onmessage = (event) => {
 	try {
-		const payload = parseEpubToPayload(event.data);
+		const payload = parseEpubToPayload(event.data.bytes, event.data.known);
 		const transfers = new Set<ArrayBuffer>();
 		for (const image of payload.images) {
 			transfers.add(image.bytes.buffer);
