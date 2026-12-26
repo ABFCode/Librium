@@ -65,7 +65,43 @@ it("gives up on a session check that never answers, so it can be repeated", asyn
 	fetchMock.mockImplementation(neverAnswers);
 	const result = fetchRetryingToken("https://auth.test/api/auth/get-session");
 	const outcome = expect(result).rejects.toThrow("No answer");
-	await vi.advanceTimersByTimeAsync(10_000);
+	await vi.advanceTimersByTimeAsync(13_000);
 	await outcome;
-	expect(fetchMock).toHaveBeenCalledTimes(1);
+	expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+const lines = () => fetchMock.mock.calls.map(([, init]) => init?.credentials);
+
+it("asks on another line when the usual one is dead, and stays with it", async () => {
+	const dead = "omit";
+	fetchMock.mockImplementation((input, init) =>
+		init?.credentials === dead
+			? neverAnswers(input, init)
+			: Promise.resolve(new Response("{}")),
+	);
+	const url = "https://auth.test/api/auth/get-session";
+	const result = fetchRetryingToken(url);
+	await vi.advanceTimersByTimeAsync(3_000);
+	expect((await result).status).toBe(200);
+	expect(lines()).toEqual(["omit", "include"]);
+	// The one that is dead is let go.
+	expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+	fetchMock.mockClear();
+	await fetchRetryingToken(url);
+	expect(lines()).toEqual(["include"]);
+});
+
+it("never sends a sign-in twice, but the next try takes another line", async () => {
+	fetchMock.mockImplementation(neverAnswers);
+	const url = "https://auth.test/api/auth/sign-in/email";
+	const tryOnce = async () => {
+		const outcome = expect(fetchRetryingToken(url)).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(25_000);
+		await outcome;
+	};
+	await tryOnce();
+	await tryOnce();
+	const [first, second, ...more] = lines();
+	expect(more).toEqual([]);
+	expect(new Set([first, second])).toEqual(new Set(["omit", "include"]));
 });
