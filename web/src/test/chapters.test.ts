@@ -1,38 +1,13 @@
-import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { nextChapter, openable } from "../lib/chapters";
 import { parseEpubToPayload } from "../lib/epub";
-import { DOT_PNG, payloadText } from "./corpusFixtures";
+import { payloadText } from "./corpusFixtures";
+import { listedBook, NAMES, unlistedBook, unlistedText } from "./listedBook";
 
-const page = (body: string) =>
-	strToU8(
-		`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Page</title></head><body>${body}</body></html>`,
-	);
-
-/** A book of these pages, in order, with this contents list. */
-const book = (pages: Record<string, string>, list: [string, string][]) => {
-	const names = Object.keys(pages);
-	return zipSync({
-		mimetype: [strToU8("application/epub+zip"), { level: 0 }],
-		"META-INF/container.xml": strToU8(
-			`<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
-		),
-		"content.opf": strToU8(
-			`<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:chapters</dc:identifier><dc:title>Chapters</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="dot" href="dot.png" media-type="image/png" properties="cover-image"/><item id="map" href="map.png" media-type="image/png"/>${names.map((n) => `<item id="${n}" href="${n}.xhtml" media-type="application/xhtml+xml"/>`).join("")}</manifest><spine>${names.map((n) => `<itemref idref="${n}"/>`).join("")}</spine></package>`,
-		),
-		"nav.xhtml": strToU8(
-			`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><ol>${list.map(([label, href]) => `<li><a href="${href}">${label}</a></li>`).join("")}</ol></nav></body></html>`,
-		),
-		"dot.png": DOT_PNG,
-		"map.png": DOT_PNG,
-		...Object.fromEntries(
-			names.map((n) => [`${n}.xhtml`, page(pages[n])] as const),
-		),
-	});
-};
-
-const read = (...args: Parameters<typeof book>) => {
-	const payload = parseEpubToPayload(book(...args));
+const read = (...args: Parameters<typeof listedBook>) =>
+	readBytes(listedBook(...args));
+const readBytes = (bytes: Uint8Array, known?: number) => {
+	const payload = parseEpubToPayload(bytes, known);
 	return {
 		payload,
 		titles: payload.sections.map((section) => section.title),
@@ -247,5 +222,36 @@ describe("chapters of a book", () => {
 		expect(texts[0]).toMatch(/^For my mother\./);
 		expect(texts[0]).not.toMatch(/Contents|Chapter a/);
 		expect(payload.images).toHaveLength(1);
+	});
+
+	it("stay as they were when places were saved, if more are found now", () => {
+		const now = readBytes(unlistedBook());
+		const before = readBytes(unlistedBook(), 3);
+		expect(now.titles.length).toBeGreaterThanOrEqual(NAMES.length);
+		expect(before.titles).toHaveLength(3);
+		expect(before.texts.join("\n")).toBe(now.texts.join("\n"));
+		// Each one has all of its file, as places in it count.
+		expect(before.texts[1]).toContain(
+			unlistedText[Math.ceil(unlistedText.length / 3) + 5].slice(3, 20),
+		);
+		// Read again, it is the same. A number that fits neither changes nothing.
+		expect(readBytes(unlistedBook(), now.titles.length).titles).toEqual(
+			now.titles,
+		);
+		expect(readBytes(unlistedBook(), 99).titles).toEqual(now.titles);
+	});
+
+	it("shows a picture that stands in a drawing", () => {
+		const { payload } = read(
+			{
+				a: `${chapter("One")}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="map.png"/></svg><p>After it.</p>`,
+			},
+			[["Chapter One", "a.xhtml"]],
+		);
+		const pictures = payload.sectionBlocks[0].blocks.flatMap((block) =>
+			(block.inlines ?? []).filter(({ kind }) => kind === "image"),
+		);
+		expect(pictures.map(({ src }) => src)).toEqual(["map.png"]);
+		expect(payload.images.map(({ href }) => href)).toContain("map.png");
 	});
 });

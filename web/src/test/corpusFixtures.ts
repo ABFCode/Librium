@@ -10,13 +10,7 @@ export const TESTBOOKS_DIR = join(__dirname, "../../../testbooks");
 export const testbook = (name: string) =>
 	new Uint8Array(readFileSync(join(TESTBOOKS_DIR, name)));
 
-// 1x1 transparent PNG.
-export const DOT_PNG = Uint8Array.from(
-	atob(
-		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-	),
-	(c) => c.charCodeAt(0),
-);
+export { DOT_PNG } from "./listedBook";
 
 /** All the text of a parsed book. */
 export const payloadText = (payload: EpubPayload) =>

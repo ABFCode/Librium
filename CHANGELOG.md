@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- **Pictures inside drawings are shown.** Many books put their cover page, and light novels their illustrations, in a drawing around the picture. Librium left those out. Of 951 books 331 have more pictures now, most of them the cover page.
+- **Words in angle brackets are back.** "The only <person> there" lost its person in some translated novels, and so did the names of skills. What a translator noted before a title, as in "<chapter> Rain", is left out.
+- **More books have chapters.** Where a book's contents list is of no use, its chapters are found in the text in more cases, also those with only a name.
+- **@abfcode/spine 0.21 → 0.22.** Books you already have are read again the next time you open them online. Their sections stay as they were, so places and bookmarks stay in their chapter. In the opening pages, or beside a new picture, they can be off by a few paragraphs.
+- **Deploy note:** web only. Convex has nothing to deploy.
+
 ## 0.25.1 - 2026-12-26
 - **The percentage goes by the length of the text.** It counted every entry of a book's contents as equally long, a dedication like a novel, and was off by 8 points in a typical book and by up to 70. Now it is within 2 points in 95 of 100 books. It is saved with your place, so your other devices show the same one, also when they don't have the book. Places from before get theirs when you open the Library on a device that has the book.
 - **A very long novel isn't "Finished" with hours to go.** From 99 % on a book counts as finished. In one with 2,000 chapters that was the last 20. Now no more than the last few pages may be left.

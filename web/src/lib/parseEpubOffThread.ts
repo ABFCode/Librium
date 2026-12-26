@@ -13,6 +13,8 @@ type WorkerResult =
 export function parseEpubOffThread(
 	bytes: Uint8Array,
 	opts?: {
+		// How many sections the book has, if it was read before. See epub.ts.
+		known?: number;
 		transfer?: boolean;
 		fallbackBytes?: () => Promise<Uint8Array>;
 	},
@@ -23,7 +25,7 @@ export function parseEpubOffThread(
 			type: "module",
 		});
 	} catch (err) {
-		return mainThreadFallback(bytes, err);
+		return mainThreadFallback(bytes, err, opts?.known);
 	}
 	return new Promise((resolve, reject) => {
 		worker.onmessage = (event: MessageEvent<WorkerResult>) => {
@@ -40,14 +42,15 @@ export function parseEpubOffThread(
 				? opts.fallbackBytes()
 				: Promise.resolve(bytes);
 			fallback
-				.then((fallbackInput) => mainThreadFallback(fallbackInput, event))
+				.then((fallbackInput) =>
+					mainThreadFallback(fallbackInput, event, opts?.known),
+				)
 				.then(resolve, reject);
 		};
-		if (opts?.transfer) {
-			worker.postMessage(bytes, [bytes.buffer]);
-		} else {
-			worker.postMessage(bytes);
-		}
+		worker.postMessage(
+			{ bytes, known: opts?.known },
+			opts?.transfer ? [bytes.buffer] : [],
+		);
 	});
 }
 
@@ -59,9 +62,10 @@ export function parseEpubOffThread(
 async function mainThreadFallback(
 	bytes: Uint8Array,
 	cause: unknown,
+	known?: number,
 ): Promise<EpubPayload> {
 	console.warn("[librium] parse worker unavailable, parsing on main thread", {
 		cause,
 	});
-	return parseEpubToPayload(bytes);
+	return parseEpubToPayload(bytes, known);
 }
