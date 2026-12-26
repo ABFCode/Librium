@@ -50,13 +50,20 @@ const neverAnswers = (_input: RequestInfo | URL, init?: RequestInit) =>
 		init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
 	});
 
+const isOther = (input: RequestInfo | URL) =>
+	String(input).endsWith("/api/action");
+
 it("asks for the token again when nothing comes back", async () => {
-	fetchMock
-		.mockImplementationOnce(neverAnswers)
-		.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+	let asked = 0;
+	fetchMock.mockImplementation((input, init) => {
+		asked += isOther(input) ? 0 : 1;
+		return isOther(input) || asked === 1
+			? neverAnswers(input, init)
+			: Promise.resolve(new Response("{}"));
+	});
 	const result = fetchRetryingToken(TOKEN_URL);
 	expect(tokenRequest.isWaiting).toBe(true);
-	await vi.advanceTimersByTimeAsync(16_000);
+	await vi.advanceTimersByTimeAsync(19_000);
 	expect(await (await result).text()).toBe("{}");
 	expect(tokenRequest.isWaiting).toBe(false);
 });
@@ -70,38 +77,43 @@ it("gives up on a session check that never answers, so it can be repeated", asyn
 	expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
-const lines = () => fetchMock.mock.calls.map(([, init]) => init?.credentials);
-
-it("asks on another line when the usual one is dead, and stays with it", async () => {
-	const dead = "omit";
+it("asks the other address when the usual one says nothing", async () => {
+	const value = { status: 200, body: '{"token":"t"}', setCookie: "a=b" };
 	fetchMock.mockImplementation((input, init) =>
-		init?.credentials === dead
-			? neverAnswers(input, init)
-			: Promise.resolve(new Response("{}")),
+		isOther(input)
+			? Promise.resolve(new Response(JSON.stringify({ value })))
+			: neverAnswers(input, init),
 	);
-	const url = "https://auth.test/api/auth/get-session";
-	const result = fetchRetryingToken(url);
+	const result = fetchRetryingToken(TOKEN_URL, {
+		headers: { "Better-Auth-Cookie": "session=1" },
+	});
 	await vi.advanceTimersByTimeAsync(3_000);
-	expect((await result).status).toBe(200);
-	expect(lines()).toEqual(["omit", "include"]);
+	const response = await result;
+	expect(await response.json()).toEqual({ token: "t" });
+	expect(response.headers.get("set-better-auth-cookie")).toBe("a=b");
+	const [[, usual], [, asked]] = fetchMock.mock.calls;
+	expect(JSON.parse(String(asked?.body))).toMatchObject({
+		path: "authLine:ask",
+		args: { path: "/convex/token", cookie: "session=1" },
+	});
 	// The one that is dead is let go.
-	expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+	expect(usual?.signal?.aborted).toBe(true);
+
+	// For the next minute both are asked at once.
 	fetchMock.mockClear();
-	await fetchRetryingToken(url);
-	expect(lines()).toEqual(["include"]);
+	const next = fetchRetryingToken("https://auth.test/api/auth/get-session");
+	await vi.advanceTimersByTimeAsync(1);
+	expect((await next).status).toBe(200);
+	expect(fetchMock).toHaveBeenCalledTimes(2);
+	await vi.advanceTimersByTimeAsync(80_000);
 });
 
-it("never sends a sign-in twice, but the next try takes another line", async () => {
-	fetchMock.mockImplementation(neverAnswers);
-	const url = "https://auth.test/api/auth/sign-in/email";
-	const tryOnce = async () => {
-		const outcome = expect(fetchRetryingToken(url)).rejects.toThrow();
-		await vi.advanceTimersByTimeAsync(25_000);
-		await outcome;
-	};
-	await tryOnce();
-	await tryOnce();
-	const [first, second, ...more] = lines();
-	expect(more).toEqual([]);
-	expect(new Set([first, second])).toEqual(new Set(["omit", "include"]));
+it("leaves it at the usual address when that answers, or is offline", async () => {
+	fetchMock.mockResolvedValue(new Response("{}"));
+	const url = "https://auth.test/api/auth/get-session";
+	await fetchRetryingToken(url);
+	fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+	await expect(fetchRetryingToken(url)).rejects.toThrow("Failed to fetch");
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(fetchMock.mock.calls.some(([input]) => isOther(input))).toBe(false);
 });

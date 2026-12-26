@@ -14,6 +14,7 @@ import type * as adminPanel from "../adminPanel.js";
 import type * as adminStats from "../adminStats.js";
 import type * as auth from "../auth.js";
 import type * as authHelpers from "../authHelpers.js";
+import type * as authLine from "../authLine.js";
 import type * as authPolicy from "../authPolicy.js";
 import type * as billing from "../billing.js";
 import type * as bookmarks from "../bookmarks.js";
@@ -52,6 +53,7 @@ declare const fullApi: ApiFromModules<{
   adminStats: typeof adminStats;
   auth: typeof auth;
   authHelpers: typeof authHelpers;
+  authLine: typeof authLine;
   authPolicy: typeof authPolicy;
   billing: typeof billing;
   bookmarks: typeof bookmarks;

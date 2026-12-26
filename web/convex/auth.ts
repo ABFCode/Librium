@@ -23,7 +23,7 @@ import {
 // on every request (and warning for every token/JWKS call).
 export const siteUrl =
 	process.env.SITE_URL ?? process.env.VITE_SITE_URL ?? "http://localhost:3000";
-const authBaseUrl =
+export const authBaseUrl =
 	process.env.BETTER_AUTH_URL ??
 	process.env.CONVEX_SITE_URL ??
 	process.env.VITE_CONVEX_SITE_URL;
