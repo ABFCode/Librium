@@ -15,6 +15,7 @@ import { useInPieces } from "../hooks/useInPieces";
 import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useStatusSync } from "../hooks/useStatusSync";
+import { useWaitingChanges } from "../hooks/useWaitingChanges";
 import { authClient } from "../lib/auth-client";
 import { addShares } from "../lib/bookText";
 import {
@@ -157,10 +158,12 @@ export function Library() {
 		canQuery,
 	]);
 
-	const progressEntries = useLastAnswer(
-		"progress",
-		useQuery(api.userBooks.listByUser, canQuery ? {} : "skip"),
+	const remoteEntries = useQuery(
+		api.userBooks.listByUser,
+		canQuery ? {} : "skip",
 	);
+	const progressEntries = useLastAnswer("progress", remoteEntries);
+	useWaitingChanges({ books: remoteBooks, entries: remoteEntries });
 
 	// Which books have their content cached on this device (parserVersion set
 	// = full local parse; metadata-only shelf rows have it empty).
@@ -659,7 +662,8 @@ export function Library() {
 		>();
 		const versions = new Map<string, number>();
 		for (const entry of progressEntries ?? []) {
-			versions.set(entry.bookId, entry.updatedAt);
+			// Of the place alone. updatedAt also moves when a status is set.
+			versions.set(entry.bookId, entry.placeUpdatedAt ?? entry.updatedAt);
 			map.set(entry.bookId, {
 				progress: entry.lastBookFraction ?? entry.progress,
 				sectionIndex: entry.lastSectionIndex,

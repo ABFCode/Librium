@@ -3,7 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
 import { db, type LocalProgress } from "../lib/db";
-import { getSyncDeviceInfo } from "../lib/syncDevice";
+import { sendPlace } from "../lib/sendWaiting";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
 
@@ -44,7 +44,6 @@ export function useProgressSync({
 	// binding changes on account switch; an old in-flight response must never
 	// acknowledge or merge into the next account's database.
 	const syncDb = db;
-	const syncDevice = useMemo(() => getSyncDeviceInfo(), []);
 	const updateProgress = useMutation(api.userBooks.updateProgress);
 	const {
 		signal: syncWakeSignal,
@@ -163,51 +162,10 @@ export function useProgressSync({
 			return;
 		}
 		const pushPass = async () => {
-			const row = await syncDb.progress.get(bookId);
-			if (!row?.dirty) {
-				return;
-			}
-			const editedAt = row.editedAt;
 			try {
-				const result = await updateProgress({
-					bookId: bookId as never,
-					lastSectionIndex: row.sectionIndex,
-					lastBlockIndex: row.blockIndex,
-					lastBlockOffset: row.blockOffset,
-					lastSectionFraction: row.sectionFraction ?? 0,
-					lastBookFraction: row.bookFraction,
-					baseServerTime: row.syncedServerTime,
-					deviceId: syncDevice.id,
-					deviceKind: syncDevice.kind,
-				});
-				await syncDb.progress
-					.where("bookId")
-					.equals(bookId)
-					.modify((p) => {
-						// A newer local edit is causally after this accepted write, so
-						// rebase it onto the returned server version while keeping it dirty.
-						// Accepted or rejected, this response proves the client has now
-						// observed the returned server version. Rebase any newer local edit.
-						p.syncedServerTime = Math.max(
-							p.syncedServerTime,
-							result.serverTime,
-						);
-						// Only clear dirty if no newer local edit happened meanwhile. A
-						// rejection is a genuine foreign conflict (the server accepts
-						// same-device stale bases), so adopting the echo is correct.
-						if (p.editedAt <= editedAt) {
-							if (!result.accepted) {
-								p.sectionIndex = result.lastSectionIndex;
-								p.blockIndex = result.lastBlockIndex ?? 0;
-								p.blockOffset = result.lastBlockOffset ?? 0;
-								p.sectionFraction = result.lastSectionFraction ?? 0;
-								p.bookFraction = result.lastBookFraction;
-								p.editedAt = result.serverTime;
-							}
-							p.dirty = 0;
-						}
-					});
-				settleSync();
+				if (await sendPlace(syncDb, bookId, updateProgress)) {
+					settleSync();
+				}
 			} catch (err) {
 				// Offline or transient — retried on the next edit or reconnect.
 				retrySync(err);
@@ -219,12 +177,34 @@ export function useProgressSync({
 		local,
 		bookId,
 		updateProgress,
-		syncDevice,
 		syncWakeSignal,
 		retrySync,
 		settleSync,
 		pushQueue,
 	]);
+
+	// How much of the text was read, when that was worked out after the place had
+	// gone out. The server takes it for exactly this place and nothing else.
+	const sendShare = useMutation(api.userBooks.setBookFraction);
+	const version = remoteRecord?.syncedServerTime ?? 0;
+	const share =
+		remote &&
+		remote.lastBookFraction === undefined &&
+		local?.dirty === 0 &&
+		local.syncedServerTime === version
+			? local.bookFraction
+			: undefined;
+	useEffect(() => {
+		if (canQuery && share !== undefined) {
+			void sendShare({
+				bookId: bookId as never,
+				lastBookFraction: share,
+				serverTime: version,
+			}).catch(() => {
+				// The library tries again.
+			});
+		}
+	}, [canQuery, share, version, bookId, sendShare]);
 
 	const saveProgress = useCallback(
 		async (args: {

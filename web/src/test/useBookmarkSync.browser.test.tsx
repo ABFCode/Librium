@@ -126,6 +126,31 @@ describe("useBookmarkSync in-flight operations", () => {
 		expect(result.current.bookmarks).toHaveLength(0);
 	});
 
+	it("keeps to its own book when others have bookmarks waiting too", async () => {
+		mocks.createBookmark.mockImplementation(
+			async ({ clientKey }: { clientKey: string }) => `server-${clientKey}`,
+		);
+		const waiting = { sectionIndex: 1, blockIndex: 2, offset: 0, dirty: 1 };
+		await db.bookmarks.bulkPut([
+			{ ...waiting, dirty: 1, clientKey: "a1", bookId: "book_a", createdAt: 1 },
+			{ ...waiting, dirty: 1, clientKey: "b1", bookId: "book_b", createdAt: 2 },
+		]);
+		await renderHook(() =>
+			useBookmarkSync({ bookId: "book_b", canQuery: true }),
+		);
+		await expect
+			.poll(async () => (await db.bookmarks.get("b1"))?.dirty)
+			.toBe(0);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(
+			mocks.createBookmark.mock.calls.map(([{ bookId, clientKey }]) => [
+				bookId,
+				clientKey,
+			]),
+		).toEqual([["book_b", "b1"]]);
+		expect((await db.bookmarks.get("a1"))?.dirty).toBe(1);
+	});
+
 	it("a create that was never sent is dropped locally when deleted", async () => {
 		// Signed out / offline: nothing is pushed, so there is nothing to undo
 		// on the server and the tombstone can go as soon as the list is known.
