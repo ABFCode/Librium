@@ -1,15 +1,34 @@
 import { type BlockPayload, inlinesToText } from "./blockText";
 import { type ChapterName, chapterName, isOnlyLabel } from "./chapterName";
 
+const ONES =
+	"one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
+		" ",
+	);
+const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+const NUMBER = new RegExp(
+	`\\b(?:(${TENS.join("|")})(?: (${ONES.slice(0, 9).join("|")}))?|(${ONES.join("|")}))\\b`,
+	"g",
+);
+
+/** In small letters without signs, and with numbers in digits. */
 const plain = (text: string) =>
 	text
 		.toLowerCase()
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
-		.trim();
+		.trim()
+		.replace(NUMBER, (_, ten, one, small) =>
+			String(
+				ten
+					? TENS.indexOf(ten) * 10 + 20 + ONES.indexOf(one) + 1
+					: ONES.indexOf(small) + 1,
+			),
+		);
 const holds = (text: string, part: string) =>
 	part !== "" && ` ${text} `.includes(` ${part} `);
 // "C H A P T E R  O N E", as some covers and headings are set.
-const letters = (text: string) => plain(text).replace(/ /g, "");
+const letters = (text: string) =>
+	text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** Only its number, or all of it but that. */
 const isMostOf = (title: string, text: string) =>
@@ -82,7 +101,10 @@ export const chapterOpening = (
 		const isTitleLine =
 			text.length <= LONGEST_NAME &&
 			(plain(text) === plain(title) ||
+				letters(text) === letters(title) ||
+				isOnlyLabel(text) ||
 				isMostOf(title, text) ||
+				(own.length > 0 && holds(plain(title), plain(text))) ||
 				plain(text) === plain(listed.name) ||
 				isWithin(title, text) ||
 				plain(chapterName(text).label ?? "") ===
