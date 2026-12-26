@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
 
-/** A new account with one book, open at its first chapter. */
+/** A new account with one book, open at its first chapter. Its email address. */
 export const openNewBook = async (
 	page: Page,
 	title: string,
@@ -9,11 +9,10 @@ export const openNewBook = async (
 	words = "Chapter one, paragraph 2",
 ) => {
 	const slug = title.toLowerCase().replace(/\W+/g, "-");
+	const email = `e2e-${slug}-${Date.now()}@test.local`;
 	await page.goto("/sign-up");
 	await page.getByPlaceholder("Name").fill("Reader");
-	await page
-		.getByPlaceholder("Email")
-		.fill(`e2e-${slug}-${Date.now()}@test.local`);
+	await page.getByPlaceholder("Email").fill(email);
 	await page.getByPlaceholder("Password").fill("e2e-password-123");
 	await page.getByRole("button", { name: "Create account" }).click();
 	await page.waitForURL("**/library", { timeout: 20_000 });
@@ -39,6 +38,7 @@ export const openNewBook = async (
 	await expect(text(page)).toContainText(words, {
 		timeout: 20_000,
 	});
+	return email;
 };
 
 export const text = (page: Page) => page.locator(".reader-main-scroll");

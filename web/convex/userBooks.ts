@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
 import { countReader } from "./adminStats";
 import {
@@ -41,6 +41,16 @@ const samePoint = (a: ProgressPoint, b: ProgressPoint) =>
 
 const fractionOf = (value: number | undefined) =>
 	Number.isFinite(value) ? Math.min(1, Math.max(0, value ?? 0)) : 0;
+
+/** The server version of a saved place. 0 when none was saved. */
+const placeVersion = (
+	entry: Pick<
+		Doc<"userBooks">,
+		"progressUpdatedAt" | "progressEditedAt" | "updatedAt"
+	> | null,
+) =>
+	entry?.progressUpdatedAt ??
+	(entry?.progressEditedAt !== undefined ? entry.updatedAt : 0);
 
 const pointFromUserBook = (
 	entry: {
@@ -232,9 +242,7 @@ export const updateProgress = mutation({
 			)
 			.first();
 
-		const currentServerTime =
-			existing?.progressUpdatedAt ??
-			(existing?.progressEditedAt !== undefined ? existing.updatedAt : 0);
+		const currentServerTime = placeVersion(existing);
 		// Optimistic concurrency: a stale offline write must not overwrite a
 		// server value it never observed — unless this same device authored the
 		// current value, in which case the "stale" base is just this device's
@@ -358,6 +366,39 @@ export const updateProgress = mutation({
 	},
 });
 
+/**
+ * How much of the text comes before a place that was saved without it, because the
+ * device was still counting. Only for that place: not a new version of it, nor
+ * reading.
+ */
+export const setBookFraction = mutation({
+	args: {
+		bookId: v.id("books"),
+		lastBookFraction: v.number(),
+		// The version of the place that it was worked out for.
+		serverTime: v.number(),
+	},
+	handler: async (ctx, args) => {
+		const userId = await requireViewerUserId(ctx);
+		await requireBookOwner(ctx, args.bookId);
+		const existing = await ctx.db
+			.query("userBooks")
+			.withIndex("by_user_book", (q) =>
+				q.eq("userId", userId).eq("bookId", args.bookId),
+			)
+			.first();
+		if (
+			existing &&
+			existing.lastBookFraction === undefined &&
+			placeVersion(existing) === args.serverTime
+		) {
+			await ctx.db.patch(existing._id, {
+				lastBookFraction: fractionOf(args.lastBookFraction),
+			});
+		}
+	},
+});
+
 export const listProgressHistory = query({
 	args: { bookId: v.id("books") },
 	handler: async (ctx, args) => {
@@ -376,10 +417,7 @@ export const listProgressHistory = query({
 			)
 			.order("desc")
 			.take(HISTORY_LIMIT);
-		const currentServerTime = current
-			? (current.progressUpdatedAt ??
-				(current.progressEditedAt !== undefined ? current.updatedAt : 0))
-			: 0;
+		const currentServerTime = placeVersion(current);
 		return {
 			current:
 				current && currentServerTime > 0
@@ -432,9 +470,7 @@ export const restoreProgress = mutation({
 		if (!existing) {
 			throw new Error("No current reading position exists.");
 		}
-		const currentServerTime =
-			existing.progressUpdatedAt ??
-			(existing.progressEditedAt !== undefined ? existing.updatedAt : 0);
+		const currentServerTime = placeVersion(existing);
 		if (observedServerVersion(args.baseServerTime) < currentServerTime) {
 			return {
 				accepted: false,
@@ -665,6 +701,8 @@ export const listByUser = query({
 				lastSectionIndex: lastIndex,
 				lastSectionFraction: entry.lastSectionFraction,
 				lastBookFraction: entry.lastBookFraction,
+				placeUpdatedAt: placeVersion(entry),
+				placeDeviceId: entry.progressDeviceId,
 				totalSections,
 				progress,
 				status: entry.status ?? null,

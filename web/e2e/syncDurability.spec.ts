@@ -1,6 +1,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
-import { chapterLine, openPanel } from "./reader";
+import { chapterLine, chooseChapter, openPanel } from "./reader";
+import { openNewBook } from "./readerFixture";
 
 const stamp = Date.now();
 const email = `e2e-sync-durability-${stamp}@test.local`;
@@ -109,10 +110,10 @@ const openCollectionPicker = async (page: Page) => {
 	).toBeVisible();
 };
 
-const signInSecondDevice = async (context: BrowserContext) => {
+const signInSecondDevice = async (context: BrowserContext, account = email) => {
 	const page = await context.newPage();
 	await page.goto("/sign-in");
-	await page.getByPlaceholder("Email").fill(email);
+	await page.getByPlaceholder("Email").fill(account);
 	await page.getByPlaceholder("Password").fill(password);
 	await page.getByRole("button", { name: "Sign in" }).click();
 	await page.waitForURL("**/library", { timeout: 20_000 });
@@ -296,5 +297,77 @@ test("two devices converge across settings, bookmark deletes, and stale collecti
 	await openCollectionPicker(deviceB);
 	await expect(collectionB.locator(".menu-check svg")).toHaveCount(1);
 
+	await contextB.close();
+});
+
+test("what was read offline is sent by the library after the app was closed", async ({
+	page: deviceA,
+	browser,
+}) => {
+	test.setTimeout(90_000);
+	const name = "Closed Offline";
+	const account = await openNewBook(deviceA, name);
+	const contextB = await browser.newContext();
+	const deviceB = await signInSecondDevice(contextB, account);
+	await expect(deviceB.locator(".scene-now")).toContainText(name);
+
+	const contextA = deviceA.context();
+	await contextA.setOffline(true);
+	await chooseChapter(deviceA, 2);
+	await expect(chapterLine(deviceA)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter III/,
+	);
+	await deviceA.locator(".reader-bookmark-button").click();
+	await expect(deviceA.locator(".reader-bookmark-notice")).toHaveText(
+		/Bookmark added/,
+	);
+	// The app is closed, and with it what was on its way.
+	await deviceA.waitForTimeout(700);
+	await deviceA.close();
+	await contextA.setOffline(false);
+	const again = await contextA.newPage();
+	await again.goto("/library");
+	await expect(again.locator(".scene-now")).toContainText("Chapter III");
+
+	// B sees how far it is, and then the exact place with its bookmark.
+	const percent = await again.locator(".scene-now").textContent();
+	const read = /\d+% read/.exec(percent ?? "")?.[0] ?? "nothing";
+	await expect(deviceB.locator(".scene-now")).toContainText(read, {
+		timeout: 20_000,
+	});
+	await deviceB.getByRole("link", { name: /Read on/ }).click();
+	await expect(chapterLine(deviceB)).toHaveAttribute(
+		"aria-valuetext",
+		/Chapter III/,
+		{ timeout: 20_000 },
+	);
+	await openPanel(deviceB, "Bookmarks");
+	await expect(
+		deviceB.getByRole("button", { name: "Name this bookmark", exact: true }),
+	).toHaveCount(1, { timeout: 20_000 });
+	await contextB.close();
+});
+
+test("a place saved while the words are counted gets its percentage", async ({
+	page: deviceA,
+	browser,
+}) => {
+	test.setTimeout(60_000);
+	const name = "Counted Later";
+	const account = await openNewBook(deviceA, name);
+	// At once, and then nobody turns a page.
+	await chooseChapter(deviceA, 1);
+	const where = deviceA.locator(".reader-where");
+	await expect(where).toContainText("min left", { timeout: 15_000 });
+	const percent = /\d+%/.exec((await where.textContent()) ?? "")?.[0];
+	// Not the second of three chapters, but how long the first is.
+	expect(percent).not.toBe("33%");
+
+	const contextB = await browser.newContext();
+	const deviceB = await signInSecondDevice(contextB, account);
+	await expect(deviceB.locator(".scene-now")).toContainText(`${percent} read`, {
+		timeout: 10_000,
+	});
 	await contextB.close();
 });

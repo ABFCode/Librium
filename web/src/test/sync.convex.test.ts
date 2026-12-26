@@ -247,6 +247,41 @@ describe("how much of the text was read", () => {
 	});
 });
 
+describe("how much of the text was read, worked out later", () => {
+	test("goes to exactly the place it was worked out for", async () => {
+		const { as, bookId } = await seed();
+		const listed = async () =>
+			(await as.query(api.userBooks.listByUser, {}))[0];
+		const first = await as.mutation(api.userBooks.updateProgress, {
+			bookId,
+			lastSectionIndex: 1,
+			baseServerTime: 0,
+		});
+		const before = await listed();
+		expect(before.placeUpdatedAt).toBe(first.serverTime);
+		const share = (lastBookFraction: number, serverTime: number) =>
+			as.mutation(api.userBooks.setBookFraction, {
+				bookId,
+				lastBookFraction,
+				serverTime,
+			});
+		await share(0.9, first.serverTime - 1);
+		expect((await listed()).lastBookFraction).toBeUndefined();
+		// Nothing else changes, so that it doesn't count as reading or as newer.
+		await share(0.25, first.serverTime);
+		expect(await listed()).toEqual({ ...before, lastBookFraction: 0.25 });
+		await share(0.5, first.serverTime);
+		expect((await listed()).lastBookFraction).toBe(0.25);
+		// A status is not a new place.
+		await as.mutation(api.userBooks.updateStatus, {
+			bookId,
+			status: "reading",
+			baseServerTime: 0,
+		});
+		expect((await listed()).placeUpdatedAt).toBe(first.serverTime);
+	});
+});
+
 describe("recoverable progress history", () => {
 	test("an identical accepted save is idempotent and preserves provenance", async () => {
 		const { as, bookId } = await seed();
