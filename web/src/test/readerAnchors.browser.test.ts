@@ -106,10 +106,12 @@ describe("places in a chapter that scrolls", () => {
 		expect(anchor.sectionFraction).toBeCloseTo(0.5, 5);
 	});
 
-	it("returns null scroll target for a missing block", () => {
-		expect(
-			anchorOffset(container, { blockIndex: 999, fraction: 0 }),
-		).toBeNull();
+	it("goes to the next block when one isn't shown, or to the end", () => {
+		container.querySelector("[data-chunk-index='5']")?.remove();
+		expect(anchorOffset(container, { blockIndex: 5, fraction: 0.8 })).toBe(500);
+		expect(anchorOffset(container, { blockIndex: 999, fraction: 0 })).toBe(
+			1900,
+		);
 	});
 
 	it("clamps out-of-range fractions instead of overshooting", () => {

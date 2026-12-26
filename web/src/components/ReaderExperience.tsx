@@ -27,6 +27,8 @@ import {
 	getLocalBlocks,
 	type LocalBookmark,
 	localSectionKey,
+	nextChapter,
+	openable,
 } from "../lib/db";
 import { measure, measureSinceClick, noteStep } from "../lib/deviceLog";
 import { markText } from "../lib/markText";
@@ -44,7 +46,6 @@ import {
 	type Place,
 	pageWidth,
 } from "../lib/readerAnchors";
-import { normalizeAnchor, normalizeHref } from "../lib/readerLinks";
 import type { ReaderStart } from "../lib/readerStart";
 import type { SearchMatch } from "../lib/searchScan";
 import { Icon } from "./Icon";
@@ -72,8 +73,8 @@ const ParagraphSkeleton = () => (
 type ReaderSection = {
 	_id: string;
 	title: string;
-	href?: string;
-	anchor?: string;
+	// How many blocks come before the chapter itself.
+	front: number;
 };
 
 type ReaderExperienceProps = {
@@ -158,11 +159,10 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const bookTitle = localBook?.title ?? remoteBook?.title ?? "";
 	const sections: ReaderSection[] | undefined = useMemo(
 		() =>
-			chapters?.map(({ title, orderIndex, href, anchor }) => ({
+			chapters?.map(({ title, orderIndex, front = 0 }) => ({
 				_id: localSectionKey(bookId, orderIndex),
 				title,
-				href,
-				anchor,
+				front,
 			})),
 		[chapters, bookId],
 	);
@@ -176,11 +176,20 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		chapters,
 	});
 
-	const { effectiveProgress, saveProgress } = useProgressSync({
+	const { effectiveProgress: saved, saveProgress } = useProgressSync({
 		bookId,
 		canQuery,
 		initial: start?.progress,
 	});
+	const effectiveProgress = useMemo(
+		() =>
+			saved &&
+			chapters && {
+				...saved,
+				sectionIndex: openable(chapters, saved.sectionIndex),
+			},
+		[saved, chapters],
+	);
 
 	// The library will show this book next. Its picture is drawn now, at the
 	// place where this visit began, so that a page can turn on the way back.
@@ -238,10 +247,15 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		sections?.findIndex((section) => section._id === loadedSectionId) ?? -1;
 	const shownSection = sections?.[shownIndex];
 	const hasText = Boolean(blocks?.length);
-	const opening = useMemo(
-		() => chapterOpening(shownSection?.title ?? "", blocks ?? []),
-		[shownSection?.title, blocks],
-	);
+	const { title: shownTitle = "", front = 0 } = shownSection ?? {};
+	const opening = useMemo(() => {
+		const {
+			at = 0,
+			skip,
+			...name
+		} = chapterOpening(shownTitle, blocks?.slice(front) ?? []);
+		return { ...name, at: front + at, skip: front + skip };
+	}, [shownTitle, front, blocks]);
 	const images = useChapterImages(bookId, blocks);
 	const hasOpened = useRef(false);
 	useEffect(() => {
@@ -452,7 +466,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const [found, setFound] = useState<string | null>(null);
 	/** isLookup: to find something, so there is a way back. */
 	const goTo = useCallback(
-		(index: number, jump: Jump = CHAPTER_START, isLookup = false) => {
+		(wanted: number, jump: Jump = CHAPTER_START, isLookup = false) => {
+			const index = openable(chapters ?? [], wanted);
 			const target = sections?.[index];
 			if (!target) {
 				return;
@@ -482,17 +497,17 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			pendingJump.current = jump;
 			setSectionId(target._id);
 		},
-		[sections, activeIndex, sectionId, isLoaded, placeAt, saveSoon],
+		[chapters, sections, activeIndex, sectionId, isLoaded, placeAt, saveSoon],
 	);
 	const goToLink = useCallback(
-		(targetId: string) => {
-			const index = sections?.findIndex((section) => section._id === targetId);
-			goTo(index ?? -1, CHAPTER_START, true);
-		},
-		[sections, goTo],
+		(section: number, blockIndex: number) =>
+			goTo(section, { place: { blockIndex, fraction: 0 } }, true),
+		[goTo],
 	);
-	const isFirst = activeIndex <= 0;
-	const isLast = !sections || activeIndex >= sections.length - 1;
+	const next = nextChapter(chapters, activeIndex, 1);
+	const previous = nextChapter(chapters, activeIndex, -1);
+	const isFirst = previous === null;
+	const isLast = next === null;
 
 	/** In pages. From the last one on into the next chapter. */
 	const showPage = useCallback(
@@ -515,19 +530,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	);
 	const turn = useCallback(
 		(by: 1 | -1) => {
-			const next = page.index + by;
+			const wanted = page.index + by;
 			const count = countPages();
 			setAreBarsHidden(true);
-			if (next >= count) {
-				goTo(activeIndex + 1);
-			} else if (next < 0) {
-				goTo(activeIndex - 1, { ...CHAPTER_START, isEnd: true });
+			if (wanted >= count) {
+				goTo(next ?? -1);
+			} else if (wanted < 0) {
+				goTo(previous ?? -1, { ...CHAPTER_START, isEnd: true });
 			} else {
 				setPage((current) => ({ ...current, count }));
-				showPage(next);
+				showPage(wanted);
 			}
 		},
-		[page.index, activeIndex, goTo, showPage, countPages],
+		[page.index, next, previous, goTo, showPage, countPages],
 	);
 
 	// Opens at the saved chapter, or at the first.
@@ -630,6 +645,41 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			keepPlace();
 		}
 	}, [images]);
+
+	// The book was read again, by a newer version of what reads it. Its text can be
+	// in other pieces now, or in the next chapter of the list.
+	const readBy = localBook?.parserVersion;
+	const wasReadBy = useRef(readBy);
+	const isRenewed = useRef(false);
+	useEffect(() => {
+		const isNew = Boolean(wasReadBy.current && readBy);
+		const isOther = wasReadBy.current !== readBy;
+		wasReadBy.current = readBy;
+		if (!isNew || !isOther || activeIndex < 0) {
+			return;
+		}
+		void (async () => {
+			const renewed = await chaptersOf(bookId);
+			const index = openable(renewed, activeIndex);
+			if (index !== activeIndex) {
+				pendingJump.current = { place: held.current ?? CHAPTER_START.place };
+				setSectionId(localSectionKey(bookId, index));
+				return;
+			}
+			const next = await getLocalBlocks(bookId, index);
+			if (next && placedSection.current === localSectionKey(bookId, index)) {
+				isRenewed.current = true;
+				setBlocks(next as BlockPayload[]);
+			}
+		})();
+	}, [readBy, bookId, activeIndex]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: when they are there
+	useLayoutEffect(() => {
+		if (isRenewed.current) {
+			isRenewed.current = false;
+			keepPlace();
+		}
+	}, [blocks]);
 
 	const isScrollerThere = effectiveProgress !== undefined || !sectionId;
 	// A typeface that arrives late changes them, too. Safari doesn't say when, so
@@ -905,12 +955,12 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				}
 			} else if (event.key.startsWith("Arrow") && (isForward || isBack)) {
 				event.preventDefault();
-				goTo(activeIndex + (isForward ? 1 : -1));
+				goTo((isForward ? next : previous) ?? -1);
 			}
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [isPaged, turn, showPage, page.count, goTo, activeIndex]);
+	}, [isPaged, turn, showPage, page.count, goTo, next, previous]);
 
 	// So that the space bar and the arrow keys scroll it, without a click first.
 	useEffect(() => {
@@ -1061,24 +1111,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		? bookProgress(activeIndex, fraction, sections.length) * 100
 		: 0;
 
-	const sectionLinkIndex = useMemo(() => {
-		const map = new Map<string, string>();
-		for (const section of sections ?? []) {
-			const base = normalizeHref(section.href);
-			const anchor = normalizeAnchor(section.anchor);
-			if (base && anchor) {
-				map.set(`${base}#${anchor}`, section._id);
-			}
-			// The first chapter in a file, when it holds several.
-			if (base && !map.has(base)) {
-				map.set(base, section._id);
-			}
-			if (anchor) {
-				map.set(`#${anchor}`, section._id);
-			}
-		}
-		return map;
-	}, [sections]);
+	// Around the chapter on the page, also while another is fetched.
+	const after = nextChapter(chapters, shownIndex, 1);
+	const before = nextChapter(chapters, shownIndex, -1);
 
 	const edge = (by: 1 | -1) => {
 		const isBack = by < 0;
@@ -1103,7 +1138,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 						if (isPaged) {
 							turn(by);
 						} else {
-							goTo(activeIndex + by);
+							goTo((isBack ? previous : next) ?? -1);
 						}
 					}
 				}}
@@ -1245,6 +1280,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								ref={columns}
 								className={`reader-text ${paragraphs === "indented" ? "is-indented" : ""}`}
 							>
+								{blocks && opening.at > 0 ? (
+									<ReaderBlocks
+										blocks={blocks}
+										images={images}
+										to={opening.at}
+										onLink={goToLink}
+									/>
+								) : null}
 								<header className="reader-opening">
 									{opening.label ? <small>{opening.label}</small> : null}
 									{/* Before there is a chapter, the book has a name already. */}
@@ -1254,10 +1297,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 									<ReaderBlocks
 										blocks={blocks}
 										images={images}
-										skip={opening.skip}
-										activeSectionHref={shownSection?.href}
-										sectionLinkIndex={sectionLinkIndex}
-										onNavigateToSection={goToLink}
+										from={opening.skip}
+										onLink={goToLink}
 									/>
 								) : seed.isSeeding ? (
 									<div role="status" aria-label="Downloading book">
@@ -1284,7 +1325,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 										className="reader-chapter-end"
 										aria-label="Chapter navigation"
 									>
-										{shownIndex >= sections.length - 1 ? (
+										{after === null ? (
 											<Link className="reader-turn is-next" to="/library">
 												<span>
 													<small>The end</small>
@@ -1296,27 +1337,27 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 											<button
 												type="button"
 												className="reader-turn is-next"
-												onClick={() => goTo(shownIndex + 1)}
+												onClick={() => goTo(after)}
 											>
 												<span>
 													<small>
 														Next
-														{words?.[shownIndex + 1]
-															? `, ${readingTime(words[shownIndex + 1])}`
+														{words?.[after]
+															? `, ${readingTime(words[after])}`
 															: ""}
 													</small>
-													<b>{sections[shownIndex + 1].title}</b>
+													<b>{sections[after].title}</b>
 												</span>
 												<Icon name="arrow-right" size={24} />
 											</button>
 										)}
-										{shownIndex === 0 ? null : (
+										{before === null ? null : (
 											<button
 												type="button"
 												className="reader-turn is-prev"
-												onClick={() => goTo(shownIndex - 1)}
+												onClick={() => goTo(before)}
 											>
-												Back to {shortTitle(sections[shownIndex - 1].title)}
+												Back to {shortTitle(sections[before].title)}
 											</button>
 										)}
 									</nav>
@@ -1341,7 +1382,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								type="button"
 								className="reader-icon"
 								aria-label="Previous chapter"
-								onClick={() => goTo(activeIndex - 1)}
+								onClick={() => goTo(previous ?? -1)}
 								disabled={isFirst}
 							>
 								<Icon name="chevron-left" size={20} />
@@ -1367,7 +1408,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								type="button"
 								className="reader-icon"
 								aria-label="Next chapter"
-								onClick={() => goTo(activeIndex + 1)}
+								onClick={() => goTo(next ?? -1)}
 								disabled={isLast}
 							>
 								<Icon name="chevron-right" size={20} />

@@ -9,6 +9,7 @@ import {
 	keepChapters,
 	type LocalBook,
 	type LocalProgress,
+	openable,
 } from "./db";
 
 /** Everything for the first look at a book, so that it opens in one go. */
@@ -75,7 +76,7 @@ export const readerStart = async (
 		const saved = isRemoteNewer
 			? (remote.lastSectionIndex ?? 0)
 			: (progress?.sectionIndex ?? 0);
-		const sectionIndex = chapters[saved] ? saved : 0;
+		const sectionIndex = openable(chapters, chapters[saved] ? saved : 0);
 		const blocks = await getLocalBlocks(
 			bookId,
 			chapters[sectionIndex].orderIndex,

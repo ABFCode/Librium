@@ -2,7 +2,12 @@ import { expect, type Page } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
 
 /** A new account with one book, open at its first chapter. */
-export const openNewBook = async (page: Page, title: string) => {
+export const openNewBook = async (
+	page: Page,
+	title: string,
+	book = buildFixtureEpub(title),
+	words = "Chapter one, paragraph 2",
+) => {
 	const slug = title.toLowerCase().replace(/\W+/g, "-");
 	await page.goto("/sign-up");
 	await page.getByPlaceholder("Name").fill("Reader");
@@ -16,7 +21,7 @@ export const openNewBook = async (page: Page, title: string) => {
 	await page.locator('input[type="file"][accept*="epub"]').setInputFiles({
 		name: `${slug}.epub`,
 		mimeType: "application/epub+zip",
-		buffer: Buffer.from(buildFixtureEpub(title)),
+		buffer: Buffer.from(book),
 	});
 	await expect(page.locator(".import-item")).toHaveAttribute(
 		"data-status",
@@ -27,7 +32,7 @@ export const openNewBook = async (page: Page, title: string) => {
 	const card = page.locator(".book-card", { hasText: title });
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	await card.getByRole("link").first().click();
-	await expect(text(page)).toContainText("Chapter one, paragraph 2", {
+	await expect(text(page)).toContainText(words, {
 		timeout: 20_000,
 	});
 };

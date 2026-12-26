@@ -121,6 +121,46 @@ describe("chapterOpening", () => {
 		).toBe(2);
 		expect(chapterOpening("Prologue", [picture, story]).skip).toBe(0);
 	});
+
+	it("stands below a picture or the name of a part", () => {
+		const picture: BlockPayload = {
+			kind: "paragraph",
+			inlines: [{ kind: "image", src: "a.png" }],
+		};
+		expect(
+			chapterOpening("Chapter 2", [picture, line("CHAPTER 2"), story]),
+		).toEqual({ name: "Chapter 2", at: 1, skip: 2 });
+		expect(
+			chapterOpening("The Gate", [
+				heading("Part One: Rain"),
+				heading("The Gate"),
+				story,
+			]),
+		).toEqual({ name: "The Gate", at: 1, skip: 2 });
+	});
+
+	it("doesn't say the number or the name again below it", () => {
+		expect(chapterOpening("Chapter 8", [line("8"), story]).skip).toBe(1);
+		expect(
+			chapterOpening("30 The Answer", [line("THE ANSWER"), story]).skip,
+		).toBe(1);
+		// But a short first sentence is one.
+		expect(
+			chapterOpening("Chapter 8: The Rain and the River", [
+				line("The rain."),
+				story,
+			]).skip,
+		).toBe(0);
+	});
+
+	it("knows a Chinese title again without its spaces", () => {
+		expect(
+			chapterOpening("Chapter 2 第2章 白灵剑的来历", [
+				line("第2章白灵剑的来历"),
+				story,
+			]).skip,
+		).toBe(1);
+	});
 });
 
 describe("reading time", () => {

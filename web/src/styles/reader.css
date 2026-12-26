@@ -358,6 +358,17 @@
 		overflow-wrap: break-word;
 	}
 
+	/* The book's own line breaks. */
+	.reader-text [data-chunk-index]:not(pre) {
+		white-space: pre-line;
+	}
+
+	/* Notes and formulas push no lines apart. */
+	.reader-text :is(sup, sub) {
+		font-size: 0.72em;
+		line-height: 0;
+	}
+
 	.reader-opening {
 		margin-bottom: calc(var(--reader-size) * 2.4);
 		text-align: center;
@@ -389,7 +400,34 @@
 		text-indent: 1.5em;
 	}
 
+	/* Between two scenes. */
+	.reader-text .has-pause {
+		margin-top: 2.6em;
+	}
+
+	.reader-paragraph.is-ornament {
+		margin: 1.8em 0;
+		text-align: center;
+		text-indent: 0;
+	}
+
+	.reader-paragraph:is(.is-center, .is-right) {
+		text-align: center;
+		text-indent: 0;
+	}
+
+	.reader-paragraph.is-right {
+		text-align: right;
+	}
+
+	/* Above the title: a picture, or the pages before the first chapter. */
+	[data-chunk-index] + .reader-opening {
+		margin-top: calc(var(--reader-size) * 3);
+	}
+
 	/* The first line after a title or a break is not indented in books. */
+	.is-indented .has-pause,
+	.is-indented .is-ornament + .reader-paragraph,
 	.is-indented .reader-opening + .reader-paragraph,
 	.is-indented .reader-heading + .reader-paragraph,
 	.is-indented .reader-hr + .reader-paragraph {
@@ -523,6 +561,15 @@
 		height: auto;
 		border-radius: var(--radius-sm);
 		display: block;
+		margin-inline: auto;
+	}
+
+	.reader-sign {
+		display: inline;
+		width: auto;
+		max-height: 3em;
+		border-radius: 2px;
+		vertical-align: baseline;
 	}
 
 	/* Dark content themes: print images on paper. Two failure modes, one fix —
@@ -531,8 +578,8 @@
 	   while opaque white scans floodlight it without dimming. The warm backing
 	   restores the ink, the brightness pulls the glare, and the contrast bump
 	   keeps linework crisp. Never wrong for photos/color art, unlike inversion. */
-	[data-page="night"] .reader-image,
-	[data-page="black"] .reader-image {
+	[data-page="night"] :is(.reader-image, .reader-sign),
+	[data-page="black"] :is(.reader-image, .reader-sign) {
 		background: #efe9dc;
 		filter: brightness(0.82) contrast(1.05);
 	}
@@ -660,7 +707,6 @@
 		--highest: calc(100cqh - 230px);
 		max-width: min(100%, var(--highest) * var(--ratio, 1));
 		max-height: var(--highest);
-		margin-inline: auto;
 	}
 
 	.reader-page-number {

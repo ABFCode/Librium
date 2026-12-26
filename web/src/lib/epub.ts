@@ -2,7 +2,14 @@
 // chapters with their blocks, the pictures, the cover and the details.
 
 import type { Block, Book, Inline, Position, TocItem } from "@abfcode/spine";
-import { comparePositions, isSpineError, parse } from "@abfcode/spine";
+import {
+	comparePositions,
+	isExternalHref,
+	isSpineError,
+	parse,
+} from "@abfcode/spine";
+import { bookLayout } from "./bookStyles";
+import { inParagraphs, withoutMarkup } from "./paragraphs";
 
 export interface SectionPayload {
 	title: string;
@@ -10,7 +17,14 @@ export interface SectionPayload {
 	depth: number;
 	href?: string;
 	anchor?: string;
+	// How many of its blocks come before it in the book: a title page, pictures.
+	front?: number;
+	// Its text is in another chapter, which begins at the same place.
+	isEmpty?: boolean;
 }
+
+/** A link within the book knows the chapter and the block it leads to. */
+type StoredInline = Inline & { to?: [section: number, block: number] };
 
 export interface SectionBlocksPayload {
 	sectionOrderIndex: number;
@@ -51,22 +65,21 @@ interface Section {
 	start?: Position;
 	// The first block after it.
 	end?: Position;
+	// Where the pages before the first chapter begin, if there is anything on them.
+	front?: Position;
 }
 
+const LONGEST_FRONT = 80;
 const BEGINNING: Position = { spineIndex: 0, blockIndex: 0 };
 
-// spine ≥0.6 resolves internal srcs to archive-relative paths (directly
-// usable with openResource) and passes external URLs through untouched —
-// so the only job left here is telling the two apart.
-function isExternalSrc(src: string): boolean {
-	const lower = src.trim().toLowerCase();
-	return (
-		lower.startsWith("http://") ||
-		lower.startsWith("https://") ||
-		lower.startsWith("data:") ||
-		lower.startsWith("//")
-	);
-}
+/** Some lists have the first paragraph of a chapter for its name, or all of it. */
+const LONGEST_TITLE = 160;
+const shortened = (title: string) => {
+	const clean = withoutMarkup(title).replace(/\s+/g, " ").trim();
+	return clean.length > LONGEST_TITLE
+		? `${clean.slice(0, 90).replace(/\s+\S*$/, "")}…`
+		: clean;
+};
 
 const flatten = (
 	items: TocItem[],
@@ -118,31 +131,79 @@ function buildSections(book: Book): Section[] {
 				start && (starts.find((s) => comparePositions(s, start) > 0) ?? last),
 		};
 	});
-	// A title page the list leaves out belongs to the first chapter.
+	// Two entries for one place, such as "Part One" and its first chapter. The text
+	// belongs to the last of them that has a name, and nobody reads it twice.
+	const owners = new Map<string, Section>();
+	for (const section of sections) {
+		if (section.start) {
+			const { spineIndex, blockIndex } = section.start;
+			const place = `${spineIndex}:${blockIndex}`;
+			if (section.title.trim() || !owners.has(place)) {
+				owners.set(place, section);
+			}
+		}
+	}
+	const withText = new Set(owners.values());
+	for (const section of sections) {
+		if (!withText.has(section)) {
+			section.start = undefined;
+		}
+	}
+	// What the list leaves out before the first chapter belongs to that one.
 	const first = sections.find(
 		(s) => s.start && comparePositions(s.start, starts[0]) === 0,
 	);
-	if (first && hasText(book.blocksInRange(BEGINNING, starts[0]))) {
-		first.start = BEGINNING;
+	if (first && hasContent(book, book.blocksInRange(BEGINNING, starts[0]))) {
+		first.front = BEGINNING;
 	}
 	return sections;
 }
 
-const hasText = (blocks: Block[]) =>
+const inlinesOf = (block: Block) => [
+	...(block.inlines ?? []),
+	...(block.figure?.images ?? []),
+	...(block.figure?.caption ?? []),
+];
+
+/** A page that only repeats the list of chapters, which the reader has already. */
+const isContents = (blocks: Block[]) => {
+	const count = (inlines: Inline[]) =>
+		inlines.reduce((sum, inline) => sum + (inline.text?.trim().length ?? 0), 0);
+	const inlines = blocks.flatMap(inlinesOf);
+	const links = inlines.filter(
+		({ kind, href = "" }) => kind === "link" && !isExternalHref(href),
+	);
+	return links.length > 4 && count(links) > count(inlines) * 0.6;
+};
+
+const hasWords = (blocks: Block[]) =>
 	blocks.some(
 		(block) =>
-			block.table ||
-			[...(block.inlines ?? []), ...(block.figure?.caption ?? [])].some(
-				(inline) => inline.kind !== "image" && inline.text?.trim(),
-			),
+			block.table || inlinesOf(block).some((inline) => inline.text?.trim()),
 	);
+/** Words or a picture. The library shows the cover, so that doesn't count. */
+const hasContent = (book: Book, blocks: Block[]) => {
+	const pictures = blocks
+		.flatMap(inlinesOf)
+		.flatMap(({ kind, src }) => (kind === "image" && src ? [src] : []));
+	const isAllCover = () => {
+		const cover = book.cover()?.href;
+		return pictures.every((src) => src === cover);
+	};
+	return hasWords(blocks) || (pictures.length > 0 && !isAllCover());
+};
 
-// The library shows the cover. A chapter with nothing else in it is in the way.
-const withoutBareCover = (book: Book, chapters: Section[]) =>
-	chapters.length > 1 &&
-	!hasText(book.blocksInRange(BEGINNING, chapters[0].end as Position))
-		? chapters.slice(1)
-		: chapters;
+// A chapter with no words, such as the cover, is no chapter.
+const withoutBareCover = (book: Book, chapters: Section[]) => {
+	const [first, ...others] = chapters;
+	const blocks = book.blocksInRange(BEGINNING, first.end as Position);
+	return others.length === 0 || hasWords(blocks)
+		? chapters
+		: others.map((chapter, i) => ({
+				...chapter,
+				front: i === 0 && hasContent(book, blocks) ? BEGINNING : undefined,
+			}));
+};
 
 function convertInlines(
 	inlines: Inline[],
@@ -152,7 +213,7 @@ function convertInlines(
 	return inlines.map((inline) => {
 		if (inline.kind !== "image") return inline;
 		const src = inline.src ?? "";
-		if (!src || isExternalSrc(src)) return inline;
+		if (!src || isExternalHref(src)) return inline;
 		ensureImage(book, src, images);
 		const meta = images.get(src);
 		return {
@@ -168,7 +229,7 @@ function convertBlock(
 	book: Book,
 	images: Map<string, ImagePayload>,
 ): Block {
-	const out: Block = { ...block };
+	const { attrs: _, ...out } = block;
 	if (block.inlines) out.inlines = convertInlines(block.inlines, book, images);
 	if (block.table) {
 		out.table = {
@@ -189,13 +250,22 @@ function convertBlock(
 	return out;
 }
 
+/** For a path that leads nowhere, when only one file in the book has the name. */
+const openByName = (book: Book, href: string) => {
+	const nameOf = (path: string) => path.split("/").pop()?.toLowerCase();
+	const [found, ...others] = book
+		.entryNames()
+		.filter((entry) => nameOf(entry) === nameOf(href));
+	return found && others.length === 0 ? book.openResource(found) : undefined;
+};
+
 function ensureImage(
 	book: Book,
 	href: string,
 	images: Map<string, ImagePayload>,
 ): void {
 	if (!href || images.has(href)) return;
-	const bytes = book.openResource(href);
+	const bytes = book.openResource(href) ?? openByName(book, href);
 	if (!bytes || bytes.length === 0) return;
 	// contentType is inferred at save time (localBook.ts); width/height are
 	// not populated — the reader re-anchors after images load instead.
@@ -212,7 +282,7 @@ export const NO_READABLE_TEXT_MESSAGE =
 // spine's message.
 function parseBook(bytes: Uint8Array): Book {
 	try {
-		return parse(bytes);
+		return parse(bytes, { blockAttributes: true });
 	} catch (err) {
 		if (isSpineError(err, "no_spine")) {
 			throw new Error(NO_READABLE_TEXT_MESSAGE);
@@ -227,13 +297,71 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 	const sections = buildSections(book);
 	const images = new Map<string, ImagePayload>();
 	const sectionBlocks: SectionBlocksPayload[] = [];
-	sections.forEach(({ start, end }, sectionOrderIndex) => {
+	const fronts: number[] = [];
+	// Where each block of the book went, for the links to it.
+	const places = new Map<string, [section: number, block: number]>();
+	const layoutOf = bookLayout(book);
+	const take = (
+		section: number,
+		from: Position,
+		to: Position,
+		into: Block[],
+		isFront = false,
+	) => {
+		for (let page = from.spineIndex; page <= to.spineIndex; page++) {
+			const blocks = book.blocks(page);
+			const first = page === from.spineIndex ? from.blockIndex : 0;
+			const isLast = page === to.spineIndex;
+			const end = isLast ? to.blockIndex : blocks.length;
+			const isLeftOut = isFront && isContents(blocks.slice(first, end));
+			if ((blocks.length === 0 && !isLast) || isLeftOut) {
+				// A link to it leads to what comes after it.
+				places.set(`${page}:0`, [section, into.length]);
+			}
+			if (isLeftOut) {
+				continue;
+			}
+			for (let i = first; i < end; i++) {
+				places.set(`${page}:${i}`, [section, into.length]);
+				const block = convertBlock(blocks[i], book, images);
+				into.push(
+					...inParagraphs({ ...block, ...layoutOf(blocks[i], blocks[i - 1]) }),
+				);
+			}
+		}
+	};
+	sections.forEach(({ front, start, end }, section) => {
 		if (!start || !end) return;
-		const blocks = book
-			.blocksInRange(start, end)
-			.map((block) => convertBlock(block, book, images));
-		if (blocks.length > 0) sectionBlocks.push({ sectionOrderIndex, blocks });
+		const blocks: Block[] = [];
+		if (front) {
+			take(section, front, start, blocks, true);
+			// Longer, and it is a chapter that the list forgot.
+			fronts[section] = blocks.length <= LONGEST_FRONT ? blocks.length : 0;
+		}
+		take(section, start, end, blocks);
+		if (blocks.length > 0) {
+			sectionBlocks.push({ sectionOrderIndex: section, blocks });
+		}
 	});
+	const led = (inlines: Inline[]) =>
+		inlines.map((inline): StoredInline => {
+			if (inline.kind !== "link" || !inline.href) return inline;
+			const at = isExternalHref(inline.href)
+				? undefined
+				: book.resolveAnchor(inline.href);
+			const to = at && places.get(`${at.spineIndex}:${at.blockIndex}`);
+			return to ? { ...inline, to } : inline;
+		});
+	for (const { blocks } of sectionBlocks) {
+		for (const block of blocks) {
+			if (block.inlines) block.inlines = led(block.inlines);
+			if (block.figure) block.figure.caption = led(block.figure.caption);
+			for (const row of block.table?.rows ?? []) {
+				for (const cell of row.cells) cell.inlines = led(cell.inlines);
+			}
+		}
+	}
+	const filled = new Set(sectionBlocks.map((s) => s.sectionOrderIndex));
 	const cover = book.cover();
 	const meta = book.metadata;
 	return {
@@ -257,11 +385,13 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 		sections: sections.map(({ title, depth, href }, orderIndex) => {
 			const [path, anchor] = href.split("#");
 			return {
-				title: title.trim() || `Section ${orderIndex + 1}`,
+				title: shortened(title) || `Section ${orderIndex + 1}`,
 				orderIndex,
 				depth,
 				href: path || undefined,
 				anchor: anchor || undefined,
+				front: fronts[orderIndex] || undefined,
+				isEmpty: !filled.has(orderIndex) || undefined,
 			};
 		}),
 		sectionBlocks,
