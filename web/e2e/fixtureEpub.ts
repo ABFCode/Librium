@@ -3,8 +3,6 @@ import { strToU8, zipSync } from "fflate";
 // Minimal valid EPUB 3 built in-memory: 3 chapters with enough prose to
 // scroll, plus an italics run that guards the parser's whitespace handling.
 export function buildFixtureEpub(title = "E2E Fixture") {
-	const chapter = (heading: string, body: string) =>
-		`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${heading}</title></head><body><h1>${heading}</h1>${body}</body></html>`;
 	const para = (text: string) => `<p>${text}</p>`;
 
 	const chapters: Array<[string, string, string]> = [
@@ -41,14 +39,27 @@ export function buildFixtureEpub(title = "E2E Fixture") {
 		],
 	];
 
-	const manifest = chapters
+	return buildEpub(title, chapters);
+}
+
+type Page = [id: string, heading: string, body: string];
+
+/** list: the contents, when they aren't simply one entry for each page. */
+export function buildEpub(
+	title: string,
+	pages: Page[],
+	list = pages.map(([id, heading]): [string, string] => [id, heading]),
+) {
+	const chapter = (heading: string, body: string) =>
+		`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${heading}</title></head><body><h1>${heading}</h1>${body}</body></html>`;
+	const manifest = pages
 		.map(
 			([id]) =>
 				`<item id="${id}" href="${id}.xhtml" media-type="application/xhtml+xml"/>`,
 		)
 		.join("");
-	const spine = chapters.map(([id]) => `<itemref idref="${id}"/>`).join("");
-	const navList = chapters
+	const spine = pages.map(([id]) => `<itemref idref="${id}"/>`).join("");
+	const navList = list
 		.map(([id, heading]) => `<li><a href="${id}.xhtml">${heading}</a></li>`)
 		.join("");
 
@@ -64,7 +75,7 @@ export function buildFixtureEpub(title = "E2E Fixture") {
 			`<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><h1>Contents</h1><ol>${navList}</ol></nav></body></html>`,
 		),
 	};
-	for (const [id, heading, body] of chapters) {
+	for (const [id, heading, body] of pages) {
 		files[`OEBPS/${id}.xhtml`] = strToU8(chapter(heading, body));
 	}
 	// Uint8Array so browser tests can use it too; Node callers wrap in Buffer.

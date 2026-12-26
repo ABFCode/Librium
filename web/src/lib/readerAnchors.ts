@@ -141,17 +141,23 @@ export function lastInView(
 /** Where to move the view for a place. null if the chapter has no such block. */
 export function anchorOffset(
 	container: HTMLElement,
-	{ blockIndex, fraction }: Place,
+	place: Place,
 ): number | null {
+	const { blockIndex } = place;
+	let { fraction } = place;
 	// Also when the first heading is not among the blocks, being the title above.
 	if (blockIndex === 0 && fraction === 0) {
 		return 0;
 	}
-	const block = container.querySelector<HTMLElement>(
-		`[data-chunk-index="${blockIndex}"]`,
-	);
+	const blocks = blocksOf(container);
+	// Or the next one, if this one is a blank line that isn't shown.
+	const at = firstOpen(blocks, (block) => indexOf(block) < blockIndex);
+	const block = blocks[at] ?? blocks.at(-1);
 	if (!block) {
 		return null;
+	}
+	if (indexOf(block) !== blockIndex) {
+		fraction = indexOf(block) < blockIndex ? 1 : 0;
 	}
 	if (isPaged(container)) {
 		const pieces = piecesOf(container, block);

@@ -5,8 +5,9 @@ import type { ReadingStatus } from "./status";
 // Version of @abfcode/spine that produced the locally stored blocks — taken
 // from the library itself (spine ≥0.5 exports VERSION for exactly this), so
 // every dependency bump automatically invalidates local parses and books
-// re-parse from their raw EPUBs on next open.
-export const PARSER_VERSION = SPINE_VERSION;
+// re-parse from their raw EPUBs on next open. The number after it is for what
+// epub.ts makes of them: raise it when that changes.
+export const PARSER_VERSION = `${SPINE_VERSION}+2`;
 
 // ── Row types ────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,10 @@ export type LocalSection = {
 	depth: number;
 	href?: string;
 	anchor?: string;
+	// How many blocks at its start come before the chapter itself.
+	front?: number;
+	// Nothing in it: only a name in the contents list.
+	isEmpty?: boolean;
 	// undefined = metadata-only row (blocks not cached on this device yet)
 	blocks?: unknown[];
 };
@@ -153,7 +158,7 @@ export type LocalPendingUpload = {
 
 export type Chapter = Pick<
 	LocalSection,
-	"title" | "orderIndex" | "href" | "anchor"
+	"title" | "orderIndex" | "front" | "isEmpty"
 >;
 /** A book's chapters without their text, which is megabytes in a long novel. */
 export type LocalContents = {
@@ -393,6 +398,8 @@ type ImportedBook = {
 		depth: number;
 		href?: string;
 		anchor?: string;
+		front?: number;
+		isEmpty?: boolean;
 		blocks: unknown[];
 	}[];
 	images: { href: string; blob: Blob; contentType?: string }[];
@@ -458,12 +465,34 @@ async function saveBook(
 	);
 }
 
-const asChapter = ({ title, orderIndex, href, anchor }: Chapter): Chapter => ({
+const asChapter = ({
 	title,
 	orderIndex,
-	href,
-	anchor,
-});
+	front,
+	isEmpty,
+}: Chapter): Chapter => ({ title, orderIndex, front, isEmpty });
+
+/** The nearest one on that side with something in it. */
+export const nextChapter = (
+	chapters: Chapter[] | undefined,
+	index: number,
+	by: 1 | -1,
+): number | null => {
+	for (let i = index + by; chapters?.[i]; i += by) {
+		if (!chapters[i].isEmpty) {
+			return i;
+		}
+	}
+	return null;
+};
+
+/** The chapter to open for an entry of the list, which may be only a name. */
+export const openable = (chapters: Chapter[], index: number): number =>
+	chapters[index]?.isEmpty
+		? (nextChapter(chapters, index, 1) ??
+			nextChapter(chapters, index, -1) ??
+			index)
+		: index;
 
 export async function chaptersOf(
 	bookId: string,

@@ -1,12 +1,12 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { ChapterImage } from "../hooks/useChapterImages";
+import { isOrnament, readBlankLines } from "../lib/blankLines";
 import {
 	type BlockPayload,
 	type InlinePayload,
 	inlinesToText,
 } from "../lib/blockText";
-import { resolveInternalSectionId } from "../lib/readerLinks";
 
 // The reader's parsed-block → JSX renderer, extracted from ReaderExperience so
 // the (large, purely-presentational) rendering lives apart from the reader's
@@ -17,15 +17,20 @@ type ReaderBlocksProps = {
 	blocks: BlockPayload[];
 	// By their path in the book.
 	images?: Record<string, ChapterImage>;
-	// Blocks at the start that the chapter's title stands in for.
-	skip?: number;
-	// For resolving relative internal links.
-	activeSectionHref?: string;
-	// href#anchor / href / #anchor → section id, from the reader's link index.
-	sectionLinkIndex: Map<string, string>;
-	// Navigate to another section (internal link click).
-	onNavigateToSection: (sectionId: string) => void;
+	// The first one to show, and the one to stop before.
+	from?: number;
+	to?: number;
+	/** A link within the book was followed. */
+	onLink: (section: number, block: number) => void;
 };
+
+const isOutside = (href: string) => /^(https?|mailto|tel):/i.test(href);
+
+// A picture no higher than this, among words, is one of them: a sign, or the
+// first letter of a chapter.
+const SMALL = 72;
+const hasWords = (inlines: InlinePayload[]) =>
+	inlines.some((inline) => inline.kind !== "image" && inline.text?.trim());
 
 /** Long enough to stand beside a large first letter, and beginning with one. */
 const isOpening = (block: BlockPayload) => {
@@ -46,6 +51,12 @@ function wrapInlineStyles(inline: InlinePayload, node: ReactNode): ReactNode {
 	if (inline.strong) {
 		out = <strong>{out}</strong>;
 	}
+	if (inline.sup) {
+		out = <sup>{out}</sup>;
+	}
+	if (inline.sub) {
+		out = <sub>{out}</sub>;
+	}
 	return out;
 }
 
@@ -56,11 +67,11 @@ function wrapInlineStyles(inline: InlinePayload, node: ReactNode): ReactNode {
 export const ReaderBlocks = memo(function ReaderBlocks({
 	blocks,
 	images,
-	skip = 0,
-	activeSectionHref,
-	sectionLinkIndex,
-	onNavigateToSection,
+	from = 0,
+	to = blocks.length,
+	onLink,
 }: ReaderBlocksProps) {
+	const lines = useMemo(() => readBlankLines(blocks), [blocks]);
 	const renderInlines = (inlines?: InlinePayload[], keyPrefix = "inline") => {
 		if (!inlines || inlines.length === 0) {
 			return null;
@@ -75,37 +86,27 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 				case "strong":
 					return <strong key={key}>{inline.text}</strong>;
 				case "link": {
-					const href = inline.href ?? "#";
-					const external =
-						href.startsWith("http://") ||
-						href.startsWith("https://") ||
-						href.startsWith("mailto:") ||
-						href.startsWith("tel:") ||
-						href.startsWith("data:");
-					const targetSectionId = !external
-						? resolveInternalSectionId(
-								href,
-								activeSectionHref,
-								sectionLinkIndex,
-							)
-						: null;
+					const { href = "", to: target } = inline;
+					const words = wrapInlineStyles(inline, inline.text);
+					if (!target && !isOutside(href)) {
+						// It leads to a page the book doesn't have.
+						return <span key={key}>{words}</span>;
+					}
 					return (
 						<a
 							key={key}
 							href={href}
 							className="reader-link"
-							target={external ? "_blank" : undefined}
-							rel={external ? "noreferrer" : undefined}
+							target={target ? undefined : "_blank"}
+							rel={target ? undefined : "noreferrer"}
 							onClick={(event) => {
-								if (!external) {
+								if (target) {
 									event.preventDefault();
-									if (targetSectionId) {
-										onNavigateToSection(targetSectionId);
-									}
+									onLink(...target);
 								}
 							}}
 						>
-							{wrapInlineStyles(inline, inline.text)}
+							{words}
 						</a>
 					);
 				}
@@ -115,6 +116,7 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 						return null;
 					}
 					const { url, size } = image;
+					const isInLine = size && size.height <= SMALL && hasWords(inlines);
 					return (
 						<img
 							key={key}
@@ -127,7 +129,7 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 									? ({ "--ratio": size.width / size.height } as CSSProperties)
 									: undefined
 							}
-							className="reader-image"
+							className={isInLine ? "reader-sign" : "reader-image"}
 							loading="lazy"
 						/>
 					);
@@ -142,15 +144,20 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 	};
 
 	const nodes: JSX.Element[] = [];
-	for (let i = skip; i < blocks.length; i += 1) {
+	for (let i = from; i < to; i += 1) {
 		const block = blocks[i];
+		if (lines.blank.has(i)) {
+			continue;
+		}
+		const pause = lines.hasPause(i) && i > from ? "has-pause" : "";
 		if (block.kind === "list_item") {
 			const ordered = Boolean(block.ordered);
 			const items: BlockPayload[] = [block];
 			const first = i;
 			let j = i + 1;
 			while (
-				j < blocks.length &&
+				j < to &&
+				!lines.blank.has(j) &&
 				blocks[j].kind === "list_item" &&
 				Boolean(blocks[j].ordered) === ordered
 			) {
@@ -181,7 +188,7 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 				<Tag
 					key={`heading-${i}`}
 					data-chunk-index={i}
-					className="reader-heading"
+					className={`reader-heading ${pause}`}
 				>
 					{renderInlines(block.inlines, `heading-${i}`)}
 				</Tag>,
@@ -193,7 +200,7 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 				<blockquote
 					key={`quote-${i}`}
 					data-chunk-index={i}
-					className="reader-quote"
+					className={`reader-quote ${pause}`}
 				>
 					{renderInlines(block.inlines, `quote-${i}`)}
 				</blockquote>,
@@ -227,6 +234,8 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 									{row.cells.map((cell, cellIndex) =>
 										cell.header ? (
 											<th
+												colSpan={cell.colspan}
+												rowSpan={cell.rowspan}
 												// biome-ignore lint/suspicious/noArrayIndexKey: chapter tables are static per load and never reorder
 												key={`cell-${i}-${rowIndex}-${cellIndex}`}
 											>
@@ -237,6 +246,8 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 											</th>
 										) : (
 											<td
+												colSpan={cell.colspan}
+												rowSpan={cell.rowspan}
 												// biome-ignore lint/suspicious/noArrayIndexKey: chapter tables are static per load and never reorder
 												key={`cell-${i}-${rowIndex}-${cellIndex}`}
 											>
@@ -285,7 +296,15 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 			<p
 				key={`para-${i}`}
 				data-chunk-index={i}
-				className={`reader-paragraph ${i === skip && isOpening(block) ? "is-opening" : ""}`}
+				className={`reader-paragraph ${pause} ${
+					isOrnament(block)
+						? "is-ornament"
+						: block.align
+							? `is-${block.align}`
+							: i === from && isOpening(block)
+								? "is-opening"
+								: ""
+				}`}
 			>
 				{renderInlines(block.inlines, `para-${i}`)}
 			</p>,

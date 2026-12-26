@@ -11,6 +11,17 @@ const holds = (text: string, part: string) =>
 // "C H A P T E R  O N E", as some covers and headings are set.
 const letters = (text: string) => plain(text).replace(/ /g, "");
 
+/** Only its number, or all of it but that. */
+const isMostOf = (title: string, text: string) =>
+	holds(plain(title), plain(text)) &&
+	(/^\d+$/.test(plain(text)) || text.length >= title.length * 0.6);
+
+/** The same without the spaces, for writing that has none. */
+const isWithin = (title: string, text: string) =>
+	/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(text) &&
+	letters(text).length > 3 &&
+	letters(title).includes(letters(text));
+
 // What converters call the files they cut a book into, and what a chapter is
 // called when nothing has a name for it.
 const isFileName = (title: string) =>
@@ -24,24 +35,43 @@ const wordsOf = (block: BlockPayload) =>
 		.replace(/\s+/g, " ")
 		.trim();
 const isEmpty = (block: BlockPayload) =>
-	(block.kind === "heading" || block.kind === "paragraph") &&
-	!wordsOf(block) &&
-	!block.inlines?.some((inline) => inline.kind === "image");
+	block.kind === "hr" ||
+	((block.kind === "heading" || block.kind === "paragraph") &&
+		!wordsOf(block) &&
+		!block.inlines?.some((inline) => inline.kind === "image"));
+const isPicture = (block: BlockPayload) =>
+	block.kind === "figure"
+		? !block.figure?.caption.length
+		: !wordsOf(block) &&
+			Boolean(block.inlines?.some((inline) => inline.kind === "image"));
 
 /** Longer, and it is a sentence that happens to be a heading. */
 const LONGEST_NAME = 90;
 
+export type Opening = ChapterName & {
+	// The first block after it.
+	skip: number;
+	// The block it stands before, if there is something above it.
+	at?: number;
+};
+
 /**
  * How a chapter begins: with its title, from the contents list or from the page
- * itself, and not with both. skip: the blocks which that stands in for.
+ * itself, and not with both. It stands in for the blocks from "at" to "skip".
  */
 export const chapterOpening = (
 	title: string,
 	blocks: BlockPayload[],
-): ChapterName & { skip: number } => {
+): Opening => {
 	const listed = chapterName(title);
-	const own: { text: string; isHeading: boolean; next: number }[] = [];
-	for (let i = 0; i < Math.min(blocks.length, 6); i++) {
+	const own: {
+		text: string;
+		isHeading: boolean;
+		at: number;
+		next: number;
+	}[] = [];
+	const top = blocks.findIndex((block) => !isEmpty(block) && !isPicture(block));
+	for (let i = Math.max(0, top); i < Math.min(blocks.length, top + 6); i++) {
 		const block = blocks[i];
 		if (isEmpty(block)) {
 			continue;
@@ -52,74 +82,97 @@ export const chapterOpening = (
 		const isTitleLine =
 			text.length <= LONGEST_NAME &&
 			(plain(text) === plain(title) ||
+				isMostOf(title, text) ||
 				plain(text) === plain(listed.name) ||
+				isWithin(title, text) ||
 				plain(chapterName(text).label ?? "") ===
 					plain(listed.label ?? listed.name));
 		if (!text || !(isHeading || isTitleLine)) {
 			break;
 		}
-		own.push({ text, isHeading, next: i + 1 });
+		own.push({ text, isHeading, at: i, next: i + 1 });
 	}
 
-	/** used: how many of its own the title stands in for. */
-	const open = (name: ChapterName, used: number) => {
-		let skip = used > 0 ? own[used - 1].next : 0;
+	/** The title in place of some lines of its own, or above all of them. */
+	const open = (name: ChapterName, from: number, to: number): Opening => {
+		const at = to > from ? own[from].at : 0;
+		let skip = to > from ? own[to - 1].next : 0;
 		while (skip < blocks.length && isEmpty(blocks[skip])) {
 			skip++;
 		}
-		return { ...name, skip };
+		return blocks.slice(0, at).every(isEmpty)
+			? { ...name, skip }
+			: { ...name, skip, at };
 	};
 	/** "Chapter 5", with its name in a heading of its own below. */
-	const withName = (name: ChapterName, used: number) => {
-		const next = own[used];
+	const withName = (name: ChapterName, from: number, to: number) => {
+		const next = own[to];
 		return !name.label &&
 			isOnlyLabel(name.name) &&
 			next?.isHeading &&
 			next.text.length <= LONGEST_NAME &&
 			!isOnlyLabel(next.text)
-			? open({ label: name.name, name: next.text }, used + 1)
-			: open(name, used);
+			? open({ label: name.name, name: next.text }, from, to + 1)
+			: open(name, from, to);
 	};
 
 	if (isFileName(title)) {
 		return own.length > 0
-			? withName(chapterName(own[0].text), 1)
-			: open(listed, 0);
+			? withName(chapterName(own[0].text), 0, 1)
+			: open(listed, 0, 0);
 	}
 
-	// From the top down, as long as nothing would be lost: what the title says too,
-	// one line that says more, and a number above it.
+	// Downwards from a line, as long as nothing would be lost: what the title says
+	// too, one line that says more, and a number above it.
 	const wanted = plain(title);
-	let shown = listed;
-	let above: string | undefined;
-	let isFuller = false;
-	let used = 0;
-	for (const [i, { text }] of own.entries()) {
-		const line = plain(text);
-		if (holds(wanted, line) || letters(text) === letters(title)) {
-			used = i + 1;
-		} else if (
-			!isFuller &&
-			text.length <= LONGEST_NAME &&
-			(holds(line, wanted) ||
-				(isOnlyLabel(listed.name) && holds(line, plain(listed.name))))
-		) {
-			shown = chapterName(text);
-			isFuller = true;
-			used = i + 1;
-		} else if (i === 0 && isOnlyLabel(text)) {
-			above = text;
-		} else {
-			break;
+	const openFrom = (from: number): Opening | null => {
+		let shown = listed;
+		let above: string | undefined;
+		let isFuller = false;
+		let to = from;
+		for (let i = from; i < own.length; i++) {
+			const { text } = own[i];
+			const line = plain(text);
+			if (
+				holds(wanted, line) ||
+				letters(text) === letters(title) ||
+				isWithin(title, text)
+			) {
+				to = i + 1;
+			} else if (
+				!isFuller &&
+				text.length <= LONGEST_NAME &&
+				(holds(line, wanted) ||
+					(isOnlyLabel(listed.name) && holds(line, plain(listed.name))))
+			) {
+				shown = chapterName(text);
+				isFuller = true;
+				to = i + 1;
+			} else if (i === from && isOnlyLabel(text)) {
+				above = text;
+			} else {
+				break;
+			}
+		}
+		if (to === from) {
+			return null;
+		}
+		const digits = (text = "") => text.replace(/\D/g, "");
+		const isRepeated =
+			digits(above) !== "" &&
+			digits(above) === digits(shown.label ?? shown.name);
+		return withName(
+			!isRepeated && !shown.label ? { ...shown, label: above } : shown,
+			from,
+			to,
+		);
+	};
+	// The name of a part may stand above that of its first chapter.
+	for (let from = 0; from < own.length; from++) {
+		const opening = openFrom(from);
+		if (opening) {
+			return opening;
 		}
 	}
-	const digits = (text = "") => text.replace(/\D/g, "");
-	const isRepeated =
-		digits(above) !== "" && digits(above) === digits(shown.label ?? shown.name);
-	return withName(
-		used > 0 && !isRepeated && !shown.label
-			? { ...shown, label: above }
-			: shown,
-		used,
-	);
+	return withName(listed, 0, 0);
 };

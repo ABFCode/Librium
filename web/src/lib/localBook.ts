@@ -30,6 +30,8 @@ export function payloadToLocalBookInput(bookId: string, payload: EpubPayload) {
 			depth: s.depth,
 			href: s.href,
 			anchor: s.anchor,
+			front: s.front,
+			isEmpty: s.isEmpty,
 			blocks: blocksBySection.get(s.orderIndex) ?? [],
 		})),
 		images: payload.images.map((img) => {

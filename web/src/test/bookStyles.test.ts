@@ -1,0 +1,60 @@
+import type { Block, Book } from "@abfcode/spine";
+import { describe, expect, it } from "vitest";
+import { bookLayout } from "../lib/bookStyles";
+
+const line = (name: string, style?: string): Block => ({
+	kind: "paragraph",
+	inlines: [{ kind: "text", text: "It began to rain." }],
+	attrs: { class: name, style },
+});
+const layouts = (css: string, blocks: Block[]) => {
+	const book = {
+		spine: [{}],
+		blocks: () => blocks,
+		entryNames: () => ["style.css", "a.xhtml"],
+		openTextResource: () => css,
+	} as unknown as Book;
+	const layoutOf = bookLayout(book);
+	return blocks.map((block, i) => layoutOf(block, blocks[i - 1]));
+};
+const body = Array.from({ length: 20 }, () => line("body"));
+
+describe("what a book's own styles say", () => {
+	const css = `/* .body { margin: 9em } */
+		p.body { margin: 0; text-indent: 1em }
+		.first, .open { margin-top: 1.5em; margin-bottom: 0 }
+		.after { margin: 0 0 24px }
+		.sign { text-align: center !important }
+		.box .body { margin-top: 5em }`;
+
+	it("room above a paragraph is a pause between scenes", () => {
+		const found = layouts(css, [
+			line("first"),
+			...body,
+			line("open"),
+			line("after"),
+			line("body"),
+			line("body", "margin-top: 2em"),
+		]);
+		expect(found.flatMap(({ pause }, i) => (pause ? [i] : []))).toEqual([
+			21, 23, 24,
+		]);
+	});
+
+	it("means nothing when the book has it everywhere", () => {
+		const mixed = Array.from({ length: 20 }, (_, i) =>
+			line(i % 3 === 0 ? "first" : "body"),
+		);
+		expect(layouts(css, mixed).some(({ pause }) => pause)).toBe(false);
+	});
+
+	it("some lines stand in the middle, or at the end", () => {
+		expect(
+			layouts(css, [
+				line("body sign"),
+				line("body", "text-align:right"),
+				line("body"),
+			]),
+		).toEqual([{ align: "center" }, { align: "right" }, {}]);
+	});
+});

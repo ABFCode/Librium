@@ -12,11 +12,17 @@ export type InlinePayload = {
 	emph?: boolean;
 	strong?: boolean;
 	code?: boolean;
+	sub?: boolean;
+	sup?: boolean;
+	// Where a link within the book leads. See epub.ts.
+	to?: [section: number, block: number];
 };
 
 export type TableCellPayload = {
 	inlines: InlinePayload[];
 	header?: boolean;
+	colspan?: number;
+	rowspan?: number;
 };
 
 export type TablePayload = {
@@ -37,6 +43,9 @@ export type BlockPayload = {
 	table?: TablePayload;
 	figure?: FigurePayload;
 	anchors?: string[];
+	// From the book's own styles. See bookStyles.ts.
+	pause?: true;
+	align?: "center" | "right";
 };
 
 export function inlineToText(inline: InlinePayload) {
