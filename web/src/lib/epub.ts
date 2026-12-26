@@ -10,6 +10,7 @@ import {
 } from "@abfcode/spine";
 import { bookLayout } from "./bookStyles";
 import { inParagraphs, withoutMarkup } from "./paragraphs";
+import { findParts, type Part } from "./parts";
 
 export interface SectionPayload {
 	title: string;
@@ -22,6 +23,8 @@ export interface SectionPayload {
 	// Nothing in it, or its text is in another chapter, at the same place.
 	isEmpty?: boolean;
 	sameAs?: number;
+	// The chapters within it, when it is far too long for one.
+	parts?: Part[];
 }
 
 /** A link within the book knows the chapter and the block it leads to. */
@@ -325,6 +328,52 @@ function parseBook(bytes: Uint8Array): Book {
 	}
 }
 
+/** What a contents page within the text links to, by section. */
+const byLinks = (sections: SectionBlocksPayload[]) => {
+	const found = new Map<number, Part[]>();
+	for (const { blocks } of sections) {
+		for (const block of blocks) {
+			if (!isEntry(block)) {
+				continue;
+			}
+			const links = (block.inlines ?? []).filter(
+				(inline: StoredInline) => inline.to && inline.text?.trim(),
+			) as StoredInline[];
+			for (const { to, text = "" } of links) {
+				const [section, from] = to ?? [0, 0];
+				const parts = found.get(section) ?? [];
+				const whole = links.length === 1 ? textOf(block) : text;
+				// In order. A link back to the list, or to a note, is not one of them.
+				if (from > (parts.at(-1)?.from ?? -1)) {
+					parts.push({ title: shortened(whole), from });
+				}
+				found.set(section, parts);
+			}
+		}
+	}
+	return found;
+};
+
+/** What spine finds, where the list has one entry for several of them. */
+const bySpine = (
+	book: Book,
+	sections: Section[],
+	placeOf: (at: Position) => [number, number] | undefined,
+) => {
+	const found = new Map<number, Part[]>();
+	for (const { start, title } of sections.length > 0 ? book.chapters() : []) {
+		const [section, from] = placeOf(start) ?? [];
+		if (section !== undefined && from !== undefined) {
+			const parts = found.get(section) ?? [];
+			parts.push({ title: shortened(title), from });
+			found.set(section, parts);
+		}
+	}
+	return found;
+};
+const textOf = (block: Block) =>
+	(block.inlines ?? []).map(({ text }) => text ?? "").join("");
+
 /** Parse EPUB bytes into the Librium ingest payload. */
 export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 	const book = parseBook(bytes);
@@ -408,6 +457,16 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 			}
 		}
 	}
+	const known = [byLinks(sectionBlocks), bySpine(book, sections, placeOf)];
+	const parts = new Map(
+		sectionBlocks.map(({ sectionOrderIndex: index, blocks }) => [
+			index,
+			findParts(
+				blocks,
+				known.map((found) => found.get(index) ?? []),
+			),
+		]),
+	);
 	const filled = new Set(sectionBlocks.map((s) => s.sectionOrderIndex));
 	const cover = book.cover();
 	const meta = book.metadata;
@@ -440,6 +499,9 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 				front: fronts[orderIndex] || undefined,
 				isEmpty: !filled.has(orderIndex) || undefined,
 				sameAs,
+				parts: parts.get(orderIndex)?.length
+					? parts.get(orderIndex)
+					: undefined,
 			};
 		}),
 		sectionBlocks,
