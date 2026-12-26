@@ -90,7 +90,7 @@ pnpm test:e2e
 
 ## Known limitations
 
-- EPUB only (additional formats planned).
+- EPUB and plain text (`.txt`, `.md`) only (additional formats planned).
 - A device must download a book once before that book is available offline on that device.
 
 ## Status
