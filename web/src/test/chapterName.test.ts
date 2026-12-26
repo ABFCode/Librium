@@ -166,7 +166,17 @@ describe("chapterOpening", () => {
 		expect(
 			chapterOpening("Taglios", [line("22"), line("Taglios"), story]),
 		).toEqual({ label: "22", name: "Taglios", skip: 2 });
-		// But a short first sentence is one.
+		// But what someone says is not a title.
+		for (const [title, said] of [
+			["Chapter 7: The Dragon", "“Dragon!”"],
+			["Chapter 10", "Ten."],
+			["Chapter 12: Run", "Run!"],
+		]) {
+			expect(
+				chapterOpening(title, [heading(title), line(said), story]).skip,
+			).toBe(1);
+		}
+		// Nor is a short first sentence.
 		expect(
 			chapterOpening("Chapter 8: The Rain and the River", [
 				line("The rain."),

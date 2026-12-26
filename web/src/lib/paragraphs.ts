@@ -23,23 +23,42 @@ export const withoutMarkup = (text: string) =>
 		: text;
 
 // "**Name:**" and "*really*", as translations made with a machine have them. No
-// space inside the stars, or it is a row of them, or a note's sign.
-const STARS = /(\*{1,3})(?![\s*])([^*\n]*[^\s*])\1(?!\*)/;
+// space inside the stars, or it is a row of them, or a note's sign. No letter or
+// digit outside, or it is "f*ck this sh*t" and "2*3*4".
+const STARS = /(\*{1,3})(?![\s*])([^*\n]*[^\s*])\1(?!\*)/g;
+const IN_WORD = /[a-z\d\u00c0-\u024f]/i;
 const withStyles = (inline: Inline): Inline[] => {
 	const { text = "" } = inline;
-	const [all, stars, words] = STARS.exec(text) ?? [];
-	if (!all) {
-		return [inline];
+	const parts: Inline[] = [];
+	let from = 0;
+	const keep = (to: number) => {
+		if (to > from) {
+			parts.push({ ...inline, text: text.slice(from, to) });
+		}
+	};
+	STARS.lastIndex = 0;
+	for (let found = STARS.exec(text); found; found = STARS.exec(text)) {
+		const [all, stars, words] = found;
+		const end = found.index + all.length;
+		if (
+			IN_WORD.test(text[found.index - 1] ?? "") ||
+			IN_WORD.test(text[end] ?? "")
+		) {
+			// The next pair may begin with the second of these.
+			STARS.lastIndex = end - stars.length;
+			continue;
+		}
+		keep(found.index);
+		parts.push({
+			...inline,
+			text: words,
+			...(stars.length > 1 ? { strong: true } : {}),
+			...(stars.length !== 2 ? { emph: true } : {}),
+		});
+		from = end;
 	}
-	const at = text.indexOf(all);
-	const styled: Inline = { ...inline, text: words };
-	if (stars.length > 1) styled.strong = true;
-	if (stars.length !== 2) styled.emph = true;
-	return [
-		...(at > 0 ? [{ ...inline, text: text.slice(0, at) }] : []),
-		styled,
-		...withStyles({ ...inline, text: text.slice(at + all.length) }),
-	].filter((part) => part.text);
+	keep(text.length);
+	return parts;
 };
 
 const isSpace = ({ kind, text }: Inline) => kind === "text" && !text?.trim();

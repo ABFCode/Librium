@@ -138,6 +138,30 @@ export function lastInView(
 	return next > 0 ? indexOf(blocks[next - 1]) : 0;
 }
 
+/**
+ * A place from another device, or from before the book was read again, may count
+ * other blocks. Then its share of the chapter says better where it was.
+ */
+export const settled = (
+	container: HTMLElement,
+	place: Place & { sectionFraction?: number },
+): Place => {
+	const { blockIndex, fraction, sectionFraction = 0 } = place;
+	const blocks = blocksOf(container);
+	// None in old places, and at the end it isn't about the block.
+	if (sectionFraction <= 0 || sectionFraction >= 1 || blocks.length === 0) {
+		return { blockIndex, fraction };
+	}
+	const at = firstOpen(blocks, (block) => indexOf(block) < blockIndex);
+	const share = (at + fraction) / blocks.length;
+	if (Math.abs(share - sectionFraction) < 0.15) {
+		return { blockIndex, fraction };
+	}
+	const wanted = sectionFraction * blocks.length;
+	const i = Math.floor(wanted);
+	return { blockIndex: indexOf(blocks[i]), fraction: wanted - i };
+};
+
 /** Where to move the view for a place. null if the chapter has no such block. */
 export function anchorOffset(
 	container: HTMLElement,

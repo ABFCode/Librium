@@ -44,7 +44,6 @@ export async function seedBookFromR2(
 	convex: ConvexReactClient,
 	bookId: string,
 	opts?: {
-		replace?: boolean;
 		onProgress?: (loaded: number, total?: number) => void;
 		database?: LibriumDatabase;
 	},
@@ -92,11 +91,6 @@ export async function seedBookFromR2(
 		})
 		// The book can be read all the same.
 		.catch((err) => console.warn("Chapter count not saved", err));
-	if (opts?.replace) {
-		// Replacing a stale parse wholesale — section counts may differ.
-		await targetDb.sections.where("bookId").equals(bookId).delete();
-		await targetDb.images.where("bookId").equals(bookId).delete();
-	}
 	// A re-parse refreshes *content*, never identity: the shelf row may carry
 	// user-edited metadata and a replaced cover (server-authoritative, mirrored
 	// locally) that the EPUB's embedded values must not resurrect.

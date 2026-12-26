@@ -50,7 +50,6 @@ export const useBookSeed = ({
 			noteStep("Fetching a book");
 			try {
 				await seedBookFromR2(convex, bookId, {
-					replace: isStale,
 					onProgress: (loaded, total) => setProgress({ loaded, total }),
 				});
 			} catch (err) {

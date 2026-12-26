@@ -54,6 +54,8 @@ test("the reader on a phone", async ({ browser }) => {
 
 	// Small steps add up to one movement, and the bars go.
 	await text(page).evaluate(async (element) => {
+		// Only then is it someone who scrolls.
+		element.dispatchEvent(new Event("touchmove", { bubbles: true }));
 		for (let step = 0; step < 20; step += 1) {
 			element.scrollTop += 4;
 			await new Promise(requestAnimationFrame);
@@ -172,6 +174,7 @@ test("the reader on a phone", async ({ browser }) => {
 
 	// The way on is above the bar when the chapter ends.
 	await text(page).evaluate((element) => {
+		element.dispatchEvent(new Event("touchmove", { bubbles: true }));
 		element.scrollTop = element.scrollHeight;
 	});
 	await expect(shell(page)).toHaveClass(isQuiet);

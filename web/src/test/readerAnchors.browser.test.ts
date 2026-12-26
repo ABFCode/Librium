@@ -4,6 +4,7 @@ import {
 	findAnchor,
 	lastInView,
 	moveTo,
+	settled,
 } from "../lib/readerAnchors";
 
 // Real-layout tests for the anchor math behind progress saves, restore,
@@ -112,6 +113,26 @@ describe("places in a chapter that scrolls", () => {
 		expect(anchorOffset(container, { blockIndex: 999, fraction: 0 })).toBe(
 			1900,
 		);
+	});
+
+	it("goes by the share of the chapter when the blocks count otherwise", () => {
+		// Saved when half of the chapter was one paragraph.
+		expect(
+			settled(container, {
+				blockIndex: 1,
+				fraction: 0.5,
+				sectionFraction: 0.6,
+			}),
+		).toEqual({ blockIndex: 12, fraction: 0 });
+		// Its own numbers are better when they agree, and all there is in old places.
+		for (const place of [
+			{ blockIndex: 11, fraction: 0.5, sectionFraction: 0.6 },
+			{ blockIndex: 3, fraction: 0.5, sectionFraction: 0 },
+			{ blockIndex: 17, fraction: 0, sectionFraction: 1 },
+		]) {
+			const { blockIndex, fraction } = place;
+			expect(settled(container, place)).toEqual({ blockIndex, fraction });
+		}
 	});
 
 	it("clamps out-of-range fractions instead of overshooting", () => {
