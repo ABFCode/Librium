@@ -1,3 +1,5 @@
+import { type AuthPath, askOnNewLine } from "./newLine";
+
 const TOKEN_RETRY_MS = 5_000;
 // On a phone a connection can die without a word, above all after the screen
 // was off, and a request on it is then never answered nor refused.
@@ -42,8 +44,7 @@ const fetchInTime = async (
 
 // Browsers send all requests to a server over one line, also after that has died,
 // and Firefox only notices after a minute. Until then trying again uses the dead
-// one, and so does loading the page again. Convex has a second address, though,
-// and the first request to that opens a line of its own.
+// one, and so does loading the page again.
 const HEDGE_MS = 3_000;
 const DEAD_MS = 70_000;
 let deadUntil = 0;
@@ -51,43 +52,24 @@ let deadUntil = 0;
 const isTimeout = (error: unknown) =>
 	error instanceof DOMException && error.name === "TimeoutError";
 
-type Answer = { status: number; body: string; setCookie: string | null };
-
-const askOtherAddress = async (
-	path: string,
+const askElsewhere = async (
+	path: AuthPath,
 	init: RequestInit | undefined,
-	signal: AbortSignal,
 ): Promise<Response> => {
 	const cookie = new Headers(init?.headers).get("better-auth-cookie") ?? "";
-	const response = await fetchInTime(
-		`${import.meta.env.VITE_CONVEX_URL}/api/action`,
-		{
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				path: "authLine:ask",
-				args: { path, cookie },
-				format: "json",
-			}),
-			signal,
-		},
-	);
-	const { value } = (await response.json()) as { value?: Answer };
-	if (!value) {
-		throw new Error("No answer from the other address");
-	}
+	const { status, body, setCookie } = await askOnNewLine(path, cookie);
 	const headers = new Headers({ "content-type": "application/json" });
-	if (value.setCookie) {
-		headers.set("set-better-auth-cookie", value.setCookie);
+	if (setCookie) {
+		headers.set("set-better-auth-cookie", setCookie);
 	}
-	return new Response(value.body, { status: value.status, headers });
+	return new Response(body, { status, headers });
 };
 
-/** Asks the other address as well when there is no answer soon. */
+/** Asks on a new line as well when there is no answer soon. */
 const fetchEitherWay = (
 	input: RequestInfo | URL,
 	init: RequestInit | undefined,
-	path: "/get-session" | "/convex/token",
+	path: AuthPath,
 ): Promise<Response> =>
 	new Promise((resolve, reject) => {
 		const loser = new AbortController();
@@ -103,7 +85,7 @@ const fetchEitherWay = (
 		};
 		const timer = setTimeout(
 			() => {
-				second = askOtherAddress(path, init, signal).then((response) => {
+				second = askElsewhere(path, init).then((response) => {
 					deadUntil = Date.now() + DEAD_MS;
 					answered(response);
 				});
