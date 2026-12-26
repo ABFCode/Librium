@@ -1,4 +1,5 @@
 import { db, type LocalBook } from "./db";
+import { ConnectionLostError, download } from "./transfer";
 
 // One address for each cover, for as long as the picture is the same. A new one
 // would make it blink, and one from the server would load it once more.
@@ -141,13 +142,7 @@ export const fetchCovers = (
 		tried.add(key);
 		queue.push(async () => {
 			try {
-				// Never a copy from the browser's cache: one that was loaded for an
-				// <img> can't be read, and the whole download would fail.
-				const response = await fetch(url, { cache: "no-store" });
-				if (!response.ok) {
-					throw new Error(`${response.status}`);
-				}
-				const blob = await response.blob();
+				const blob = await download(url, undefined, 1);
 				if (own.name !== db.name) {
 					return;
 				}
@@ -160,7 +155,17 @@ export const fetchCovers = (
 				});
 				failed.delete(bookId);
 				tell();
-			} catch {
+			} catch (error) {
+				if (error instanceof ConnectionLostError) {
+					window.addEventListener(
+						"online",
+						() => {
+							tried.delete(key);
+							fetchCovers([{ bookId, url, version }]);
+						},
+						{ once: true },
+					);
+				}
 				if (own.name === db.name && !made.has(bookId)) {
 					// Then the page shows it from there.
 					failed.set(bookId, url);

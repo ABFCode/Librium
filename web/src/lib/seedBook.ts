@@ -9,6 +9,7 @@ import {
 import { payloadToLocalBookInput } from "./localBook";
 import { parseEpubOffThread } from "./parseEpubOffThread";
 import { ensurePersistentStorage } from "./persistentStorage";
+import { download } from "./transfer";
 
 // The identity fields a re-parse must NOT overwrite — user-edited metadata and
 // a replaced cover, both server-authoritative and mirrored locally. Pure so
@@ -55,34 +56,8 @@ export async function seedBookFromR2(
 	if (!url) {
 		throw new Error("No backup copy is available for this book yet.");
 	}
-	const res = await fetch(url);
-	if (!res.ok) {
-		throw new Error("EPUB download failed");
-	}
-	let bytes: Uint8Array;
-	if (opts?.onProgress && res.body) {
-		const total = Number(res.headers.get("content-length") ?? 0) || undefined;
-		const reader = res.body.getReader();
-		const chunks: Uint8Array[] = [];
-		let loaded = 0;
-		while (true) {
-			const { done, value } = await reader.read();
-			if (done) {
-				break;
-			}
-			chunks.push(value);
-			loaded += value.byteLength;
-			opts.onProgress(loaded, total);
-		}
-		bytes = new Uint8Array(loaded);
-		let offset = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-	} else {
-		bytes = new Uint8Array(await res.arrayBuffer());
-	}
+	const file = await download(url, opts?.onProgress);
+	const bytes = new Uint8Array(await file.arrayBuffer());
 	const payload = await parseEpubOffThread(bytes);
 	await convex
 		.mutation(api.books.setSectionCount, {

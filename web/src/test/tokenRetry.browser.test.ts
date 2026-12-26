@@ -31,12 +31,17 @@ it("accepts a refusal as an answer", async () => {
 	expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
-it("does not retry other requests", async () => {
+it("tries other requests once, and says what went wrong", async () => {
 	fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
 	await expect(
 		fetchRetryingToken("https://auth.test/api/auth/sign-in/email"),
-	).rejects.toThrow("Failed to fetch");
+	).rejects.toThrow("Librium's server didn't answer.");
 	expect(fetchMock).toHaveBeenCalledTimes(1);
+	fetchMock.mockImplementation(neverAnswers);
+	const result = fetchRetryingToken("https://auth.test/api/auth/sign-in/email");
+	const outcome = expect(result).rejects.toThrow("Check your connection");
+	await vi.advanceTimersByTimeAsync(25_000);
+	await outcome;
 });
 
 // What a dead connection on a phone does: neither an answer nor an error.

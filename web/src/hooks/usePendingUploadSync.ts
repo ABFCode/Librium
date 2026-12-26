@@ -10,7 +10,10 @@ import {
 } from "react";
 import { db } from "../lib/db";
 import { importQueue } from "../lib/importQueue";
+import { ConnectionLostError } from "../lib/transfer";
 import { uploadBookAsset } from "../lib/uploadBookAsset";
+
+const RETRY_MS = 60_000;
 
 export function usePendingUploadSync(canSync: boolean) {
 	const syncDb = db;
@@ -31,6 +34,8 @@ export function usePendingUploadSync(canSync: boolean) {
 	const runningRef = useRef(false);
 	const [isRetrying, setIsRetrying] = useState(false);
 	const [lastError, setLastError] = useState<string | null>(null);
+	// Not refused, only not finished.
+	const [wasLost, setWasLost] = useState(false);
 
 	const run = useCallback(
 		async (force = false) => {
@@ -49,6 +54,7 @@ export function usePendingUploadSync(canSync: boolean) {
 			runningRef.current = true;
 			setIsRetrying(true);
 			setLastError(null);
+			setWasLost(false);
 			try {
 				for (const row of targets) {
 					attemptedRef.current.add(row.bookId);
@@ -63,6 +69,7 @@ export function usePendingUploadSync(canSync: boolean) {
 							updatedAt: Date.now(),
 						});
 						setLastError(message);
+						setWasLost(error instanceof ConnectionLostError);
 					}
 				}
 			} finally {
@@ -77,6 +84,15 @@ export function usePendingUploadSync(canSync: boolean) {
 	useEffect(() => {
 		void run();
 	}, [run]);
+
+	// And one now and then: bad Wi-Fi gets better without telling anyone.
+	useEffect(() => {
+		if (!wasLost || isRetrying) {
+			return;
+		}
+		const timer = window.setTimeout(() => void run(true), RETRY_MS);
+		return () => window.clearTimeout(timer);
+	}, [wasLost, isRetrying, run]);
 
 	// A real network transition is a fresh opportunity, independent of React
 	// query emissions (which may stay authenticated while the socket reconnects).

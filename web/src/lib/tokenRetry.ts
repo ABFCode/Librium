@@ -2,6 +2,9 @@ const TOKEN_RETRY_MS = 5_000;
 // On a phone a connection can die without a word, above all after the screen
 // was off, and a request on it is then never answered nor refused.
 const GIVE_UP_MS = 10_000;
+// Someone waits for these with a button they pressed. Trying a sign-in again is
+// up to them.
+const LONGEST_MS = 25_000;
 
 /** Whether Convex is waiting for its access token, to tell what is stuck. */
 export const tokenRequest = { isWaiting: false };
@@ -10,6 +13,7 @@ export const tokenRequest = { isWaiting: false };
 const fetchInTime = async (
 	input: RequestInfo | URL,
 	init?: RequestInit,
+	limit = GIVE_UP_MS,
 ): Promise<Response> => {
 	const controller = new AbortController();
 	const stop = () => controller.abort(init?.signal?.reason);
@@ -19,7 +23,7 @@ const fetchInTime = async (
 	init?.signal?.addEventListener("abort", stop);
 	const timer = setTimeout(
 		() => controller.abort(new DOMException("No answer", "TimeoutError")),
-		GIVE_UP_MS,
+		limit,
 	);
 	try {
 		const response = await fetch(input, { ...init, signal: controller.signal });
@@ -40,8 +44,8 @@ const fetchInTime = async (
 // a bad connection it reports "signed out" and never asks again, so sync stays
 // off until a reload. Keep trying until the server answers; Convex reports
 // "loading" meanwhile, which RequireAuth already handles. The session check gets
-// one try, because RequireAuth repeats it after an error. Every other auth
-// request goes through unchanged.
+// one try, because RequireAuth repeats it after an error. So does every other auth
+// request, and says what went wrong in words for whoever is waiting.
 export const fetchRetryingToken = async (
 	input: RequestInfo | URL,
 	init?: RequestInit,
@@ -52,7 +56,12 @@ export const fetchRetryingToken = async (
 		return fetchInTime(input, init);
 	}
 	if (!pathname.endsWith("/convex/token")) {
-		return fetch(input, init);
+		return fetchInTime(input, init, LONGEST_MS).catch((error: unknown) => {
+			throw new Error(
+				"Librium's server didn't answer. Check your connection and try again.",
+				{ cause: error },
+			);
+		});
 	}
 	tokenRequest.isWaiting = true;
 	try {

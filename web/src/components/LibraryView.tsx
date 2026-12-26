@@ -53,6 +53,7 @@ import {
 	STATUS_OPTIONS,
 	statusLabel,
 } from "../lib/status";
+import { download } from "../lib/transfer";
 import { BookCard, BookRow, type LibraryBook } from "./BookCard";
 import { CollectionPickerDialog } from "./CollectionPickerDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -891,13 +892,10 @@ export function Library() {
 				// Fetch to a blob: the download attribute is ignored on cross-origin
 				// URLs, so a direct link would save every book as the R2 key's
 				// basename ("book.epub"). A blob URL is same-origin and names cleanly.
-				const res = await fetch(url);
-				if (!res.ok) {
-					throw new Error("Download failed");
-				}
+				const file = await download(url);
 				// Bake the edited metadata (and replaced cover) into the exported
 				// file — falls back to the raw R2 copy if the rewrite can't run.
-				const raw = new Uint8Array(await res.arrayBuffer());
+				const raw = new Uint8Array(await file.arrayBuffer());
 				const rewritten = await rewriteEpubForExport(raw, bookId);
 				const blob = new Blob([rewritten], {
 					type: "application/epub+zip",
