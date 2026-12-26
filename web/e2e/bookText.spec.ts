@@ -64,6 +64,10 @@ test("line breaks, notes and repeated chapters", async ({ page }) => {
 	await expect(chapterLine(page)).toHaveAttribute("aria-valuetext", "Notes");
 	await expect.poll(() => topOf(page, "Note 30.")).toBeLessThan(160);
 	expect(await topOf(page, "Note 30.")).toBeGreaterThan(0);
+	// The text shifts a little by itself, as when a typeface arrives. That is no
+	// reason to take the way back away.
+	await text(page).evaluate((element) => element.scrollBy(0, 60));
+	await page.waitForTimeout(300);
 	await page.getByRole("button", { name: "Back to Rain" }).click();
 	await expect(chapterLine(page)).toHaveAttribute("aria-valuetext", "Rain");
 });
@@ -97,7 +101,19 @@ test("a book that is read again while it is open keeps the place", async ({
 			images: [],
 			sections: [
 				{ ...old[0], blocks: [], isEmpty: true },
-				{ ...old[0], orderIndex: 1, title: "Found chapter" },
+				{
+					...old[0],
+					orderIndex: 1,
+					title: "Found chapter",
+					// Each paragraph in three, as when line breaks are read as such.
+					blocks: old[0].blocks.flatMap((block: { inlines: object[] }) => [
+						block,
+						...["Two.", "Three."].map((words) => ({
+							kind: "paragraph",
+							inlines: [{ kind: "text", text: words }],
+						})),
+					]),
+				},
 				{ ...old[2] },
 			],
 		});
@@ -106,9 +122,10 @@ test("a book that is read again while it is open keeps the place", async ({
 		"aria-valuetext",
 		"Found chapter",
 	);
+	// The same part of the chapter, though the paragraphs count otherwise.
 	await expect
 		.poll(async () =>
 			Math.abs((await topOf(page, "Chapter one, paragraph 20.")) - before),
 		)
-		.toBeLessThan(4);
+		.toBeLessThan(200);
 });

@@ -45,6 +45,7 @@ import {
 	offsetOf,
 	type Place,
 	pageWidth,
+	settled,
 } from "../lib/readerAnchors";
 import type { ReaderStart } from "../lib/readerStart";
 import type { SearchMatch } from "../lib/searchScan";
@@ -118,7 +119,7 @@ const useMedia = (query: string) => {
 const lengthOf = (text: HTMLElement | null) =>
 	`${text?.scrollWidth} ${text?.scrollHeight}`;
 
-type Jump = { place: Place; isEnd?: boolean };
+type Jump = { place: Place & { sectionFraction?: number }; isEnd?: boolean };
 const CHAPTER_START: Jump = { place: { blockIndex: 0, fraction: 0 } };
 
 export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
@@ -323,6 +324,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// Where the view was put. Anywhere else, someone scrolled.
 	const putAt = useRef(0);
 	const hasMoved = useRef(false);
+	// Whether anyone has touched anything since. The text also shifts by itself,
+	// when its typeface or a picture above it arrives.
+	const isTouched = useRef(false);
 	// In pages: one is on its way to putAt.
 	const isTurning = useRef(false);
 	const [page, setPage] = useState({ index: 0, count: 1 });
@@ -379,17 +383,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	/** Puts the view at a place, without anyone having moved. */
 	const placeAt = useCallback(
-		({ place, isEnd }: Jump) => {
+		({ place: wanted, isEnd }: Jump) => {
 			const container = scroller.current;
 			if (!container) {
 				return;
 			}
+			const place = settled(container, wanted);
 			const count = countPages();
 			const width = pageWidth(container);
 			const offset = isEnd
 				? (count - 1) * width
 				: (anchorOffset(container, place) ?? 0);
 			isTurning.current = false;
+			isTouched.current = false;
 			moveTo(container, offset);
 			putAt.current = offsetOf(container);
 			barScroll.current = { last: putAt.current, turn: putAt.current };
@@ -619,6 +625,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 						place: {
 							blockIndex: effectiveProgress.blockIndex,
 							fraction: effectiveProgress.blockOffset,
+							sectionFraction: effectiveProgress.sectionFraction,
 						},
 					}
 				: CHAPTER_START,
@@ -662,6 +669,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const readBy = localBook?.parserVersion;
 	const wasReadBy = useRef(readBy);
 	const isRenewed = useRef(false);
+	const openSection = useRef(sectionId);
+	openSection.current = sectionId;
 	useEffect(() => {
 		const isNew = Boolean(wasReadBy.current && readBy);
 		const isOther = wasReadBy.current !== readBy;
@@ -670,25 +679,28 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			return;
 		}
 		void (async () => {
-			const renewed = await chaptersOf(bookId);
-			const index = openable(renewed, activeIndex);
+			const key = localSectionKey(bookId, activeIndex);
+			const index = openable(await chaptersOf(bookId), activeIndex);
+			const next = await getLocalBlocks(bookId, index);
+			// Someone may have gone on to another chapter, which is new already.
+			if (!next || openSection.current !== key) {
+				return;
+			}
 			if (index !== activeIndex) {
 				pendingJump.current = { place: held.current ?? CHAPTER_START.place };
 				setSectionId(localSectionKey(bookId, index));
 				return;
 			}
-			const next = await getLocalBlocks(bookId, index);
-			if (next && placedSection.current === localSectionKey(bookId, index)) {
-				isRenewed.current = true;
-				setBlocks(next as BlockPayload[]);
-			}
+			isRenewed.current = placedSection.current === key;
+			setBlocks(next as BlockPayload[]);
+			setLoadedSectionId(key);
 		})();
 	}, [readBy, bookId, activeIndex]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: when they are there
 	useLayoutEffect(() => {
-		if (isRenewed.current) {
+		if (isRenewed.current && held.current) {
 			isRenewed.current = false;
-			keepPlace();
+			placeAt({ place: held.current });
 		}
 	}, [blocks]);
 
@@ -809,6 +821,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			if (offset < 48) {
 				setAreBarsHidden(false);
 				bars.turn = offset;
+			} else if (!isTouched.current) {
+				bars.turn = offset;
 			} else if (offset > bars.last) {
 				bars.turn = Math.min(bars.turn, bars.last);
 				if (offset - bars.turn >= BAR_SCROLL) {
@@ -829,9 +843,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			saveSoon();
 		};
 		container.addEventListener("scroll", onScroll, { passive: true });
+		const onTouched = () => {
+			isTouched.current = true;
+		};
+		const inputs = ["wheel", "touchmove", "pointerdown", "keydown"];
+		for (const input of inputs) {
+			window.addEventListener(input, onTouched, { passive: true });
+		}
 		return () => {
 			window.clearTimeout(timer);
 			container.removeEventListener("scroll", onScroll);
+			for (const input of inputs) {
+				window.removeEventListener(input, onTouched);
+			}
 		};
 	}, [isScrollerThere, isPhone, hold, saveSoon, showLine, showPage]);
 

@@ -34,6 +34,8 @@ const styleOf = (declarations: string): Style => {
 	);
 };
 
+const MOST_CSS = 500_000;
+
 /** What each class says. A rule for something inside a class is left out. */
 const readClasses = (book: Book) => {
 	const classes = new Map<string, Style>();
@@ -41,10 +43,19 @@ const readClasses = (book: Book) => {
 		if (!/\.css$/i.test(name)) {
 			continue;
 		}
-		const css = book.openTextResource(name)?.slice(0, 500_000) ?? "";
-		for (const [, selectors, declarations] of css
+		const css = (book.openTextResource(name) ?? "")
+			.replace(/url\(\s*["']?data:[^)]*\)?/gi, "")
 			.replace(/\/\*[\s\S]*?\*\//g, "")
-			.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+			.slice(0, MOST_CSS);
+		// Not with one pattern for a whole rule, which takes very long to find that
+		// a broken file has none.
+		for (const rule of css.split("}")) {
+			const open = rule.lastIndexOf("{");
+			if (open < 0) {
+				continue;
+			}
+			const declarations = rule.slice(open + 1);
+			const selectors = rule.slice(rule.lastIndexOf("{", open - 1) + 1, open);
 			if (!/margin|text-align/i.test(declarations)) {
 				continue;
 			}

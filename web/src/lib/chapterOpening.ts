@@ -31,6 +31,13 @@ const holds = (text: string, part: string) =>
 const letters = (text: string) =>
 	text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
+/** "Run!" is said by someone, also in the chapter "Run". */
+const isSentence = (title: string, text: string) =>
+	/[.!?…"”’]$/.test(text) &&
+	!title.trim().endsWith(text.slice(-1)) &&
+	!isOnlyLabel(text) &&
+	letters(text) !== letters(title);
+
 /** Only its number, or all of it but that. */
 const isMostOf = (title: string, text: string) =>
 	holds(plain(title), plain(text)) &&
@@ -99,17 +106,21 @@ export const chapterOpening = (
 		const text = wordsOf(block);
 		const isHeading = block.kind === "heading";
 		// Many web novels have their title as an ordinary first line.
+		const line = plain(text);
+		const said = own.map((earlier) => plain(earlier.text)).join(" ");
 		const isTitleLine =
 			text.length <= LONGEST_NAME &&
-			(plain(text) === plain(title) ||
+			!isSentence(title, text) &&
+			(line === plain(title) ||
 				letters(text) === letters(title) ||
 				isOnlyLabel(text) ||
-				isMostOf(title, text) ||
+				(!said && isMostOf(title, text)) ||
 				["chapter", "episode"].includes(
 					plain(text).replace(` ${plain(title)}`, ""),
 				) ||
-				(own.length > 0 && holds(plain(title), plain(text))) ||
-				plain(text) === plain(listed.name) ||
+				// It goes on where the line above left off.
+				(said && holds(plain(title), `${said} ${line}`)) ||
+				line === plain(listed.name) ||
 				isWithin(title, text) ||
 				plain(chapterName(text).label ?? "") ===
 					plain(listed.label ?? listed.name));

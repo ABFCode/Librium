@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { nextChapter, openable } from "../lib/db";
 import { parseEpubToPayload } from "../lib/epub";
 import { DOT_PNG, payloadText } from "./corpusFixtures";
 
@@ -209,5 +210,42 @@ describe("chapters of a book", () => {
 		expect(payload.images.map((image) => image.href)).toEqual([
 			"pictures/map.png",
 		]);
+	});
+
+	it("leaves a text with its first entry when another stands far from it", () => {
+		const { payload, texts } = read({ a: chapter("One"), b: chapter("Two") }, [
+			["One", "a.xhtml"],
+			["", "a.xhtml"],
+			["Two", "b.xhtml"],
+			["Start reading", "a.xhtml"],
+		]);
+		expect(texts.map((text) => text.split("\n")[0])).toEqual([
+			"Chapter One",
+			"",
+			"Chapter Two",
+			"",
+		]);
+		const chapters = payload.sections;
+		expect([0, 1, 2, 3].map((i) => openable(chapters, i))).toEqual([
+			0, 0, 2, 0,
+		]);
+		expect(nextChapter(chapters, 0, 1)).toBe(2);
+	});
+
+	it("keeps the words around a list of chapters", () => {
+		const { payload, texts } = read(
+			{
+				list: `<p>For my mother.</p><h2>Contents</h2><p><img src="map.png"/></p>${["a", "b", "a", "b", "a"].map((n) => `<p><a href="${n}.xhtml">Chapter ${n}</a>, 12</p>`).join("")}`,
+				a: chapter("One"),
+				b: chapter("Two"),
+			},
+			[
+				["One", "a.xhtml"],
+				["Two", "b.xhtml"],
+			],
+		);
+		expect(texts[0]).toMatch(/^For my mother\./);
+		expect(texts[0]).not.toMatch(/Contents|Chapter a/);
+		expect(payload.images).toHaveLength(1);
 	});
 });

@@ -69,7 +69,17 @@ describe("inParagraphs", () => {
 			":, no less",
 		]);
 		expect(styles("***Both***")).toEqual(["bi:Both"]);
-		for (const plain of ["* * *", "***", "5 * 3 * 2", "* A note.", "word*"]) {
+		expect(styles("f*ck it, *now*")).toEqual([":f*ck it, ", "i:now"]);
+		for (const plain of [
+			"* * *",
+			"***",
+			"5 * 3 * 2",
+			"2*3*4",
+			"* A note.",
+			"word*",
+			"What the f*ck is this sh*t?",
+			"F**k you, you piece of s**t!",
+		]) {
 			expect(styles(plain)).toEqual([`:${plain}`]);
 		}
 	});

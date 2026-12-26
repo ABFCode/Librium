@@ -41,8 +41,10 @@ export type LocalSection = {
 	anchor?: string;
 	// How many blocks at its start come before the chapter itself.
 	front?: number;
-	// Nothing in it: only a name in the contents list.
+	// Nothing in it: only a name in the contents list, for another one's text or
+	// for a page the book doesn't have.
 	isEmpty?: boolean;
+	sameAs?: number;
 	// undefined = metadata-only row (blocks not cached on this device yet)
 	blocks?: unknown[];
 };
@@ -158,7 +160,7 @@ export type LocalPendingUpload = {
 
 export type Chapter = Pick<
 	LocalSection,
-	"title" | "orderIndex" | "front" | "isEmpty"
+	"title" | "orderIndex" | "front" | "isEmpty" | "sameAs"
 >;
 /** A book's chapters without their text, which is megabytes in a long novel. */
 export type LocalContents = {
@@ -400,6 +402,7 @@ type ImportedBook = {
 		anchor?: string;
 		front?: number;
 		isEmpty?: boolean;
+		sameAs?: number;
 		blocks: unknown[];
 	}[];
 	images: { href: string; blob: Blob; contentType?: string }[];
@@ -451,6 +454,10 @@ async function saveBook(
 				// a cover without a version for an old one.
 				...known,
 			});
+			// All of it at once, or not at all: it may be open, and an earlier copy can
+			// have had other chapters.
+			await targetDb.sections.where("bookId").equals(bookId).delete();
+			await targetDb.images.where("bookId").equals(bookId).delete();
 			await targetDb.sections.bulkPut(
 				input.sections.map((s) => ({ bookId, ...s })),
 			);
@@ -470,7 +477,8 @@ const asChapter = ({
 	orderIndex,
 	front,
 	isEmpty,
-}: Chapter): Chapter => ({ title, orderIndex, front, isEmpty });
+	sameAs,
+}: Chapter): Chapter => ({ title, orderIndex, front, isEmpty, sameAs });
 
 /** The nearest one on that side with something in it. */
 export const nextChapter = (
@@ -489,7 +497,8 @@ export const nextChapter = (
 /** The chapter to open for an entry of the list, which may be only a name. */
 export const openable = (chapters: Chapter[], index: number): number =>
 	chapters[index]?.isEmpty
-		? (nextChapter(chapters, index, 1) ??
+		? (chapters[index].sameAs ??
+			nextChapter(chapters, index, 1) ??
 			nextChapter(chapters, index, -1) ??
 			index)
 		: index;

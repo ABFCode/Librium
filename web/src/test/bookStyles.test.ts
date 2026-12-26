@@ -57,4 +57,14 @@ describe("what a book's own styles say", () => {
 			]),
 		).toEqual([{ align: "center" }, { align: "right" }, {}]);
 	});
+
+	it("a broken stylesheet takes no time", () => {
+		const from = performance.now();
+		const broken = `${css} @media print { .open { margin-top: 0 } } .x { src: url(data:font/woff;base64,${"A".repeat(600_000)}`;
+		expect(layouts(broken, [...body, line("sign")]).at(-1)).toEqual({
+			align: "center",
+		});
+		layouts(`.x { color: ${"red ".repeat(100_000)}`, body);
+		expect(performance.now() - from).toBeLessThan(1500);
+	});
 });
