@@ -647,7 +647,13 @@ export function Library() {
 	const progressByBookId = useMemo(() => {
 		const map = new Map<
 			string,
-			{ progress: number; sectionIndex: number; lastReadAt: number | null }
+			{
+				progress: number;
+				sectionIndex: number;
+				lastReadAt: number | null;
+				// Whether this device knows the exact place.
+				isOwn: boolean;
+			}
 		>();
 		const versions = new Map<string, number>();
 		for (const entry of progressEntries ?? []) {
@@ -655,6 +661,7 @@ export function Library() {
 			map.set(entry.bookId, {
 				progress: entry.progress,
 				sectionIndex: entry.lastSectionIndex,
+				isOwn: false,
 				lastReadAt: entry.lastReadAt ?? null,
 			});
 		}
@@ -666,6 +673,10 @@ export function Library() {
 		for (const p of localProgress ?? []) {
 			const version = versions.get(p.bookId);
 			if (version !== undefined && !p.dirty && p.syncedServerTime <= version) {
+				const known = map.get(p.bookId);
+				if (known) {
+					known.isOwn = p.syncedServerTime === version;
+				}
 				continue;
 			}
 			const total = counts.get(p.bookId) ?? 0;
@@ -674,6 +685,7 @@ export function Library() {
 				// userBooks.listByUser.
 				progress: bookProgress(p.sectionIndex, p.sectionFraction ?? 0, total),
 				sectionIndex: p.sectionIndex,
+				isOwn: true,
 				lastReadAt: p.editedAt,
 			});
 		}
@@ -778,7 +790,8 @@ export function Library() {
 	const placeOfBook = useCallback(
 		(bookId: string) => {
 			const saved = localProgress?.find((p) => p.bookId === bookId);
-			return saved?.sectionIndex === progressByBookId.get(bookId)?.sectionIndex
+			const known = progressByBookId.get(bookId);
+			return known?.isOwn && saved?.sectionIndex === known.sectionIndex
 				? saved && placeFrom(saved)
 				: undefined;
 		},
@@ -804,6 +817,10 @@ export function Library() {
 				progress: progressByBookId.get(book._id)?.progress ?? 0,
 				sectionIndex: progressByBookId.get(book._id)?.sectionIndex ?? 0,
 				place: placeOfBook(book._id),
+				sectionFraction:
+					(progressByBookId.get(book._id)?.progress ?? 0) *
+						(book.sectionCount ?? 0) -
+					(progressByBookId.get(book._id)?.sectionIndex ?? 0),
 			}));
 	}, [
 		books,

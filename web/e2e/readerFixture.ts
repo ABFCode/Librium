@@ -17,6 +17,10 @@ export const openNewBook = async (
 	await page.getByPlaceholder("Password").fill("e2e-password-123");
 	await page.getByRole("button", { name: "Create account" }).click();
 	await page.waitForURL("**/library", { timeout: 20_000 });
+	// Firefox takes the next address for an interruption until this one is there.
+	await expect(page.getByText("Your library starts here")).toBeVisible({
+		timeout: 20_000,
+	});
 	await page.goto("/import");
 	await page.locator('input[type="file"][accept*="epub"]').setInputFiles({
 		name: `${slug}.epub`,

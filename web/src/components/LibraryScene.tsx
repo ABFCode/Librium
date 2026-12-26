@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
-import { chapterAt } from "../lib/chapters";
+import { blockAtShare, chapterAt } from "../lib/chapters";
 import { db } from "../lib/db";
 import {
 	chapterSeen,
@@ -18,7 +18,9 @@ export type SceneBook = {
 	book: LibraryBook;
 	progress: number;
 	sectionIndex: number;
+	// Unless the last word came from another device: then only how far that was.
 	place?: Place;
+	sectionFraction?: number;
 };
 
 type LibrarySceneProps = {
@@ -54,16 +56,22 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 	}, [first]);
 	// The real names of the chapters, for books this device has. All of them, so
 	// that none appears late when another book is picked.
-	const places = (books ?? []).map(({ book, sectionIndex, place }) => ({
-		bookId: book._id,
-		sectionIndex,
-		blockIndex: place?.blockIndex,
-	}));
+	const places = (books ?? []).map(
+		({ book, sectionIndex, sectionFraction = 0, place }) => ({
+			bookId: book._id,
+			sectionIndex,
+			blockIndex: place?.blockIndex,
+			share: sectionFraction,
+		}),
+	);
 	useLiveQuery(async () => {
 		const contents = await db.contents.bulkGet(places.map((p) => p.bookId));
-		for (const [i, { bookId, sectionIndex, blockIndex }] of places.entries()) {
+		for (const [i, place] of places.entries()) {
+			const { bookId, sectionIndex, share } = place;
 			const chapters = contents[i]?.chapters ?? [];
-			const index = chapterAt(chapters, sectionIndex, blockIndex);
+			const block =
+				place.blockIndex ?? blockAtShare(chapters, sectionIndex, share);
+			const index = chapterAt(chapters, sectionIndex, block);
 			if (index >= 0) {
 				sawChapter(bookId, {
 					sectionIndex,

@@ -275,6 +275,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	);
 	const active = sections?.[activeIndex];
 	const orderIndex = active?.orderIndex ?? 0;
+	// The same, also while the list of chapters is being replaced.
+	const goal = useRef(active);
+	goal.current = active ?? goal.current;
 	const shownIndex =
 		sections?.findIndex((section) => section._id === shownId) ?? -1;
 	const blocks = text?.blocks ?? NO_BLOCKS;
@@ -306,7 +309,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					.flatMap((block) => block.inlines ?? [])
 					.flatMap(({ kind, src }) => (kind === "image" && src ? [src] : [])),
 			},
-			sheets: sheetsOf(blocks, from, to, lines.hasPause),
+			sheets: sheetsOf(blocks, { from, to, whole: end }, lines.hasPause),
 			shown: [...blocks.keys()].filter(
 				(i) => !lines.blank.has(i) && (i < start || i >= end),
 			),
@@ -345,6 +348,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// For what runs outside of a render.
 	const latest = useRef({
+		text,
+		goal: goal.current,
 		range,
 		sheets,
 		firstSheet,
@@ -356,6 +361,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		saved: effectiveProgress,
 	});
 	latest.current = {
+		text,
+		goal: goal.current,
 		range,
 		sheets,
 		firstSheet,
@@ -488,6 +495,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			style.fontSize,
 			style.lineHeight,
 			style.fontFamily,
+			text.className,
 			perPage,
 		].join();
 		if (pageCounts.current.layout !== layout) {
@@ -716,10 +724,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	);
 	const turn = useCallback(
 		(by: 1 | -1) => {
+			const { range, sheets, firstSheet, lastSheet } = latest.current;
+			// The next one is on its way, and this text no longer the one to turn.
+			if (!isLoaded && !(range.hasStart && range.hasEnd)) {
+				return;
+			}
 			const wanted = page.index + by;
 			const count = countPages();
 			setAreBarsHidden(true);
-			const { range, sheets, firstSheet, lastSheet } = latest.current;
 			const start = sheets.starts[by > 0 ? lastSheet + 1 : firstSheet];
 			if (wanted >= count && !range.hasEnd) {
 				goWithin({ place: { blockIndex: start, fraction: 0 } });
@@ -743,6 +755,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			page.index,
 			next,
 			previous,
+			isLoaded,
 			goTo,
 			goWithin,
 			saveSoon,
@@ -928,36 +941,60 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		if (!isNew || !isOther || !openSection.current) {
 			return;
 		}
+		let isGone = false;
 		void (async () => {
-			const key = openSection.current;
-			const place =
-				placedSection.current === key && held.current
-					? held.current
-					: { blockIndex: latest.current.range.from, fraction: 0 };
-			const chapters = await chaptersOf(bookId);
-			const index = chapterAt(
-				chapters,
-				latest.current.orderIndex,
-				place.blockIndex,
-			);
-			const next =
-				chapters[index] &&
-				(await getLocalBlocks(bookId, chapters[index].orderIndex));
-			// Someone may have gone on to another chapter, which is new already.
-			if (!next || openSection.current !== key) {
+			// Someone may go on to another chapter meanwhile. Then once more for that.
+			while (!isGone && openSection.current) {
+				const key = openSection.current;
+				const { text, goal } = latest.current;
+				const placed = () =>
+					placedSection.current === key && !pendingJump.current
+						? held.current
+						: null;
+				// Where a jump or a saved place leads, when that isn't on the page yet.
+				const open = placed() ? text?.chapter : goal;
+				if (!open) {
+					return;
+				}
+				const block = () =>
+					(placed() ?? pendingJump.current?.place)?.blockIndex ??
+					open.from ??
+					0;
+				const chapters = await chaptersOf(bookId);
+				const next = await getLocalBlocks(bookId, open.orderIndex);
+				const index = chapterAt(chapters, open.orderIndex, block());
+				const found = chapters[index];
+				if (isGone || !found) {
+					return;
+				}
+				// An entry that is only a name now, for the text of another one.
+				const blocks =
+					found.orderIndex === open.orderIndex
+						? next
+						: await getLocalBlocks(bookId, found.orderIndex);
+				if (!blocks) {
+					return;
+				}
+				if (openSection.current !== key) {
+					continue;
+				}
+				const chapter = withKey(bookId, found);
+				const place = placed();
+				if (place) {
+					pendingJump.current = { place };
+				}
+				if (followedSection.current === key) {
+					followedSection.current = chapter._id;
+				}
+				setDrawn({ id: chapter._id, block: block(), up: 0, down: 0 });
+				setText({ chapter, blocks: blocks as BlockPayload[] });
+				setSectionId(chapter._id);
 				return;
 			}
-			const chapter = withKey(bookId, chapters[index]);
-			pendingJump.current = { place };
-			setDrawn({
-				id: chapter._id,
-				block: place.blockIndex,
-				up: 0,
-				down: 0,
-			});
-			setText({ chapter, blocks: next as BlockPayload[] });
-			setSectionId(chapter._id);
 		})();
+		return () => {
+			isGone = true;
+		};
 	}, [readBy, bookId]);
 
 	const isScrollerThere = effectiveProgress !== undefined || !sectionId;
@@ -1073,14 +1110,6 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				putAt.current = offset;
 				hold(findAnchor(container, offset, latest.current.range));
 			}
-			// At once when there is hardly any left, or else when it is quiet.
-			const below = container.scrollHeight - offset - container.clientHeight;
-			window.clearTimeout(timer);
-			if (Math.min(offset, below) < container.clientHeight) {
-				grow();
-			} else {
-				timer = window.setTimeout(grow, 120);
-			}
 			const bars = barScroll.current;
 			if (offset < 48) {
 				setAreBarsHidden(false);
@@ -1105,6 +1134,15 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			}
 			bars.last = offset;
 			saveSoon();
+			// At once when there is hardly any left, or else when it is quiet. Last,
+			// because it moves the view.
+			const below = container.scrollHeight - offset - container.clientHeight;
+			window.clearTimeout(timer);
+			if (Math.min(offset, below) < container.clientHeight) {
+				grow();
+			} else {
+				timer = window.setTimeout(grow, 120);
+			}
 		};
 		container.addEventListener("scroll", onScroll, { passive: true });
 		const onTouched = () => {
@@ -1251,6 +1289,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				(event.key === "End" && !range.hasEnd)
 			) {
 				event.preventDefault();
+				if (!isLoaded) {
+					return;
+				}
 				const isEnd = event.key === "End";
 				const blockIndex = isEnd ? range.to - 1 : range.from;
 				goWithin({ place: { blockIndex, fraction: 0 }, isEnd });
@@ -1275,6 +1316,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		turn,
 		showPage,
 		page.count,
+		isLoaded,
 		goTo,
 		goWithin,
 		saveSoon,
@@ -1899,6 +1941,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 						fontSize={fontSize}
 						layout={layout}
 						onLayout={(next) => {
+							if (next === layout) {
+								return;
+							}
 							setLayout(next);
 							// Pages have one sheet at a time, the one with the place.
 							const block = held.current?.blockIndex ?? from;
