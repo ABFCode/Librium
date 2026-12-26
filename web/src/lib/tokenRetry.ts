@@ -40,6 +40,60 @@ const fetchInTime = async (
 	}
 };
 
+// Browsers send all requests to a server over one line, also after that has died,
+// and Firefox only notices after a minute. Trying again, or loading the page
+// again, uses the dead one. But there is another line for requests with cookies,
+// which the server allows as well. It gets none: they are not of the kind that a
+// browser keeps or sends from another site.
+const HEDGE_MS = 3_000;
+type Line = "omit" | "include";
+const otherLine = (line: Line): Line => (line === "omit" ? "include" : "omit");
+// The one that answered last.
+let line: Line = "omit";
+
+const isTimeout = (error: unknown) =>
+	error instanceof DOMException && error.name === "TimeoutError";
+
+/** Asks on the other line as well when there is no answer soon. Only to read. */
+const fetchEitherWay = (
+	input: RequestInfo | URL,
+	init?: RequestInit,
+): Promise<Response> =>
+	new Promise((resolve, reject) => {
+		const usual = line;
+		const other = otherLine(usual);
+		const loser = new AbortController();
+		const { signal } = loser;
+		init?.signal?.addEventListener("abort", () =>
+			loser.abort(init.signal?.reason),
+		);
+		const answered = (by: Line) => (response: Response) => {
+			line = by;
+			clearTimeout(timer);
+			resolve(response);
+			loser.abort();
+		};
+		let second: Promise<void> | undefined;
+		const timer = setTimeout(() => {
+			second = fetchInTime(input, { ...init, signal, credentials: other }).then(
+				answered(other),
+			);
+			second.catch(() => {});
+		}, HEDGE_MS);
+		fetchInTime(input, { ...init, signal, credentials: usual }).then(
+			answered(usual),
+			(error: unknown) => {
+				if (isTimeout(error) && second) {
+					second.catch(() => reject(error));
+				} else {
+					// Offline, or not wanted any more.
+					clearTimeout(timer);
+					reject(error);
+				}
+			},
+		);
+	});
+
 // Convex asks for its access token once per session. If that request is lost to
 // a bad connection it reports "signed out" and never asks again, so sync stays
 // off until a reload. Keep trying until the server answers; Convex reports
@@ -53,21 +107,26 @@ export const fetchRetryingToken = async (
 	const url = input instanceof Request ? input.url : String(input);
 	const { pathname } = new URL(url, window.location.href);
 	if (pathname.endsWith("/get-session")) {
-		return fetchInTime(input, init);
+		return fetchEitherWay(input, init);
 	}
 	if (!pathname.endsWith("/convex/token")) {
-		return fetchInTime(input, init, LONGEST_MS).catch((error: unknown) => {
-			throw new Error(
-				"Librium's server didn't answer. Check your connection and try again.",
-				{ cause: error },
-			);
-		});
+		return fetchInTime(input, { ...init, credentials: line }, LONGEST_MS).catch(
+			(error: unknown) => {
+				if (isTimeout(error)) {
+					line = otherLine(line);
+				}
+				throw new Error(
+					"Librium's server didn't answer. Check your connection and try again.",
+					{ cause: error },
+				);
+			},
+		);
 	}
 	tokenRequest.isWaiting = true;
 	try {
 		for (;;) {
 			try {
-				const response = await fetchInTime(input, init);
+				const response = await fetchEitherWay(input, init);
 				if (response.status < 500) {
 					return response;
 				}
