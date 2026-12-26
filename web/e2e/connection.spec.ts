@@ -1,0 +1,111 @@
+import { type AddressInfo, createServer } from "node:net";
+import { expect, type Page, test } from "@playwright/test";
+import { openNewBook } from "./readerFixture";
+
+// A phone's connection can die without a word: requests are neither answered
+// nor refused. What the page does then, and what it reports about it.
+
+const note = (page: Page) =>
+	page.locator("header").getByRole("button", { name: "Not connected" });
+
+type Report = { problems: { kind: string; title: string; detail: string }[] };
+const watchReports = async (page: Page) => {
+	const bodies: string[] = [];
+	await page.route("**/device-log", async (route) => {
+		const body = route.request().postData();
+		if (body) {
+			bodies.push(body);
+		}
+		await route.fulfill({
+			status: 204,
+			headers: {
+				"access-control-allow-origin": "*",
+				"access-control-allow-headers": "content-type, better-auth-cookie",
+			},
+		});
+	});
+	return {
+		bodies,
+		problems: () =>
+			bodies.flatMap((body) => (JSON.parse(body) as Report).problems),
+	};
+};
+
+test("a lost request for the token is made again", async ({ page }) => {
+	test.setTimeout(90_000);
+	await openNewBook(page, "Lost Token");
+	let asked = 0;
+	await page.route("**/convex/token", (route) => {
+		asked += 1;
+		// The first is never answered.
+		return asked === 1 ? undefined : route.continue();
+	});
+	await page.goto("/admin");
+	await expect(
+		page.getByText("This page is only for the site owner."),
+	).toBeVisible({ timeout: 30_000 });
+	expect(asked).toBeGreaterThan(1);
+	await expect(note(page)).toHaveCount(0);
+});
+
+test("a live connection that never opens is explained and reported, and books still open", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	const title = "Blocked Connection";
+	await openNewBook(page, title);
+	const reports = await watchReports(page);
+	// Takes every connection and says nothing. A mocked one would count as open.
+	let tries = 0;
+	const silent = createServer((socket) => {
+		tries += 1;
+		socket.on("error", () => {});
+	});
+	await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+	silent.unref();
+	await page.addInitScript(
+		(port) => {
+			const Real = window.WebSocket;
+			window.WebSocket = class extends Real {
+				constructor(url: string | URL, protocols?: string | string[]) {
+					super(
+						String(url).endsWith("/sync") ? `ws://127.0.0.1:${port}` : url,
+						protocols,
+					);
+				}
+			};
+		},
+		(silent.address() as AddressInfo).port,
+	);
+	await page.goto("/admin");
+	await expect(page.getByText(/An ad blocker, a VPN/)).toBeVisible({
+		timeout: 20_000,
+	});
+	// Given up and tried again, long before the minute Convex would take.
+	await expect.poll(() => tries, { timeout: 15_000 }).toBeGreaterThan(1);
+	await page.goto("/library");
+	await expect(note(page)).toBeVisible({ timeout: 20_000 });
+	await note(page).click();
+	await expect(
+		page.getByRole("dialog").getByText(/An ad blocker, a VPN/),
+	).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect
+		.poll(() => reports.problems().find((p) => p.kind === "connection"))
+		.toMatchObject({
+			title: "The live connection doesn't open, though its server answers",
+			detail: expect.stringContaining("Server answers a plain request: yes"),
+		});
+
+	await page
+		.locator(".book-card", { hasText: title })
+		.getByRole("link")
+		.first()
+		.click();
+	await expect(page.locator(".reader-main-scroll")).toContainText(
+		"Chapter one, paragraph 2",
+	);
+	for (const body of reports.bodies) {
+		expect(body).not.toMatch(/Blocked|test\.local|paragraph|session_token/i);
+	}
+});

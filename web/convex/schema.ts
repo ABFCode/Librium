@@ -252,6 +252,8 @@ const siteSettings = defineTable({
 	limitsOn: v.optional(v.boolean()),
 	freeLimitBytes: v.optional(v.number()),
 	supporterLimitBytes: v.optional(v.number()),
+	// Whether everyone's devices report faults. Until then only the owner's do.
+	reportsFromAll: v.optional(v.boolean()),
 	updatedAt: v.number(),
 });
 
@@ -329,6 +331,8 @@ const adminLog = defineTable({
 		v.literal("signedOut"),
 		v.literal("twoStepOff"),
 		v.literal("deleted"),
+		v.literal("reportsFromAll"),
+		v.literal("reportsFromOwner"),
 		v.literal("signupsOpened"),
 		v.literal("signupsClosed"),
 		v.literal("limitsChanged"),
@@ -360,7 +364,7 @@ const storageDays = defineTable({
 
 // When each daily job last finished, so the admin page notices one that stops.
 const jobRuns = defineTable({
-	name: v.union(v.literal("files"), v.literal("emails")),
+	name: v.union(v.literal("files"), v.literal("emails"), v.literal("reports")),
 	finishedAt: v.number(),
 	note: v.string(),
 }).index("by_name", ["name"]);
@@ -381,7 +385,77 @@ const accountUsage = defineTable({
 	addedDays: v.array(v.object({ day: v.number(), count: v.number() })),
 }).index("by_user", ["userId"]);
 
+export const problemKind = v.union(
+	// An error nobody expected.
+	v.literal("crash"),
+	// The live connection doesn't start or stays away.
+	v.literal("connection"),
+	v.literal("sync"),
+	// Opening, reading or adding a book.
+	v.literal("book"),
+	v.literal("slow"),
+);
+
+export const timingName = v.union(
+	v.literal("start"),
+	v.literal("connect"),
+	v.literal("openBook"),
+	v.literal("chapter"),
+);
+
+// Something that goes wrong on devices, once, however often it happens. See
+// deviceLog.ts.
+const deviceProblems = defineTable({
+	// The kind and title without numbers, so that repeats find each other.
+	key: v.string(),
+	kind: problemKind,
+	title: v.string(),
+	count: v.number(),
+	firstAt: v.number(),
+	lastAt: v.number(),
+	browsers: v.array(v.string()),
+	// Installation ids, up to a limit.
+	devices: v.array(v.string()),
+	fixedAt: v.optional(v.number()),
+})
+	.index("by_key", ["key"])
+	.index("by_last", ["lastAt"]);
+
+// One time it happened. Deleted after a month, and with the account.
+const deviceReports = defineTable({
+	problemId: v.id("deviceProblems"),
+	// The device's own id for it: a report whose answer got lost is sent again.
+	reportId: v.string(),
+	externalId: v.optional(v.string()),
+	deviceId: v.string(),
+	deviceKind: v.string(),
+	browser: v.string(),
+	version: v.string(),
+	page: v.string(),
+	detail: v.string(),
+	// What was done before, and how long before (ms).
+	steps: v.array(v.object({ before: v.number(), what: v.string() })),
+	happenedAt: v.number(),
+})
+	.index("by_problem", ["problemId", "happenedAt"])
+	.index("by_device", ["deviceId"])
+	.index("by_external_id", ["externalId"]);
+
+// Totals per UTC day and browser, kept for good. Nothing in them says whose.
+const deviceDays = defineTable({
+	day: v.number(),
+	browser: v.string(),
+	// "requests" counts everything that came in, for the daily limit.
+	name: v.union(timingName, problemKind, v.literal("requests")),
+	count: v.number(),
+	// Only for times: how many fell in each range. See speed.ts.
+	ranges: v.optional(v.array(v.number())),
+}).index("by_day", ["day", "browser", "name"]);
+
 export default defineSchema({
+	deviceProblems,
+	deviceReports,
+	deviceDays,
 	siteSettings,
 	accountUsage,
 	storageDays,

@@ -56,6 +56,7 @@ export const ColumnChart = ({
 	columns,
 	isLoading,
 	formatValue,
+	formatTick,
 }: {
 	title: string;
 	// The whole period in one number, above the chart.
@@ -65,6 +66,8 @@ export const ColumnChart = ({
 	columns: Column[];
 	isLoading: boolean;
 	formatValue: (value: number) => string;
+	// The axis, where a plain number doesn't say enough.
+	formatTick?: (value: number) => string;
 }) => {
 	const [isTable, setIsTable] = useState(false);
 	const [active, setActive] = useState<number | null>(null);
@@ -134,14 +137,16 @@ export const ColumnChart = ({
 				</div>
 			) : (
 				<div className="flex gap-2">
-					<div className="relative h-40 w-6 shrink-0 text-right text-[11px] tabular-nums text-[var(--muted-2)]">
+					<div
+						className={`relative h-40 ${formatTick ? "w-9" : "w-6"} shrink-0 whitespace-nowrap text-right text-[11px] tabular-nums text-[var(--muted-2)]`}
+					>
 						{ticks.map((tick) => (
 							<span
 								key={tick}
 								className="absolute right-0 translate-y-1/2 leading-none"
 								style={{ bottom: `${(tick / top) * 100}%` }}
 							>
-								{tick.toLocaleString()}
+								{formatTick?.(tick) ?? tick.toLocaleString()}
 							</span>
 						))}
 					</div>

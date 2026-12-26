@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -7,7 +7,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Note that a daily job got to its end. One that fails never gets here. */
 export const finishJob = async (
 	ctx: MutationCtx,
-	name: "files" | "emails",
+	name: Doc<"jobRuns">["name"],
 	note: string,
 ): Promise<void> => {
 	const run = { name, note, finishedAt: Date.now() };

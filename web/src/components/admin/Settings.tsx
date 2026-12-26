@@ -21,6 +21,7 @@ export const Settings = ({ status }: { status: SiteStatus | undefined }) => {
 		<div className="grid items-start gap-4 md:grid-cols-2">
 			<div className="space-y-4">
 				<SignUps status={status} />
+				<ErrorReports status={status} />
 				<Setup status={status} />
 			</div>
 			<div className="space-y-4">
@@ -180,6 +181,52 @@ const Setup = ({ status }: { status: SiteStatus }) => {
 					</li>
 				) : null}
 			</ul>
+		</Card>
+	);
+};
+
+const ErrorReports = ({ status }: { status: SiteStatus }) => {
+	const setReportsFromAll = useMutation(api.adminPanel.setReportsFromAll);
+	const { run, isBusy } = useRun();
+	const [isConfirming, setIsConfirming] = useState(false);
+	const change = (isOn: boolean) => {
+		setIsConfirming(false);
+		void run(async () => {
+			await setReportsFromAll({ isOn });
+			return isOn
+				? "Everyone's devices report problems now."
+				: "Only your devices report problems now.";
+		});
+	};
+	return (
+		<Card
+			title="Error reports from everyone"
+			aside={
+				<span className="flex items-center gap-2.5 text-sm text-[var(--muted-2)]">
+					{status.reportsFromAll ? "On" : "Off"}
+					<Switch
+						label="Error reports from everyone"
+						isOn={status.reportsFromAll}
+						isDisabled={isBusy}
+						onChange={(isOn) => (isOn ? setIsConfirming(true) : change(false))}
+					/>
+				</span>
+			}
+		>
+			<p className="text-sm text-[var(--muted)]">
+				{status.reportsFromAll
+					? "Problems and speed on everyone's devices are under Errors."
+					: "Only problems and speed on your own devices are under Errors."}
+			</p>
+			{isConfirming ? (
+				<ConfirmDialog
+					title="Collect from everyone?"
+					message="The privacy policy promises people an email before their data is used in a new way. Have you told everyone who has an account?"
+					confirmLabel="Yes, turn it on"
+					onConfirm={() => change(true)}
+					onCancel={() => setIsConfirming(false)}
+				/>
+			) : null}
 		</Card>
 	);
 };

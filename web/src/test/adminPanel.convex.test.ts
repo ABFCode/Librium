@@ -112,6 +112,7 @@ const calls: Record<
 		who: ReturnType<typeof as> | T,
 		id: string,
 		noteId: Id<"accountNotes">,
+		problemId: Id<"deviceProblems">,
 	) => Promise<unknown>
 > = {
 	siteStatus: (who) => who.query(api.adminPanel.siteStatus),
@@ -120,6 +121,14 @@ const calls: Record<
 	listEmails: (who) => who.query(api.adminPanel.listEmails, page),
 	listActions: (who) => who.query(api.adminPanel.listActions, page),
 	accountDetail: (who, id) => who.query(api.adminPanel.accountDetail, { id }),
+	listProblems: (who) => who.query(api.adminPanel.listProblems),
+	listReports: (who, _id, _noteId, problemId) =>
+		who.query(api.adminPanel.listReports, { problemId }),
+	setProblemFixed: (who, _id, _noteId, problemId) =>
+		who.mutation(api.adminPanel.setProblemFixed, { problemId, isFixed: true }),
+	deviceSpeed: (who) => who.query(api.adminPanel.deviceSpeed),
+	setReportsFromAll: (who) =>
+		who.mutation(api.adminPanel.setReportsFromAll, { isOn: true }),
 	setStorageLimits: (who) =>
 		who.mutation(api.adminPanel.setStorageLimits, {
 			isOn: false,
@@ -207,21 +216,37 @@ describe("who gets in", () => {
 				createdAt: 1,
 			}),
 		);
+		const problemId = await t.run((ctx) =>
+			ctx.db.insert("deviceProblems", {
+				key: "crash:x",
+				kind: "crash",
+				title: "x",
+				count: 1,
+				firstAt: 1,
+				lastAt: 1,
+				browsers: [],
+				devices: [],
+			}),
+		);
 		const refusal = /Only the site owner/;
-		await expect(calls[name](t, id, noteId)).rejects.toThrow(refusal);
+		await expect(calls[name](t, id, noteId, problemId)).rejects.toThrow(
+			refusal,
+		);
 		await expect(
-			calls[name](as(t, "bob@test.local"), id, noteId),
+			calls[name](as(t, "bob@test.local"), id, noteId, problemId),
 		).rejects.toThrow(refusal);
 		// Right address, never confirmed.
-		await expect(calls[name](as(t, ADMIN, false), id, noteId)).rejects.toThrow(
-			refusal,
-		);
+		await expect(
+			calls[name](as(t, ADMIN, false), id, noteId, problemId),
+		).rejects.toThrow(refusal);
 		// No admin configured: nobody is one, whatever their address.
 		vi.stubEnv("ADMIN_EMAIL", "");
-		await expect(calls[name](as(t, ADMIN), id, noteId)).rejects.toThrow(
+		await expect(
+			calls[name](as(t, ADMIN), id, noteId, problemId),
+		).rejects.toThrow(refusal);
+		await expect(calls[name](as(t, ""), id, noteId, problemId)).rejects.toThrow(
 			refusal,
 		);
-		await expect(calls[name](as(t, ""), id, noteId)).rejects.toThrow(refusal);
 
 		// And nothing happened.
 		vi.stubEnv("ADMIN_EMAIL", ADMIN);
@@ -231,6 +256,10 @@ describe("who gets in", () => {
 		for (const table of ["adminLog", "suspensions", "accountLimits"] as const) {
 			expect(await t.run((ctx) => ctx.db.query(table).collect())).toEqual([]);
 		}
+		const [problem] = await t.run((ctx) =>
+			ctx.db.query("deviceProblems").collect(),
+		);
+		expect(problem.fixedAt).toBeUndefined();
 		expect(sent).toEqual([]);
 		const { page: accounts } = await as(t, ADMIN).query(
 			api.adminPanel.listAccounts,

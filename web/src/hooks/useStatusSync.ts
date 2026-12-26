@@ -133,9 +133,9 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 							}
 						});
 					settleSync();
-				} catch {
+				} catch (err) {
 					// Offline or transient — retried on the next edit or reconnect.
-					retrySync();
+					retrySync(err);
 				}
 			}
 		};

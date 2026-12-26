@@ -393,6 +393,30 @@ test("the owner runs the site from the admin page and nobody else can", async ({
 	await expect(
 		owner.getByText(`You signed ${reader} out everywhere`),
 	).toBeVisible();
+
+	// A fault on the owner's own device ends up under Errors, once however often.
+	await owner.evaluate(
+		(title) => {
+			for (let i = 0; i < 2; i++) {
+				window.dispatchEvent(
+					new ErrorEvent("error", { error: new TypeError(title) }),
+				);
+			}
+		},
+		`Fault ${"x".repeat(stamp % 9)}y`,
+	);
+	await tab("Errors");
+	const fault = owner
+		.getByRole("region", { name: "Problems" })
+		.getByRole("listitem")
+		.filter({ hasText: `TypeError: Fault ${"x".repeat(stamp % 9)}y` });
+	await expect(fault).toContainText(/on Linux/, { timeout: 20_000 });
+	await fault.getByRole("button", { name: /TypeError/ }).click();
+	await expect(fault.getByRole("link", { name: admin })).toBeVisible();
+	await expect(fault).toContainText("Connected");
+	await fault.getByRole("button", { name: "Mark as fixed" }).click();
+	await expect(fault).toHaveCount(0);
+	await expect(owner.getByRole("region", { name: "By browser" })).toBeVisible();
 	await tab("Accounts");
 
 	// Going back from an account finds the same list.

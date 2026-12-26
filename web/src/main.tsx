@@ -5,6 +5,8 @@ import ReactDOM from "react-dom/client";
 import { router } from "./router";
 
 import "./styles.css";
+import { authClient } from "./lib/auth-client";
+import { reportCrash, startDeviceLog } from "./lib/deviceLog";
 import { applyInitialSky } from "./lib/sky";
 import { allowCutShortFades } from "./lib/softChange";
 
@@ -19,10 +21,19 @@ registerSW({ immediate: true });
 
 applyInitialSky();
 allowCutShortFades();
+startDeviceLog(router, () => authClient.getCookie());
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
 	throw new Error("Root element #root not found");
 }
 
-ReactDOM.createRoot(rootElement).render(<RouterProvider router={router} />);
+// Passing these replaces what React would have printed.
+const onError = (error: unknown) => {
+	console.error(error);
+	reportCrash(error);
+};
+ReactDOM.createRoot(rootElement, {
+	onCaughtError: onError,
+	onUncaughtError: onError,
+}).render(<RouterProvider router={router} />);

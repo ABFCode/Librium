@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **A lost connection no longer hangs forever.** On a phone a request can get lost without an error. Signing in to sync then waited for it until the next reload, with nothing on the screen but grey lines. Now it gives up after 10 seconds and tries again.
+- **Librium says when it isn't connected.** After 10 seconds "Not connected" appears at the top, and a tap on it says what is stuck and what may help. The admin page says so too.
+- **Problems and slow moments are recorded.** The admin page has a new tab, Errors: what went wrong on which kind of device, what led up to it, and how long starting, connecting, opening a book and changing chapter take in each browser. Reports hold no titles or text and are deleted after 30 days. Only the owner's devices send them until it is turned on for everyone.
+
 ## 0.23.1 - 2026-12-25
 - **Only the text moves on a phone.** With the browser's address bar showing, the whole reader could be dragged up a little, in Pages and in Scroll. Pulling down at the start of a chapter no longer reloads the page either.
 - **Nothing is cut off at the bottom of the reader.** The lines with the chapter and the time left were missing when you opened a book after scrolling down in the Library, because the address bar was gone by then.

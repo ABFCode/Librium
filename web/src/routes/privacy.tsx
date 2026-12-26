@@ -62,6 +62,15 @@ function PrivacyPage() {
 						browsers, on a page that doesn't show which books you have.
 					</p>
 					<p>
+						<strong>Problems and speed:</strong> when something goes wrong or
+						takes very long, the app reports the error, the page, your browser,
+						the app's version, and the last few steps, such as opening a book,
+						with your account. It never includes titles, text, file names, or
+						passwords. These reports are deleted after 30 days. How long things
+						take is only kept as totals per day and browser, with nothing that
+						says whose they are.
+					</p>
+					<p>
 						<strong>In your browser:</strong> your books, so that reading works
 						offline, and what keeps you signed in. Deleting books there never
 						deletes your cloud copy.
@@ -93,9 +102,9 @@ function PrivacyPage() {
 						How long, and your choices
 					</h2>
 					<p>
-						Everything stays until you delete it or your account goes. Deleting
-						a book removes it and its files everywhere, immediately. You can
-						export every book as an EPUB at any time.
+						Everything else stays until you delete it or your account goes.
+						Deleting a book removes it and its files everywhere, immediately.
+						You can export every book as an EPUB at any time.
 					</p>
 					<p>
 						Write to <a href="mailto:hello@librium.dev">hello@librium.dev</a> to

@@ -28,3 +28,7 @@ export const readSignupsOpen = async (ctx: QueryCtx): Promise<boolean> => {
 // True on real (cloud) deployments; false for local/dev. Used to enable auth
 // rate limiting only where it matters, so local testing isn't throttled.
 export const isDeployedInstance = !isLocalDeployment && !isLocalConvex;
+
+/** The site owner's address. Unset means there is none. See adminPanel.ts. */
+export const adminEmail = (): string | undefined =>
+	process.env.ADMIN_EMAIL?.trim().toLowerCase() || undefined;

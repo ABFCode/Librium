@@ -19,6 +19,7 @@ export const ADMIN_TABS = [
 	{ key: "accounts", label: "Accounts" },
 	{ key: "storage", label: "Storage" },
 	{ key: "emails", label: "Emails" },
+	{ key: "errors", label: "Errors" },
 	{ key: "activity", label: "Activity" },
 	{ key: "settings", label: "Settings" },
 ] as const;
@@ -423,6 +424,8 @@ const ACTION_TEXT: Record<AdminAction["action"], [string, string, string]> = {
 		"Turned off two-step sign-in",
 	],
 	deleted: ["You deleted an account", "", ""],
+	reportsFromAll: ["You turned on error reports from everyone", "", ""],
+	reportsFromOwner: ["You limited error reports to your account", "", ""],
 	signupsOpened: ["You opened sign-ups", "", ""],
 	signupsClosed: ["You closed sign-ups", "", ""],
 	limitsChanged: ["You changed the storage limits", "", ""],

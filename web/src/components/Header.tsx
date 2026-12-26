@@ -1,11 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { authClient } from "../lib/auth-client";
+import { useTrouble } from "../lib/connection";
 import { activeLocalUserId } from "../lib/db";
 import { AccountMenu } from "./AccountMenu";
+import { ConnectionHelp } from "./ConnectionHelp";
 import { Icon } from "./Icon";
+import { Modal } from "./Modal";
 
 type HeaderProps = {
 	// Lies on top of the page's picture instead of above the page.
@@ -69,6 +72,7 @@ export default function Header({
 					</div>
 				) : null}
 				<div className="ml-auto flex items-center gap-2.5">
+					<ConnectionNote />
 					{isMember ? (
 						<>
 							<Link
@@ -110,3 +114,40 @@ export default function Header({
 		</header>
 	);
 }
+
+/** Says that nothing is synced for now, and on a tap why. */
+const ConnectionNote = () => {
+	const trouble = useTrouble();
+	const [isOpen, setIsOpen] = useState(false);
+	return (
+		<>
+			<span aria-live="polite">
+				{trouble ? (
+					<button
+						type="button"
+						className="header-link px-1.5 text-sm"
+						onClick={() => setIsOpen(true)}
+					>
+						{trouble === "offline" ? "Offline" : "Not connected"}
+					</button>
+				) : null}
+			</span>
+			{trouble && isOpen ? (
+				<Modal
+					label="Connection"
+					onClose={() => setIsOpen(false)}
+					panelClassName="surface w-full max-w-sm p-6 text-sm text-[var(--muted)]"
+				>
+					<h2 className="mb-2 text-lg text-[var(--ink)]">
+						{trouble === "offline" ? "Offline" : "Not connected"}
+					</h2>
+					<p className="mb-3">
+						You can read the books on this device. Your place is kept here and
+						synced once the connection is back.
+					</p>
+					<ConnectionHelp trouble={trouble} />
+				</Modal>
+			) : null}
+		</>
+	);
+};

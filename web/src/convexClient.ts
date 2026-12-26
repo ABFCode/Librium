@@ -1,4 +1,5 @@
 import { ConvexReactClient } from "convex/react";
+import { PromptWebSocket } from "./lib/promptWebSocket";
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL;
 
@@ -8,4 +9,5 @@ if (!convexUrl) {
 
 export const convexClient = new ConvexReactClient(convexUrl, {
 	expectAuth: true,
+	webSocketConstructor: PromptWebSocket,
 });

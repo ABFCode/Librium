@@ -89,6 +89,16 @@ export const resetAllData = internalMutation({
 			await ctx.db.delete(email._id);
 		}
 
+		for (const table of [
+			"deviceReports",
+			"deviceProblems",
+			"deviceDays",
+		] as const) {
+			for (const row of await ctx.db.query(table).collect()) {
+				await ctx.db.delete(row._id);
+			}
+		}
+
 		// Legacy tables from pre-R2 schemas: rows here block pushing a schema
 		// that no longer declares them, and their Convex-storage blobs would
 		// otherwise be orphaned. Safe to remove once nothing references them.
@@ -191,6 +201,9 @@ export const startAccountDeletion = async (
 	for (const email of await accountEmails(ctx, externalId).collect()) {
 		await ctx.db.delete("accountEmails", email._id);
 	}
+	await ctx.scheduler.runAfter(0, internal.deviceLog.eraseAccount, {
+		externalId,
+	});
 	await ctx.scheduler.runAfter(0, internal.admin.eraseLibraryInternal, {
 		externalId,
 	});

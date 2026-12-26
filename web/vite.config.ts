@@ -1,3 +1,5 @@
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
@@ -6,7 +8,38 @@ import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// "0.23.1 1a2b3c4": the latest release in the changelog, and the commit. For
+// the reports of problems on people's devices.
+const orElse = (find: () => string | undefined, other: string): string => {
+	try {
+		return find() ?? other;
+	} catch {
+		return other;
+	}
+};
+const release = orElse(
+	() =>
+		/^## (\d\S*)/m.exec(
+			readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8"),
+		)?.[1],
+	"?",
+);
+const commit = orElse(
+	() =>
+		process.env.CF_PAGES_COMMIT_SHA ??
+		execSync("git rev-parse HEAD", {
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}),
+	"",
+).slice(0, 7);
+
 const config = defineConfig({
+	define: {
+		"import.meta.env.VITE_APP_VERSION": JSON.stringify(
+			`${release} ${commit}`.trim(),
+		),
+	},
 	// Not the default "assets": for some seconds after a deploy Cloudflare can
 	// answer a new file with index.html, and those answers were once cached for
 	// a year under /assets (2026-12-24). See pagesRouting.test.ts.

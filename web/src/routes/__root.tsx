@@ -8,11 +8,13 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { type ComponentProps, useEffect, useLayoutEffect } from "react";
 
+import { ConnectionWatch } from "../components/ConnectionWatch";
 import Header from "../components/Header";
 import { LocalDatabaseBoundary } from "../components/LocalDatabaseBoundary";
 import { convexClient } from "../convexClient";
 import { authClient } from "../lib/auth-client";
 import { activeLocalUserId } from "../lib/db";
+import { measure } from "../lib/deviceLog";
 import { warmLibrary } from "../lib/keep";
 import { applySky, useSky } from "../lib/sky";
 
@@ -45,6 +47,10 @@ function RootLayout() {
 		select: (state) =>
 			state.matches.some((match) => match.staticData.gate === true),
 	});
+	// When the first page is on the screen.
+	useEffect(() => {
+		requestAnimationFrame(() => measure("start", 0));
+	}, []);
 	// Wherever someone starts, the library is ready when they go there.
 	useEffect(() => {
 		if (activeLocalUserId() === null) {
@@ -69,6 +75,7 @@ function RootLayout() {
 					>["authClient"]
 				}
 			>
+				<ConnectionWatch />
 				<LocalDatabaseBoundary isGate={isGate}>
 					{hideChrome ? null : (
 						<Header

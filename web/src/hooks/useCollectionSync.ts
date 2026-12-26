@@ -435,9 +435,9 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 							}
 						});
 					settleSync();
-				} catch {
+				} catch (err) {
 					// Offline or transient — retried on the next change/reconnect.
-					retrySync();
+					retrySync(err);
 				}
 			}
 			const collectionsByKey = new Map(
@@ -522,9 +522,9 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 							}
 						});
 					settleSync();
-				} catch {
+				} catch (err) {
 					// Offline or transient — retried on the next change/reconnect.
-					retrySync();
+					retrySync(err);
 				}
 			}
 		};
