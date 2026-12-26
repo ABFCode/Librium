@@ -48,6 +48,20 @@ test("a lost request for the token is made again", async ({ page }) => {
 	await expect(note(page)).toHaveCount(0);
 });
 
+test("a dead line to the sign-in server is gone around", async ({ page }) => {
+	test.setTimeout(60_000);
+	await openNewBook(page, "Dead Line");
+	// No request to that address is ever answered, whatever is tried.
+	await page.route(/\/api\/auth\//, () => {});
+	const from = Date.now();
+	await page.goto("/admin");
+	await expect(
+		page.getByText("This page is only for the site owner."),
+	).toBeVisible({ timeout: 20_000 });
+	expect(Date.now() - from).toBeLessThan(10_000);
+	await expect(note(page)).toHaveCount(0);
+});
+
 test("a live connection that never opens is explained and reported, and books still open", async ({
 	page,
 }) => {

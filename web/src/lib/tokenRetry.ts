@@ -41,47 +41,81 @@ const fetchInTime = async (
 };
 
 // Browsers send all requests to a server over one line, also after that has died,
-// and Firefox only notices after a minute. Trying again, or loading the page
-// again, uses the dead one. But there is another line for requests with cookies,
-// which the server allows as well. It gets none: they are not of the kind that a
-// browser keeps or sends from another site.
+// and Firefox only notices after a minute. Until then trying again uses the dead
+// one, and so does loading the page again. Convex has a second address, though,
+// and the first request to that opens a line of its own.
 const HEDGE_MS = 3_000;
-type Line = "omit" | "include";
-const otherLine = (line: Line): Line => (line === "omit" ? "include" : "omit");
-// The one that answered last.
-let line: Line = "omit";
+const DEAD_MS = 70_000;
+let deadUntil = 0;
 
 const isTimeout = (error: unknown) =>
 	error instanceof DOMException && error.name === "TimeoutError";
 
-/** Asks on the other line as well when there is no answer soon. Only to read. */
+type Answer = { status: number; body: string; setCookie: string | null };
+
+const askOtherAddress = async (
+	path: string,
+	init: RequestInit | undefined,
+	signal: AbortSignal,
+): Promise<Response> => {
+	const cookie = new Headers(init?.headers).get("better-auth-cookie") ?? "";
+	const response = await fetchInTime(
+		`${import.meta.env.VITE_CONVEX_URL}/api/action`,
+		{
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				path: "authLine:ask",
+				args: { path, cookie },
+				format: "json",
+			}),
+			signal,
+		},
+	);
+	const { value } = (await response.json()) as { value?: Answer };
+	if (!value) {
+		throw new Error("No answer from the other address");
+	}
+	const headers = new Headers({ "content-type": "application/json" });
+	if (value.setCookie) {
+		headers.set("set-better-auth-cookie", value.setCookie);
+	}
+	return new Response(value.body, { status: value.status, headers });
+};
+
+/** Asks the other address as well when there is no answer soon. */
 const fetchEitherWay = (
 	input: RequestInfo | URL,
-	init?: RequestInit,
+	init: RequestInit | undefined,
+	path: "/get-session" | "/convex/token",
 ): Promise<Response> =>
 	new Promise((resolve, reject) => {
-		const usual = line;
-		const other = otherLine(usual);
 		const loser = new AbortController();
 		const { signal } = loser;
 		init?.signal?.addEventListener("abort", () =>
 			loser.abort(init.signal?.reason),
 		);
-		const answered = (by: Line) => (response: Response) => {
-			line = by;
+		let second: Promise<void> | undefined;
+		const answered = (response: Response) => {
 			clearTimeout(timer);
 			resolve(response);
 			loser.abort();
 		};
-		let second: Promise<void> | undefined;
-		const timer = setTimeout(() => {
-			second = fetchInTime(input, { ...init, signal, credentials: other }).then(
-				answered(other),
-			);
-			second.catch(() => {});
-		}, HEDGE_MS);
-		fetchInTime(input, { ...init, signal, credentials: usual }).then(
-			answered(usual),
+		const timer = setTimeout(
+			() => {
+				second = askOtherAddress(path, init, signal).then((response) => {
+					deadUntil = Date.now() + DEAD_MS;
+					answered(response);
+				});
+				second.catch(() => {});
+			},
+			Date.now() < deadUntil ? 0 : HEDGE_MS,
+		);
+		fetchInTime(input, { ...init, signal }).then(
+			(response) => {
+				deadUntil = 0;
+				answered(response);
+			},
 			(error: unknown) => {
 				if (isTimeout(error) && second) {
 					second.catch(() => reject(error));
@@ -107,26 +141,21 @@ export const fetchRetryingToken = async (
 	const url = input instanceof Request ? input.url : String(input);
 	const { pathname } = new URL(url, window.location.href);
 	if (pathname.endsWith("/get-session")) {
-		return fetchEitherWay(input, init);
+		return fetchEitherWay(input, init, "/get-session");
 	}
 	if (!pathname.endsWith("/convex/token")) {
-		return fetchInTime(input, { ...init, credentials: line }, LONGEST_MS).catch(
-			(error: unknown) => {
-				if (isTimeout(error)) {
-					line = otherLine(line);
-				}
-				throw new Error(
-					"Librium's server didn't answer. Check your connection and try again.",
-					{ cause: error },
-				);
-			},
-		);
+		return fetchInTime(input, init, LONGEST_MS).catch((error: unknown) => {
+			throw new Error(
+				"Librium's server didn't answer. Check your connection and try again.",
+				{ cause: error },
+			);
+		});
 	}
 	tokenRequest.isWaiting = true;
 	try {
 		for (;;) {
 			try {
-				const response = await fetchEitherWay(input, init);
+				const response = await fetchEitherWay(input, init, "/convex/token");
 				if (response.status < 500) {
 					return response;
 				}
