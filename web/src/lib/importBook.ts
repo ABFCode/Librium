@@ -9,6 +9,7 @@ import { payloadToLocalBookInput } from "./localBook";
 import { parseEpubOffThread } from "./parseEpubOffThread";
 import { ensurePersistentStorage } from "./persistentStorage";
 import { isQuotaExceededError, quotaErrorMessage } from "./quotaErrors";
+import { shrinkCover } from "./shrinkCover";
 import { uploadBookAsset } from "./uploadBookAsset";
 
 type ImportDeps = {
@@ -65,6 +66,14 @@ export const makeImporter =
 			throw new Error("This file is damaged, or isn't an EPUB.");
 		});
 		const m = payload.metadata;
+		if (payload.cover) {
+			const { bytes, contentType } = payload.cover;
+			const cover = await shrinkCover(new Blob([bytes], { type: contentType }));
+			payload.cover = {
+				contentType: cover.type,
+				bytes: new Uint8Array(await cover.arrayBuffer()),
+			};
+		}
 
 		// Register metadata first — the book exists (and is readable locally,
 		// below) before any blob upload starts. The quota pre-check can refuse

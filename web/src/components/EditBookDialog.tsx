@@ -12,6 +12,7 @@ import {
 	parseNovelUpdatesHtml,
 } from "../lib/novelUpdates";
 import { quotaErrorMessage } from "../lib/quotaErrors";
+import { shrinkCover } from "../lib/shrinkCover";
 import { uploadBookAsset } from "../lib/uploadBookAsset";
 import { Icon } from "./Icon";
 import { MetadataFetchPanel } from "./MetadataFetchPanel";
@@ -354,7 +355,7 @@ export const EditBookDialog = ({
 				try {
 					blob =
 						pendingCover.kind === "file"
-							? pendingCover.blob
+							? await shrinkCover(pendingCover.blob)
 							: await fetchCoverBlob(pendingCover.url);
 				} catch {
 					setPendingCover(null);
