@@ -328,6 +328,17 @@ function parseBook(bytes: Uint8Array): Book {
 	}
 }
 
+const LETTERS = /[^\p{L}\p{N}]/gu;
+/** Whether the text there begins with that name, or a line that is part of it. */
+const isNamed = (blocks: Block[], from: number, name: string) => {
+	const wanted = name.toLowerCase().replace(LETTERS, "");
+	return blocks
+		.slice(from, from + 4)
+		.map((block) => textOf(block).toLowerCase().replace(LETTERS, ""))
+		.some((line) => line && (line.startsWith(wanted) || wanted.includes(line)));
+};
+const FIGURE = /^(fig|figure|map|table|plate|photo|illustration|image)s?\b/i;
+
 /** What a contents page within the text links to, by section. */
 const byLinks = (sections: SectionBlocksPayload[]) => {
 	const found = new Map<number, Part[]>();
@@ -344,11 +355,21 @@ const byLinks = (sections: SectionBlocksPayload[]) => {
 				const parts = found.get(section) ?? [];
 				const whole = links.length === 1 ? textOf(block) : text;
 				// In order. A link back to the list, or to a note, is not one of them.
-				if (from > (parts.at(-1)?.from ?? -1)) {
+				if (from > (parts.at(-1)?.from ?? -1) && !FIGURE.test(whole.trim())) {
 					parts.push({ title: shortened(whole), from });
 				}
 				found.set(section, parts);
 			}
+		}
+	}
+	// An index leads to places without a name.
+	for (const { sectionOrderIndex: section, blocks } of sections) {
+		const parts = found.get(section) ?? [];
+		const named = parts.filter(({ from, title }) =>
+			isNamed(blocks, from, title),
+		);
+		if (named.length < parts.length * 0.6) {
+			found.delete(section);
 		}
 	}
 	return found;

@@ -15,7 +15,7 @@ export type Chapter = Pick<
 
 type Entry = Pick<
 	LocalSection,
-	"title" | "orderIndex" | "front" | "isEmpty" | "sameAs" | "parts"
+	"title" | "orderIndex" | "front" | "isEmpty" | "sameAs" | "parts" | "blocks"
 >;
 
 const letters = (text: string) =>
@@ -26,7 +26,15 @@ export const asChapters = (entries: Entry[]): Chapter[] => {
 	const chapters: Chapter[] = [];
 	const firstOf = new Map<number, number>();
 	for (const entry of entries) {
-		const { title, orderIndex, front, isEmpty, sameAs, parts = [] } = entry;
+		const {
+			title,
+			orderIndex,
+			front,
+			isEmpty,
+			sameAs,
+			parts = [],
+			blocks,
+		} = entry;
 		firstOf.set(orderIndex, chapters.length);
 		if (parts.length === 0) {
 			chapters.push({ title, orderIndex, front, isEmpty, sameAs });
@@ -54,7 +62,7 @@ export const asChapters = (entries: Entry[]): Chapter[] => {
 				title: part.title,
 				orderIndex,
 				from: part.from,
-				to: parts[i + 1]?.from,
+				to: parts[i + 1]?.from ?? blocks?.length,
 			});
 		}
 	}
@@ -99,6 +107,16 @@ const rangeAt = (chapters: Chapter[], section: number, block: number) =>
 	chapters.findLastIndex(
 		({ orderIndex, from = 0 }) => orderIndex === section && from <= block,
 	);
+
+/** About which block that share of a section is. 0 when nobody counted them. */
+export const blockAtShare = (
+	chapters: Chapter[],
+	section: number,
+	share: number,
+) => {
+	const last = chapters.findLast(({ orderIndex }) => orderIndex === section);
+	return Math.floor((last?.to ?? 0) * share);
+};
 
 /** The chapter to open for a place. -1 when the book has no such section. */
 export const chapterAt = (

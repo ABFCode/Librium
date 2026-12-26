@@ -111,6 +111,25 @@ describe("chapters within one entry of the list", () => {
 		).toEqual([]);
 	});
 
+	it("prefers chapters to the numbered scenes in them", () => {
+		const names = Array.from({ length: 8 }, (_, i) => `Chapter ${i + 1}`);
+		const blocks = names.flatMap((name) => [
+			line(name),
+			...["1", "2", "3", "4"].flatMap((n) => [line(n), ...story(10)]),
+		]);
+		expect(titles(blocks)).toEqual(names);
+	});
+
+	it("counts past a hundred", () => {
+		const names = [
+			"Ninety-Nine",
+			"One Hundred",
+			"One Hundred and One",
+			"One Hundred Two",
+		].map((n) => `Chapter ${n}`);
+		expect(titles(book(...names))).toEqual(names);
+	});
+
 	it("goes by what the book links to when lines say nothing", () => {
 		const blocks = story(100);
 		const found = [0, 25, 50, 75].map((from) => ({
@@ -187,9 +206,39 @@ describe("the list of chapters", () => {
 	});
 });
 
+describe("links within a book", () => {
+	const linked = (names: string[], texts = names) => {
+		const list = names.map((n, i) => `<p><a href="b.xhtml#p${i}">${n}</a></p>`);
+		const body = texts.map(
+			(n, i) =>
+				`<p id="p${i}">${n}</p>${"<p>Rain fell on the hills. </p>".replace("Rain", "Rain ".repeat(150)).repeat(25)}`,
+		);
+		const { sections } = parseEpubToPayload(
+			buildEpub("Links", [
+				["a", "Lists", list.join("")],
+				["b", "The Book", body.join("")],
+			]),
+		);
+		return sections.at(-1)?.parts?.map(({ title }) => title);
+	};
+
+	it("lead to chapters", () => {
+		const names = ["The Rain", "The Snow", "The Wind", "The Sun", "The Moon"];
+		expect(linked(names)).toEqual(names);
+	});
+
+	it("but not from a list of figures or an index", () => {
+		const maps = [1, 2, 3, 4, 5].map((n) => `Figure 1.${n} A map`);
+		expect(linked(maps)).toBeUndefined();
+		const pages = ["12", "48", "97", "130", "201"];
+		const texts = pages.map((n) => `Someone went home in the rain, ${n}`);
+		expect(linked(pages, texts)).toBeUndefined();
+	});
+});
+
 describe("a long chapter in pieces", () => {
 	const cut = (blocks: BlockPayload[], pauses: number[] = []) =>
-		sheetsOf(blocks, 0, blocks.length, (i) => pauses.includes(i));
+		sheetsOf(blocks, { from: 0, to: blocks.length }, (i) => pauses.includes(i));
 
 	it("is one piece as long as it is not very long", () => {
 		expect(cut(story(150)).starts).toEqual([0]);
@@ -212,6 +261,12 @@ describe("a long chapter in pieces", () => {
 		expect(cut(list).starts[1]).toBe(90);
 		blocks[62] = line("A Heading", { kind: "heading" });
 		expect(cut(blocks).starts[1]).toBe(62);
+	});
+
+	it("leaves what is above the title in one piece", () => {
+		const blocks = story(400);
+		const range = { from: 0, to: 400, whole: 100 };
+		expect(sheetsOf(blocks, range, () => false).starts[1]).toBe(101);
 	});
 
 	it("finds the piece of a block, and counts the pages around it", () => {

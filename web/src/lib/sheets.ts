@@ -13,10 +13,10 @@ export type Sheets = {
 	sizes: number[];
 };
 
+/** whole: what comes before this block, up to the title, stays in one piece. */
 export const sheetsOf = (
 	blocks: BlockPayload[],
-	from: number,
-	to: number,
+	{ from, to, whole = from }: { from: number; to: number; whole?: number },
 	hasPause: (block: number) => boolean,
 ): Sheets => {
 	const lengths = blocks
@@ -34,7 +34,10 @@ export const sheetsOf = (
 		const isBreak =
 			hasPause(i) || block.kind === "heading" || isOrnament(block);
 		const canCut =
-			n > 0 && block.kind !== "list_item" && above.kind !== "heading";
+			n > 0 &&
+			i > whole &&
+			block.kind !== "list_item" &&
+			above.kind !== "heading";
 		if (
 			isLong &&
 			canCut &&

@@ -239,7 +239,69 @@ test("pages go on from one piece to the next", async ({ page }) => {
 		"aria-valuetext",
 		"Endless Rain",
 	);
-	await expect(paragraph(page, "Rain 400.")).toBeInViewport();
+	await expect.poll(async () => (await seen()).at(-1)).toBe(400);
 	await page.keyboard.press("Home");
 	await expect(number).toHaveText(/^1 of/);
+});
+
+test("a book that is read again with other cuts keeps the place", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	const title = "Cut Again";
+	const tales = [1, 2, 3, 4]
+		.map((n) => `<p>Chapter ${n}</p>${prose(`Tale ${n}, line`, 60)}`)
+		.join("");
+	const book = buildEpub(title, [
+		["a", "Before", prose("Early", 40)],
+		["b", "The Tales", tales],
+	]);
+	await openNewBook(page, title, book, "Early 1.");
+	await chooseChapter(page, 4);
+	await expect(chapterLine(page)).toHaveAttribute(
+		"aria-valuetext",
+		"Chapter 3",
+	);
+	await paragraph(page, "Tale 3, line 30.").evaluate((e) => e.scrollIntoView());
+	await expect
+		.poll(async () => (await saved(page)).blockIndex)
+		.toBeGreaterThan(145);
+	const before = await saved(page);
+	const top = await topOf(page, "Tale 3, line 30.");
+
+	// As by a later version, which has each chapter begin a paragraph further on.
+	await page.evaluate(async () => {
+		const { db, saveImportedBook } = await import(
+			/* @vite-ignore */ `${location.origin}/src/lib/db.ts`
+		);
+		const [{ bookId, title }] = await db.books.toArray();
+		const sections = await db.sections
+			.where("bookId")
+			.equals(bookId)
+			.sortBy("orderIndex");
+		await db.books.update(bookId, { parserVersion: "older" });
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		const parts = sections[1].parts.map(
+			(part: { title: string; from: number }) => ({
+				title: `${part.title}, anew`,
+				from: part.from + 1,
+			}),
+		);
+		sections[1] = { ...sections[1], parts };
+		await saveImportedBook({ bookId, title, sections, images: [] });
+	});
+	await expect(chapterLine(page)).toHaveAttribute(
+		"aria-valuetext",
+		"Chapter 3, anew",
+	);
+	await expect(paragraph(page, "Tale 3, line 30.")).toBeInViewport();
+	expect(Math.abs((await topOf(page, "Tale 3, line 30.")) - top)).toBeLessThan(
+		3,
+	);
+	await page.waitForTimeout(700);
+	const { sectionIndex, blockIndex } = await saved(page);
+	expect([sectionIndex, blockIndex]).toEqual([
+		before.sectionIndex,
+		before.blockIndex,
+	]);
 });

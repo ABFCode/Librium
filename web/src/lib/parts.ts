@@ -25,9 +25,10 @@ const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100 };
 
 const wordNumber = (words: string): number | undefined => {
-	const [, hundred, rest] =
-		/^(one hundred)?(?: and)? ?(.*)$/.exec(words.replace(/[\s-]+/g, " ")) ?? [];
-	const base = hundred ? 100 : 0;
+	const [, hundreds, rest] =
+		/^(?:(\w+) hundred)?(?: and)? ?(.*)$/.exec(words.replace(/[\s-]+/g, " ")) ??
+		[];
+	const base = hundreds ? 100 * (ONES.indexOf(hundreds) + 1) : 0;
 	if (!rest) {
 		return base || undefined;
 	}
@@ -64,6 +65,11 @@ const NAMED =
 	/^(prologue|epilogue|interlude|intermission|preface|foreword|introduction|afterword|acknowledge?ments|glossary|appendix|about the authors?)\b.{0,30}$/i;
 const LONGEST_LINE = 80;
 
+// Numbers that begin at 1 again and again count the scenes of each chapter, as
+// long as anything else tells the chapters.
+const beginsAnew = (run: Mark[]) =>
+	run.some(({ n }, i) => i > 0 && n < run[i - 1].n);
+
 type Mark = { at: number; n: number; style: string; title: string };
 
 /** "Chapter Nine" of "Chapter Nine THE unconscious Jouster lay …" */
@@ -72,8 +78,8 @@ const labelled = (text: string): Omit<Mark, "at"> | null => {
 	if (!label) {
 		return null;
 	}
-	const words = text.slice(start.length).split(/[\s.:–—]+/, 3);
-	for (const count of [3, 2, 1]) {
+	const words = text.slice(start.length).split(/[\s.:–—]+/, 5);
+	for (const count of [5, 4, 3, 2, 1]) {
 		const number = words.slice(0, count).join(" ");
 		const n = words.length >= count ? numberIn(number) : undefined;
 		if (n !== undefined) {
@@ -207,6 +213,7 @@ export const findParts = (
 		}
 	}
 	const isApart = (from: number, next?: number) => lengthOf(from, next) > APART;
+	const last: Part[][] = [];
 	const counted = [...byStyle.entries()].map(([style, marks]): Part[] => {
 		const run = countingUp(
 			marks.filter(({ at }, i) => isApart(at, marks[i + 1]?.at)),
@@ -221,13 +228,18 @@ export const findParts = (
 		) {
 			return [];
 		}
-		return [
+		const parts = [
 			...run.map(({ at, title }) => ({
 				title: withName(blocks, texts, at, title),
 				from: at,
 			})),
 			...named.filter(({ from }, i) => isApart(from, named[i + 1]?.from)),
 		].sort((a, b) => a.from - b.from);
+		if (areNumbers && beginsAnew(run)) {
+			last.push(parts);
+			return [];
+		}
+		return parts;
 	});
 	// Headings without numbers can name the scenes of a chapter, too.
 	const headings = [...byLevel.values()].filter(
@@ -239,7 +251,10 @@ export const findParts = (
 
 	let chosen: Part[] = [];
 	let longest = total * 0.7;
-	for (const parts of [...found, ...counted, ...headings]) {
+	for (const parts of [...found, ...counted, ...headings, ...last]) {
+		if (last.includes(parts) && chosen.length > 0) {
+			break;
+		}
 		const usable = joined(parts, lengthOf);
 		if (usable.length < FEWEST || total / (usable.length + 1) < SHORTEST_MEAN) {
 			continue;
@@ -288,9 +303,13 @@ const withName = (
 	at: number,
 	title: string,
 ) => {
-	const next = texts.findIndex((text, i) => i > at && text);
+	let next = at + 1;
+	while (next < texts.length - 1 && !texts[next]) {
+		next++;
+	}
 	const [block, name] = [blocks[next], texts[next] ?? ""];
 	const isName =
+		block !== undefined &&
 		name.length < 60 &&
 		!/[.!?…,;:"”’]$/.test(name) &&
 		/\p{L}/u.test(name) &&
