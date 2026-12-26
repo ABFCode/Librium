@@ -8,8 +8,20 @@ export const clamp01 = (value: number) => Math.min(Math.max(value, 0), 1);
 export type Place = { blockIndex: number; fraction: number };
 
 export type Anchor = Place & {
-	// How far through the whole chapter, so that a part of one counts. 1 at the end.
+	// How far through the whole section, so that a part of one counts. 1 at the end.
 	sectionFraction: number;
+};
+
+/** What the text on the page is of its section, which may have more. */
+export type TextRange = {
+	// The blocks of the section that can be seen, by number.
+	shown: number[];
+	// The chapter's first block, and the first after it.
+	from: number;
+	to: number;
+	// Whether the chapter begins and ends on the page.
+	hasStart: boolean;
+	hasEnd: boolean;
 };
 
 const isPaged = (container: HTMLElement) =>
@@ -54,9 +66,9 @@ const piecesOf = (container: HTMLElement, block: HTMLElement) => {
 };
 
 /** The first block that is not over yet. They are in order. */
-const firstOpen = (
-	blocks: HTMLElement[],
-	isOver: (block: HTMLElement) => boolean,
+const firstOpen = <Block>(
+	blocks: Block[],
+	isOver: (block: Block) => boolean,
 ) => {
 	let low = 0;
 	let high = blocks.length;
@@ -71,20 +83,49 @@ const firstOpen = (
 	return low;
 };
 
+/** How far through the section a block is. */
+export const shareOf = (shown: number[], block: number, fraction = 0) =>
+	clamp01(
+		(firstOpen(shown, (index) => index < block) + fraction) /
+			(shown.length || 1),
+	);
+
+const wholeSection = (container: HTMLElement): TextRange => ({
+	shown: blocksOf(container).map(indexOf),
+	from: 0,
+	to: Number.POSITIVE_INFINITY,
+	hasStart: true,
+	hasEnd: true,
+});
+
 export function findAnchor(
 	container: HTMLElement,
 	offset = offsetOf(container),
+	range = wholeSection(container),
 ): Anchor {
 	const blocks = blocksOf(container);
-	const start: Anchor = { blockIndex: 0, fraction: 0, sectionFraction: 0 };
+	const { shown, to, hasStart, hasEnd } = range;
+	const first = hasStart || !blocks[0] ? range.from : indexOf(blocks[0]);
+	const start: Anchor = {
+		blockIndex: first,
+		fraction: 0,
+		sectionFraction: shareOf(shown, first),
+	};
 	if (blocks.length === 0 || offset <= 0) {
 		return start;
 	}
-	const at = (i: number, fraction: number, isEnd: boolean): Anchor => ({
-		blockIndex: indexOf(blocks[i]),
-		fraction,
-		sectionFraction: isEnd ? 1 : clamp01((i + fraction) / blocks.length),
-	});
+	const at = (i: number, fraction: number, isEnd: boolean): Anchor => {
+		const blockIndex = indexOf(blocks[i]);
+		return {
+			blockIndex,
+			fraction,
+			// At the end of a chapter it is where the next one begins.
+			sectionFraction:
+				isEnd && hasEnd
+					? shareOf(shown, to)
+					: shareOf(shown, blockIndex, fraction),
+		};
+	};
 
 	if (isPaged(container)) {
 		const isEnd = offset + container.clientWidth >= container.scrollWidth - 4;
@@ -143,34 +184,36 @@ export function lastInView(
  * other blocks. Then its share of the chapter says better where it was.
  */
 export const settled = (
-	container: HTMLElement,
+	shown: number[],
 	place: Place & { sectionFraction?: number },
 ): Place => {
 	const { blockIndex, fraction, sectionFraction = 0 } = place;
-	const blocks = blocksOf(container);
 	// None in old places, and at the end it isn't about the block.
-	if (sectionFraction <= 0 || sectionFraction >= 1 || blocks.length === 0) {
+	if (sectionFraction <= 0 || sectionFraction >= 1 || shown.length === 0) {
 		return { blockIndex, fraction };
 	}
-	const at = firstOpen(blocks, (block) => indexOf(block) < blockIndex);
-	const share = (at + fraction) / blocks.length;
+	const share = shareOf(shown, blockIndex, fraction);
 	if (Math.abs(share - sectionFraction) < 0.15) {
 		return { blockIndex, fraction };
 	}
-	const wanted = sectionFraction * blocks.length;
+	const wanted = sectionFraction * shown.length;
 	const i = Math.floor(wanted);
-	return { blockIndex: indexOf(blocks[i]), fraction: wanted - i };
+	return { blockIndex: shown[i], fraction: wanted - i };
 };
 
 /** Where to move the view for a place. null if the chapter has no such block. */
 export function anchorOffset(
 	container: HTMLElement,
 	place: Place,
+	{ from, hasStart }: Pick<TextRange, "from" | "hasStart"> = {
+		from: 0,
+		hasStart: true,
+	},
 ): number | null {
 	const { blockIndex } = place;
 	let { fraction } = place;
 	// Also when the first heading is not among the blocks, being the title above.
-	if (blockIndex === 0 && fraction === 0) {
+	if (hasStart && blockIndex <= from && fraction === 0) {
 		return 0;
 	}
 	const blocks = blocksOf(container);

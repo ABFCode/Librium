@@ -1,6 +1,7 @@
 import { useConvex } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type Chapter, db, PARSER_VERSION } from "../lib/db";
+import type { Chapter } from "../lib/chapters";
+import { db, PARSER_VERSION } from "../lib/db";
 import { noteStep, reportProblem } from "../lib/deviceLog";
 import { seedBookFromR2 } from "../lib/seedBook";
 

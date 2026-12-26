@@ -84,27 +84,27 @@ describe("opening a book", () => {
 
 	it("starts at the newest place, with its text", async () => {
 		expect(await readerStart("book")).toMatchObject({
-			sectionIndex: 0,
+			index: 0,
 			progress: null,
 		});
 		await db.progress.put(place(1, 10, 0));
 		expect(await readerStart("book")).toMatchObject({
-			sectionIndex: 1,
+			index: 1,
 			blocks: sections[1].blocks,
 		});
 		// Another device is further.
 		server.place = { lastSectionIndex: 2, progressUpdatedAt: 20 };
-		expect((await readerStart("book"))?.sectionIndex).toBe(2);
+		expect((await readerStart("book"))?.index).toBe(2);
 		// This one has read on since, and hasn't said so yet.
 		await db.progress.put(place(1, 10, 1));
-		expect((await readerStart("book"))?.sectionIndex).toBe(1);
+		expect((await readerStart("book"))?.index).toBe(1);
 	});
 
 	it("doesn't wait for a server that doesn't answer", async () => {
 		server.place = undefined;
 		await db.progress.put(place(1, 10, 0));
 		const started = performance.now();
-		expect((await readerStart("book"))?.sectionIndex).toBe(1);
+		expect((await readerStart("book"))?.index).toBe(1);
 		expect(performance.now() - started).toBeLessThan(1000);
 		expect(await readerStart("elsewhere")).toBeNull();
 	});

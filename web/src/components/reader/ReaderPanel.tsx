@@ -205,7 +205,7 @@ type SearchListProps = {
 	onQuery: (query: string) => void;
 	hits: SearchHits | null;
 	isSearching: boolean;
-	titles: string[] | undefined;
+	titleOf: (section: number, block: number) => string | undefined;
 	onMatch: (match: SearchMatch) => void;
 	hasFocus: boolean;
 };
@@ -215,7 +215,7 @@ export const SearchList = ({
 	onQuery,
 	hits,
 	isSearching,
-	titles,
+	titleOf,
 	onMatch,
 	hasFocus,
 }: SearchListProps) => {
@@ -230,7 +230,8 @@ export const SearchList = ({
 			onClick={() => onMatch(match)}
 		>
 			<small>
-				{titles?.[match.sectionIndex] ?? `Chapter ${match.sectionIndex + 1}`}
+				{titleOf(match.sectionIndex, match.blockIndex) ??
+					`Chapter ${match.sectionIndex + 1}`}
 			</small>
 			<q>
 				{match.before}

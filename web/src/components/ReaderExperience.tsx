@@ -10,6 +10,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { api } from "../../convex/_generated/api";
 import { useBookmarkSync } from "../hooks/useBookmarkSync";
 import { useBookSearch } from "../hooks/useBookSearch";
@@ -17,28 +18,34 @@ import { useBookSeed } from "../hooks/useBookSeed";
 import { useChapterImages } from "../hooks/useChapterImages";
 import { useProgressSync } from "../hooks/useProgressSync";
 import { useUserSettings } from "../hooks/useUserSettings";
+import { readBlankLines } from "../lib/blankLines";
 import type { BlockPayload } from "../lib/blockText";
 import { countChapters, readingTime } from "../lib/bookText";
 import { chapterOpening } from "../lib/chapterOpening";
+import {
+	type Chapter,
+	chapterAt,
+	chapterKey,
+	nextChapter,
+	openable,
+} from "../lib/chapters";
 import {
 	chaptersOf,
 	db,
 	deleteLocalBook,
 	getLocalBlocks,
 	type LocalBookmark,
-	localSectionKey,
-	nextChapter,
-	openable,
 } from "../lib/db";
 import { measure, measureSinceClick, noteStep } from "../lib/deviceLog";
 import { markText } from "../lib/markText";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
-import { nameChapter, pickBook } from "../lib/openBook/picked";
+import { pickBook, sawChapter } from "../lib/openBook/picked";
 import { rememberOpenBook } from "../lib/openBook/picture";
 import { bookProgress } from "../lib/progress";
 import {
 	type Anchor,
 	anchorOffset,
+	clamp01,
 	findAnchor,
 	lastInView,
 	moveTo,
@@ -46,9 +53,12 @@ import {
 	type Place,
 	pageWidth,
 	settled,
+	shareOf,
+	type TextRange,
 } from "../lib/readerAnchors";
 import type { ReaderStart } from "../lib/readerStart";
 import type { SearchMatch } from "../lib/searchScan";
+import { type PageCounts, pagesAround, sheetAt, sheetsOf } from "../lib/sheets";
 import { Icon } from "./Icon";
 import { ReaderBlocks } from "./ReaderBlocks";
 import { RequireAuth } from "./RequireAuth";
@@ -71,12 +81,19 @@ const ParagraphSkeleton = () => (
 	</div>
 );
 
-type ReaderSection = {
-	_id: string;
-	title: string;
-	// How many blocks come before the chapter itself.
-	front: number;
-};
+type ReaderChapter = Chapter & { _id: string };
+const withKey = (bookId: string, chapter: Chapter): ReaderChapter => ({
+	...chapter,
+	_id: chapterKey(bookId, chapter),
+});
+
+/** A chapter, with the text of its whole section. */
+type OpenText = { chapter: ReaderChapter; blocks: BlockPayload[] };
+const NO_BLOCKS: BlockPayload[] = [];
+
+// The part of a very long chapter that is drawn: the sheet with this block, and
+// some above and below it. See lib/sheets.ts.
+type Drawn = { id: string; block: number; up: number; down: number };
 
 type ReaderExperienceProps = {
 	bookId: string;
@@ -121,11 +138,11 @@ const lengthOf = (text: HTMLElement | null) =>
 
 type Jump = {
 	place: Place & { sectionFraction?: number };
+	// The last page there is, or the very bottom.
 	isEnd?: boolean;
 	// To look something up. The bars come back, because they have the way back.
 	isLookup?: boolean;
 };
-const CHAPTER_START: Jump = { place: { blockIndex: 0, fraction: 0 } };
 
 export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const { isAuthenticated: canQuery } = useConvexAuth();
@@ -163,18 +180,18 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		[bookId],
 	);
 	const bookTitle = localBook?.title ?? remoteBook?.title ?? "";
-	const sections: ReaderSection[] | undefined = useMemo(
-		() =>
-			chapters?.map(({ title, orderIndex, front = 0 }) => ({
-				_id: localSectionKey(bookId, orderIndex),
-				title,
-				front,
-			})),
+	const sections = useMemo(
+		() => chapters?.map((chapter) => withKey(bookId, chapter)),
 		[chapters, bookId],
 	);
 	const titles = useMemo(
 		() => sections?.map((section) => section.title),
 		[sections],
+	);
+	const titleOf = useCallback(
+		(section: number, block: number) =>
+			chapters?.[chapterAt(chapters, section, block)]?.title,
+		[chapters],
 	);
 	const seed = useBookSeed({
 		bookId,
@@ -192,7 +209,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			saved &&
 			chapters && {
 				...saved,
-				sectionIndex: openable(chapters, saved.sectionIndex),
+				chapter: chapterAt(chapters, saved.sectionIndex, saved.blockIndex),
 			},
 		[saved, chapters],
 	);
@@ -233,47 +250,76 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const isQuiet = areBarsHidden && !panel && !isLookOpen;
 
 	// ── The chapter ────────────────────────────────────────────────────────
-	const startSectionId = start
-		? localSectionKey(bookId, start.chapters[start.sectionIndex].orderIndex)
-		: null;
-	const [sectionId, setSectionId] = useState(startSectionId);
-	const [blocks, setBlocks] = useState<BlockPayload[] | null>(
-		start?.blocks ?? null,
+	const startChapter = start?.chapters[start.index];
+	const startId = startChapter ? chapterKey(bookId, startChapter) : null;
+	const [sectionId, setSectionId] = useState(startId);
+	// What is on the page. While the next chapter is fetched that is still the one
+	// before, and nothing may be placed or saved by its text.
+	const [text, setText] = useState<OpenText | null>(
+		start && startChapter
+			? { chapter: withKey(bookId, startChapter), blocks: start.blocks }
+			: null,
 	);
-	// Which one the blocks belong to. While the next chapter is fetched that is
-	// still the one before, and nothing may be placed or saved by its text.
-	const [loadedSectionId, setLoadedSectionId] = useState(startSectionId);
-	const isLoaded = loadedSectionId === sectionId;
+	const [drawn, setDrawn] = useState<Drawn>({
+		id: startId ?? "",
+		block: start?.place.blockIndex ?? 0,
+		up: 0,
+		down: 0,
+	});
+	const shownId = text?.chapter._id ?? null;
+	const isLoaded = shownId === sectionId;
 	const [isSlow, setIsSlow] = useState(false);
 	const activeIndex = useMemo(
 		() => sections?.findIndex((section) => section._id === sectionId) ?? -1,
 		[sections, sectionId],
 	);
+	const active = sections?.[activeIndex];
+	const orderIndex = active?.orderIndex ?? 0;
 	const shownIndex =
-		sections?.findIndex((section) => section._id === loadedSectionId) ?? -1;
-	const shownSection = sections?.[shownIndex];
-	const hasText = Boolean(blocks?.length);
-	const { title: shownTitle = "", front = 0 } = shownSection ?? {};
-	const opening = useMemo(() => {
+		sections?.findIndex((section) => section._id === shownId) ?? -1;
+	const blocks = text?.blocks ?? NO_BLOCKS;
+	const hasText = blocks.length > 0;
+	const lines = useMemo(() => readBlankLines(blocks), [blocks]);
+	const { from, to, opening, sheets, shown, own } = useMemo(() => {
+		const chapter: Partial<Chapter> = text?.chapter ?? {};
+		const { title = "", from = 0, to = blocks.length, front = 0 } = chapter;
+		const own = blocks.slice(from, to);
+		const top = Math.max(from, front);
 		const {
 			at = 0,
 			skip,
 			...name
-		} = chapterOpening(shownTitle, blocks?.slice(front) ?? []);
-		const start = front + at;
-		const end = front + skip;
+		} = chapterOpening(title, blocks.slice(top, to));
+		const start = top + at;
+		const end = top + skip;
 		return {
-			...name,
-			at: start,
-			skip: end,
-			// Beside the words that it stands in for.
-			pictures: (blocks ?? [])
-				.slice(start, end)
-				.flatMap((block) => block.inlines ?? [])
-				.flatMap(({ kind, src }) => (kind === "image" && src ? [src] : [])),
+			from,
+			to,
+			own,
+			opening: {
+				...name,
+				at: start,
+				skip: end,
+				// Beside the words that it stands in for.
+				pictures: blocks
+					.slice(start, end)
+					.flatMap((block) => block.inlines ?? [])
+					.flatMap(({ kind, src }) => (kind === "image" && src ? [src] : [])),
+			},
+			sheets: sheetsOf(blocks, from, to, lines.hasPause),
+			shown: [...blocks.keys()].filter(
+				(i) => !lines.blank.has(i) && (i < start || i >= end),
+			),
 		};
-	}, [shownTitle, front, blocks]);
-	const images = useChapterImages(bookId, blocks);
+	}, [text, blocks, lines]);
+	const around = sheetAt(sheets, drawn.id === shownId ? drawn.block : from);
+	const { up, down } = drawn.id === shownId ? drawn : { up: 0, down: 0 };
+	const firstSheet = Math.max(0, around - up);
+	const lastSheet = Math.min(sheets.starts.length - 1, around + down);
+	const hasStart = firstSheet === 0;
+	const hasEnd = lastSheet === sheets.starts.length - 1;
+	const range: TextRange = { shown, from, to, hasStart, hasEnd };
+	const images = useChapterImages(bookId, own);
 	const hasOpened = useRef(false);
 	useEffect(() => {
 		if (hasText && !hasOpened.current) {
@@ -283,30 +329,74 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 	}, [hasText]);
 
-	const chapterTitle = sections?.[activeIndex]?.title;
+	const chapterTitle = active?.title;
+	const total = chapters?.length ?? 0;
 	// So that the library has the chapter's name at once on the way back.
 	useEffect(() => {
 		if (chapterTitle) {
-			nameChapter(bookId, activeIndex, chapterTitle);
+			sawChapter(bookId, {
+				sectionIndex: orderIndex,
+				title: chapterTitle,
+				left: total - activeIndex - 1,
+				total,
+			});
 		}
-	}, [bookId, activeIndex, chapterTitle]);
+	}, [bookId, activeIndex, orderIndex, chapterTitle, total]);
 
-	const orderIndex = chapters?.[activeIndex]?.orderIndex;
+	// For what runs outside of a render.
+	const latest = useRef({
+		range,
+		sheets,
+		firstSheet,
+		lastSheet,
+		drawn,
+		shownId,
+		sections,
+		orderIndex,
+		saved: effectiveProgress,
+	});
+	latest.current = {
+		range,
+		sheets,
+		firstSheet,
+		lastSheet,
+		drawn: { id: shownId ?? "", block: sheets.starts[around], up, down },
+		shownId,
+		sections,
+		orderIndex,
+		saved: effectiveProgress,
+	};
+
+	// Where to go in the chapter that is being fetched, or in the part of it that
+	// is being drawn.
+	const pendingJump = useRef<Jump | null>(null);
 	useEffect(() => {
-		if (isLoaded || orderIndex === undefined) {
+		if (isLoaded || !active) {
+			return;
+		}
+		const show = (next: BlockPayload[]) => {
+			const block =
+				pendingJump.current?.place.blockIndex ??
+				(latest.current.saved?.chapter === activeIndex
+					? latest.current.saved.blockIndex
+					: 0);
+			setDrawn({ id: active._id, block, up: 0, down: 0 });
+			setText({ chapter: active, blocks: next });
+		};
+		if (text?.chapter.orderIndex === active.orderIndex) {
+			show(text.blocks);
 			return;
 		}
 		let isGone = false;
 		const slow = window.setTimeout(() => setIsSlow(true), 250);
-		const from = performance.now();
-		void getLocalBlocks(bookId, orderIndex)
+		const began = performance.now();
+		void getLocalBlocks(bookId, active.orderIndex)
 			.then((next) => {
 				if (next && !isGone) {
-					setBlocks(next as BlockPayload[]);
-					setLoadedSectionId(sectionId);
+					show(next as BlockPayload[]);
 					if (hasOpened.current) {
 						noteStep("Changed chapter");
-						requestAnimationFrame(() => measure("chapter", from));
+						requestAnimationFrame(() => measure("chapter", began));
 					}
 				}
 			})
@@ -318,7 +408,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			isGone = true;
 			window.clearTimeout(slow);
 		};
-	}, [isLoaded, bookId, orderIndex, sectionId]);
+	}, [isLoaded, bookId, active, activeIndex, text]);
 
 	// ── The place in it ────────────────────────────────────────────────────
 	const scroller = useRef<HTMLDivElement>(null);
@@ -339,8 +429,6 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const [topBlock, setTopBlock] = useState(0);
 	// The one at the bottom. What is on the page is no secret to a search.
 	const [bottomBlock, setBottomBlock] = useState(0);
-	// Where to go in the chapter that is being fetched.
-	const pendingJump = useRef<Jump | null>(null);
 	// Where the reader was before going elsewhere to look something up.
 	const [cameFrom, setCameFrom] = useState<
 		(Place & { sectionIndex: number }) | null
@@ -348,6 +436,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const barScroll = useRef({ last: 0, turn: 0 });
 	// How long the text was when it was last placed.
 	const counted = useRef("");
+	const pageCounts = useRef<PageCounts>({ layout: "", counts: [], rate: 0 });
 
 	const hold = useCallback((anchor: Anchor, offset?: number) => {
 		held.current = anchor;
@@ -360,10 +449,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const line = useRef<HTMLElement>(null);
 	const showLine = useCallback((container: HTMLElement) => {
 		const { scrollTop, scrollHeight, clientHeight } = container;
-		const done = Math.min(
+		const { sheets, firstSheet, lastSheet } = latest.current;
+		const lengthOf = (from: number, to?: number) =>
+			sheets.sizes.slice(from, to).reduce((sum, size) => sum + size, 0) || 1;
+		const all = lengthOf(0);
+		const above = firstSheet > 0 ? lengthOf(0, firstSheet) : 0;
+		const here = Math.min(
 			1,
 			scrollTop / Math.max(1, scrollHeight - clientHeight),
 		);
+		const done = (above + here * lengthOf(firstSheet, lastSheet + 1)) / all;
 		// On the line itself. A variable further up would have the browser look at
 		// every paragraph again with each step.
 		if (line.current) {
@@ -385,6 +480,21 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		const column = (text.clientWidth - gap * (perPage - 1)) / perPage;
 		const all = Math.round((text.scrollWidth + gap) / (column + gap));
 		const count = Math.max(1, Math.ceil(all / perPage));
+		const { sheets, firstSheet, shownId } = latest.current;
+		const layout = [
+			shownId,
+			text.clientWidth,
+			text.clientHeight,
+			style.fontSize,
+			style.lineHeight,
+			style.fontFamily,
+			perPage,
+		].join();
+		if (pageCounts.current.layout !== layout) {
+			const rate = count / (sheets.sizes[firstSheet] || 1);
+			pageCounts.current = { layout, counts: [], rate };
+		}
+		pageCounts.current.counts[firstSheet] = count;
 		if (lastPage.current) {
 			lastPage.current.style.left = `${count * pageWidth(container) - 1}px`;
 		}
@@ -401,23 +511,54 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			if (isLookup) {
 				setAreBarsHidden(false);
 			}
-			const place = settled(container, wanted);
+			const { range } = latest.current;
+			const place = settled(range.shown, wanted);
 			const count = countPages();
 			const width = pageWidth(container);
-			const offset = isEnd
-				? (count - 1) * width
-				: (anchorOffset(container, place) ?? 0);
+			const offset = !isEnd
+				? (anchorOffset(container, place, range) ?? 0)
+				: container.dataset.layout === "pages"
+					? (count - 1) * width
+					: container.scrollHeight;
 			isTurning.current = false;
 			isTouched.current = false;
 			moveTo(container, offset);
 			putAt.current = offsetOf(container);
 			barScroll.current = { last: putAt.current, turn: putAt.current };
-			const found = findAnchor(container);
+			const found = findAnchor(container, putAt.current, range);
 			hold(isEnd ? found : { ...found, ...place });
 			setPage({ index: Math.round(putAt.current / width), count });
 			showLine(container);
 		},
 		[countPages, hold, showLine],
+	);
+	/** The same, but the place may be in a part that isn't drawn yet. */
+	const goWithin = useCallback(
+		(jump: Jump) => {
+			const { range, sheets, firstSheet, lastSheet, shownId, ...now } =
+				latest.current;
+			const place = jump.isEnd ? jump.place : settled(range.shown, jump.place);
+			const { blockIndex } = place;
+			const isInside = blockIndex >= range.from && blockIndex < range.to;
+			const other =
+				isInside || jump.isEnd
+					? undefined
+					: now.sections?.[chapterAt(now.sections, now.orderIndex, blockIndex)];
+			if (other && other._id !== shownId) {
+				pendingJump.current = { ...jump, place };
+				setSectionId(other._id);
+				return;
+			}
+			const sheet = sheetAt(sheets, blockIndex);
+			if (sheet >= firstSheet && sheet <= lastSheet) {
+				pendingJump.current = null;
+				placeAt({ ...jump, place });
+				return;
+			}
+			pendingJump.current = { ...jump, place };
+			setDrawn({ id: shownId ?? "", block: blockIndex, up: 0, down: 0 });
+		},
+		[placeAt],
 	);
 	/** The same place in lines that have changed. */
 	const keepPlace = useCallback(() => {
@@ -431,9 +572,13 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const isRestored = useRef(false);
 	// The chapter this visit began in. While it is still the open one, the reader
 	// follows a place that arrives from another device.
-	const followedSection = useRef(startSectionId);
+	const followedSection = useRef(startId);
 	const save = () => {
 		if (!isLoaded || !hasText || !held.current || activeIndex < 0) {
+			return;
+		}
+		// On its way to another place.
+		if (pendingJump.current) {
 			return;
 		}
 		// Not before the saved place was looked at.
@@ -447,14 +592,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		// one on the page is old, and must not be saved as if it were new.
 		if (
 			effectiveProgress?.source === "remote" &&
-			effectiveProgress.sectionIndex !== activeIndex &&
+			effectiveProgress.chapter !== activeIndex &&
 			sectionId === followedSection.current
 		) {
 			return;
 		}
 		const { blockIndex, fraction, sectionFraction } = held.current;
 		void saveProgress({
-			sectionIndex: activeIndex,
+			sectionIndex: orderIndex,
 			blockIndex,
 			blockOffset: fraction,
 			sectionFraction,
@@ -496,9 +641,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const [found, setFound] = useState<string | null>(null);
 	/** isLookup: to find something, so there is a way back. */
 	const goTo = useCallback(
-		(wanted: number, jump: Jump = CHAPTER_START, isLookup = false) => {
-			const index = openable(chapters ?? [], wanted);
-			const target = sections?.[index];
+		(wanted: number, jump: Partial<Jump> = {}, isLookup = false) => {
+			const target = sections?.[openable(sections, wanted)];
 			if (!target) {
 				return;
 			}
@@ -511,28 +655,40 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					setCameFrom((current) =>
 						current && !hasRead
 							? current
-							: { sectionIndex: activeIndex, ...from },
+							: { sectionIndex: orderIndex, ...from },
 					);
 				}
 			} else {
 				setCameFrom(null);
 			}
 			setFound(null);
+			const { from = 0, to = Number.POSITIVE_INFINITY } = target;
+			const blockIndex = jump.isEnd ? to - 1 : from;
+			const full = { place: { blockIndex, fraction: 0 }, ...jump, isLookup };
 			if (target._id === sectionId && isLoaded) {
 				hasMoved.current = false;
-				placeAt({ ...jump, isLookup });
+				goWithin(full);
 				saveSoon();
 				return;
 			}
-			pendingJump.current = { ...jump, isLookup };
+			pendingJump.current = full;
 			setSectionId(target._id);
 		},
-		[chapters, sections, activeIndex, sectionId, isLoaded, placeAt, saveSoon],
+		[sections, orderIndex, sectionId, isLoaded, goWithin, saveSoon],
+	);
+	/** The same for a place as it is saved. */
+	const goToPlace = useCallback(
+		(section: number, blockIndex: number, fraction = 0, isLookup = true) =>
+			goTo(
+				chapterAt(sections ?? [], section, blockIndex),
+				{ place: { blockIndex, fraction } },
+				isLookup,
+			),
+		[goTo, sections],
 	);
 	const goToLink = useCallback(
-		(section: number, blockIndex: number) =>
-			goTo(section, { place: { blockIndex, fraction: 0 } }, true),
-		[goTo],
+		(section: number, blockIndex: number) => goToPlace(section, blockIndex),
+		[goToPlace],
 	);
 	const next = nextChapter(chapters, activeIndex, 1);
 	const previous = nextChapter(chapters, activeIndex, -1);
@@ -549,7 +705,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			const offset = index * pageWidth(container);
 			putAt.current = offset;
 			hasMoved.current = true;
-			hold(findAnchor(container, offset), offset);
+			hold(findAnchor(container, offset, latest.current.range), offset);
 			setPage((current) => ({ ...current, index }));
 			const isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 			isTurning.current = !isCalm && behavior === "smooth";
@@ -563,17 +719,89 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			const wanted = page.index + by;
 			const count = countPages();
 			setAreBarsHidden(true);
-			if (wanted >= count) {
+			const { range, sheets, firstSheet, lastSheet } = latest.current;
+			const start = sheets.starts[by > 0 ? lastSheet + 1 : firstSheet];
+			if (wanted >= count && !range.hasEnd) {
+				goWithin({ place: { blockIndex: start, fraction: 0 } });
+				saveSoon();
+			} else if (wanted < 0 && !range.hasStart) {
+				goWithin({
+					place: { blockIndex: start - 1, fraction: 0 },
+					isEnd: true,
+				});
+				saveSoon();
+			} else if (wanted >= count) {
 				goTo(next ?? -1);
 			} else if (wanted < 0) {
-				goTo(previous ?? -1, { ...CHAPTER_START, isEnd: true });
+				goTo(previous ?? -1, { isEnd: true });
 			} else {
 				setPage((current) => ({ ...current, count }));
 				showPage(wanted);
 			}
 		},
-		[page.index, next, previous, goTo, showPage, countPages],
+		[
+			page.index,
+			next,
+			previous,
+			goTo,
+			goWithin,
+			saveSoon,
+			showPage,
+			countPages,
+		],
 	);
+	/** Draws more of a very long chapter before someone gets to the edge of it. */
+	const grow = useCallback(() => {
+		const container = scroller.current;
+		const { range, drawn } = latest.current;
+		if (
+			!container ||
+			container.dataset.layout === "pages" ||
+			pendingJump.current ||
+			(range.hasStart && range.hasEnd)
+		) {
+			return;
+		}
+		const { scrollTop, scrollHeight, clientHeight } = container;
+		const room = clientHeight * 4;
+		const isBelow =
+			!range.hasEnd && scrollHeight - scrollTop - clientHeight < room;
+		const isAbove = !range.hasStart && scrollTop < room;
+		if (!isBelow && !isAbove) {
+			return;
+		}
+		// What is in view stays there. Some browsers see to that, too, and twice
+		// would be too much.
+		const pin = container.querySelector("[data-chunk-index]");
+		const top = pin?.getBoundingClientRect().top ?? 0;
+		container.style.overflowAnchor = "none";
+		flushSync(() =>
+			setDrawn({
+				...drawn,
+				down: drawn.down + (isBelow ? 1 : 0),
+				up: drawn.up + (isBelow ? 0 : 1),
+			}),
+		);
+		const by = (pin?.getBoundingClientRect().top ?? 0) - top;
+		if (by !== 0) {
+			container.scrollTop += by;
+			const moved = container.scrollTop - scrollTop;
+			putAt.current += moved;
+			barScroll.current.last += moved;
+			barScroll.current.turn += moved;
+		}
+		container.style.overflowAnchor = "";
+		counted.current = lengthOf(columns.current);
+		showLine(container);
+	}, [showLine]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: after each piece the next, while there is little left
+	useEffect(() => {
+		if (isPaged || (hasStart && hasEnd)) {
+			return;
+		}
+		const timer = window.setTimeout(grow, 80);
+		return () => window.clearTimeout(timer);
+	}, [isPaged, text, drawn, hasStart, hasEnd, grow]);
 
 	// Opens at the saved chapter, or at the first.
 	useEffect(() => {
@@ -582,10 +810,11 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 		const saved =
 			!isRestored.current && effectiveProgress
-				? sections[effectiveProgress.sectionIndex]
+				? sections[effectiveProgress.chapter]
 				: undefined;
 		isRestored.current = true;
-		const target = saved?._id ?? sectionId ?? sections[0]._id;
+		const target =
+			saved?._id ?? sectionId ?? sections[openable(sections, 0)]._id;
 		if (target !== sectionId) {
 			followedSection.current = target;
 			setSectionId(target);
@@ -603,7 +832,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		) {
 			return;
 		}
-		const target = sections?.[effectiveProgress.sectionIndex];
+		const target = sections?.[effectiveProgress.chapter];
 		if (target && target._id !== sectionId) {
 			followedSection.current = target._id;
 			setSectionId(target._id);
@@ -612,16 +841,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// Finds the place in a chapter when its text is there, once.
 	const placedSection = useRef<string | null>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: also when the text is another, or more of it is drawn
 	useLayoutEffect(() => {
 		if (!scroller.current || !sectionId || !isLoaded || !hasText) {
 			return;
 		}
 		const jump = pendingJump.current;
 		if (jump) {
-			pendingJump.current = null;
 			placedSection.current = sectionId;
 			hasMoved.current = false;
-			placeAt(jump);
+			goWithin(jump);
 			return;
 		}
 		if (placedSection.current === sectionId) {
@@ -632,25 +861,34 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 		placedSection.current = sectionId;
 		hasMoved.current = false;
-		placeAt(
-			effectiveProgress?.sectionIndex === activeIndex
-				? {
-						place: {
+		goWithin({
+			place:
+				effectiveProgress?.chapter === activeIndex
+					? {
 							blockIndex: effectiveProgress.blockIndex,
 							fraction: effectiveProgress.blockOffset,
 							sectionFraction: effectiveProgress.sectionFraction,
-						},
-					}
-				: CHAPTER_START,
-		);
-	}, [sectionId, isLoaded, hasText, effectiveProgress, activeIndex, placeAt]);
+						}
+					: { blockIndex: from, fraction: 0 },
+		});
+	}, [
+		sectionId,
+		isLoaded,
+		hasText,
+		text,
+		around,
+		effectiveProgress,
+		activeIndex,
+		goWithin,
+	]);
 
 	// Also without a scroll, or a chapter that was only opened would be forgotten.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: also when another part of it is drawn
 	useEffect(() => {
 		if (isLoaded && hasText && placedSection.current === sectionId) {
 			latestSave.current();
 		}
-	}, [isLoaded, hasText, sectionId]);
+	}, [isLoaded, hasText, sectionId, around]);
 
 	// New lines, the same place.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: these change the lines
@@ -681,41 +919,46 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// in other pieces now, or in the next chapter of the list.
 	const readBy = localBook?.parserVersion;
 	const wasReadBy = useRef(readBy);
-	const isRenewed = useRef(false);
 	const openSection = useRef(sectionId);
 	openSection.current = sectionId;
 	useEffect(() => {
 		const isNew = Boolean(wasReadBy.current && readBy);
 		const isOther = wasReadBy.current !== readBy;
 		wasReadBy.current = readBy;
-		if (!isNew || !isOther || activeIndex < 0) {
+		if (!isNew || !isOther || !openSection.current) {
 			return;
 		}
 		void (async () => {
-			const key = localSectionKey(bookId, activeIndex);
-			const index = openable(await chaptersOf(bookId), activeIndex);
-			const next = await getLocalBlocks(bookId, index);
+			const key = openSection.current;
+			const place =
+				placedSection.current === key && held.current
+					? held.current
+					: { blockIndex: latest.current.range.from, fraction: 0 };
+			const chapters = await chaptersOf(bookId);
+			const index = chapterAt(
+				chapters,
+				latest.current.orderIndex,
+				place.blockIndex,
+			);
+			const next =
+				chapters[index] &&
+				(await getLocalBlocks(bookId, chapters[index].orderIndex));
 			// Someone may have gone on to another chapter, which is new already.
 			if (!next || openSection.current !== key) {
 				return;
 			}
-			if (index !== activeIndex) {
-				pendingJump.current = { place: held.current ?? CHAPTER_START.place };
-				setSectionId(localSectionKey(bookId, index));
-				return;
-			}
-			isRenewed.current = placedSection.current === key;
-			setBlocks(next as BlockPayload[]);
-			setLoadedSectionId(key);
+			const chapter = withKey(bookId, chapters[index]);
+			pendingJump.current = { place };
+			setDrawn({
+				id: chapter._id,
+				block: place.blockIndex,
+				up: 0,
+				down: 0,
+			});
+			setText({ chapter, blocks: next as BlockPayload[] });
+			setSectionId(chapter._id);
 		})();
-	}, [readBy, bookId, activeIndex]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: when they are there
-	useLayoutEffect(() => {
-		if (isRenewed.current && held.current) {
-			isRenewed.current = false;
-			placeAt({ place: held.current });
-		}
-	}, [blocks]);
+	}, [readBy, bookId]);
 
 	const isScrollerThere = effectiveProgress !== undefined || !sectionId;
 	// A typeface that arrives late changes them, too. Safari doesn't say when, so
@@ -828,7 +1071,15 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			if (Math.abs(offset - putAt.current) > 2) {
 				hasMoved.current = true;
 				putAt.current = offset;
-				hold(findAnchor(container));
+				hold(findAnchor(container, offset, latest.current.range));
+			}
+			// At once when there is hardly any left, or else when it is quiet.
+			const below = container.scrollHeight - offset - container.clientHeight;
+			window.clearTimeout(timer);
+			if (Math.min(offset, below) < container.clientHeight) {
+				grow();
+			} else {
+				timer = window.setTimeout(grow, 120);
 			}
 			const bars = barScroll.current;
 			if (offset < 48) {
@@ -870,7 +1121,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				window.removeEventListener(input, onTouched);
 			}
 		};
-	}, [isScrollerThere, isPhone, hold, saveSoon, showLine, showPage]);
+	}, [isScrollerThere, isPhone, hold, saveSoon, showLine, showPage, grow]);
 
 	useEffect(() => {
 		const container = scroller.current;
@@ -993,7 +1244,18 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			const isForward = ["ArrowRight", "PageDown"].includes(event.key);
 			const isBack = ["ArrowLeft", "PageUp"].includes(event.key);
 			const isSpace = event.key === " " && !target.closest("button, a");
-			if (isPaged) {
+			const { range } = latest.current;
+			// The browser goes to the end of what is drawn.
+			if (
+				(event.key === "Home" && !range.hasStart) ||
+				(event.key === "End" && !range.hasEnd)
+			) {
+				event.preventDefault();
+				const isEnd = event.key === "End";
+				const blockIndex = isEnd ? range.to - 1 : range.from;
+				goWithin({ place: { blockIndex, fraction: 0 }, isEnd });
+				saveSoon();
+			} else if (isPaged) {
 				if (isForward || isBack || isSpace) {
 					event.preventDefault();
 					turn(isForward || (isSpace && !event.shiftKey) ? 1 : -1);
@@ -1008,7 +1270,17 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [isPaged, turn, showPage, page.count, goTo, next, previous]);
+	}, [
+		isPaged,
+		turn,
+		showPage,
+		page.count,
+		goTo,
+		goWithin,
+		saveSoon,
+		next,
+		previous,
+	]);
 
 	// So that the space bar and the arrow keys scroll it, without a click first.
 	useEffect(() => {
@@ -1020,9 +1292,15 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// ── Search ─────────────────────────────────────────────────────────────
 	const [query, setQuery] = useState("");
 	// Going back to an old chapter doesn't hide what comes after it.
-	const here = { sectionIndex: activeIndex, blockIndex: bottomBlock };
+	const here = { sectionIndex: orderIndex, blockIndex: bottomBlock };
 	const furthest =
-		cameFrom && cameFrom.sectionIndex > activeIndex ? cameFrom : here;
+		cameFrom &&
+		(cameFrom.sectionIndex > orderIndex ||
+			(cameFrom.sectionIndex === orderIndex &&
+				chapterAt(chapters ?? [], orderIndex, cameFrom.blockIndex) >
+					activeIndex))
+			? cameFrom
+			: here;
 	const { hits, isSearching } = useBookSearch({
 		bookId,
 		chapters,
@@ -1031,11 +1309,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		place: furthest,
 	});
 	const goToMatch = (match: SearchMatch) => {
-		goTo(
-			match.sectionIndex,
-			{ place: { blockIndex: match.blockIndex, fraction: 0 } },
-			true,
-		);
+		goToPlace(match.sectionIndex, match.blockIndex);
 		setFound(query);
 		if (isPhone) {
 			setPanel(null);
@@ -1045,7 +1319,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	useEffect(() => {
 		markText(scroller.current, isLoaded ? found : null);
 		return () => markText(null, null);
-	}, [found, isLoaded, blocks]);
+	}, [found, isLoaded, text, firstSheet, lastSheet]);
 
 	// ── Bookmarks ──────────────────────────────────────────────────────────
 	const { bookmarks, createBookmark, renameBookmark, deleteBookmark } =
@@ -1088,7 +1362,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const marksHere =
 		bookmarks?.filter(
 			(bookmark) =>
-				bookmark.sectionIndex === activeIndex &&
+				bookmark.sectionIndex === orderIndex &&
 				bookmark.blockIndex === topBlock,
 		) ?? [];
 	const isMarked = marksHere.length > 0;
@@ -1109,7 +1383,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			void withBookmark(
 				() =>
 					createBookmark({
-						sectionIndex: activeIndex,
+						sectionIndex: orderIndex,
 						blockIndex: anchor.blockIndex,
 						offset: anchor.fraction,
 					}),
@@ -1125,7 +1399,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		setPanel((current) => (current === tab ? null : tab));
 	};
 	const pickChapter = (index: number) => {
-		goTo(index, CHAPTER_START, true);
+		goTo(index, {}, true);
 		if (isPhone) {
 			setPanel(null);
 		}
@@ -1140,14 +1414,23 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const slider = useCallback((input: HTMLInputElement) => {
 		const onLetGo = () => {
 			setDragged(null);
-			latestGoTo.current(Number(input.value), CHAPTER_START, true);
+			latestGoTo.current(Number(input.value), {}, true);
 		};
 		input.addEventListener("change", onLetGo);
 		return () => input.removeEventListener("change", onLetGo);
 	}, []);
-	const fraction =
-		effectiveProgress?.sectionIndex === activeIndex
-			? effectiveProgress.sectionFraction
+	const isHere = effectiveProgress?.chapter === activeIndex;
+	const isPart = active?.from !== undefined;
+	const sectionFraction = isHere
+		? effectiveProgress.sectionFraction
+		: isPart && text?.chapter.orderIndex === orderIndex
+			? shareOf(shown, active.from ?? 0)
+			: 0;
+	const [startShare, endShare] = [shareOf(shown, from), shareOf(shown, to)];
+	const fraction = !isPart
+		? sectionFraction
+		: isLoaded && endShare > startShare
+			? clamp01((sectionFraction - startShare) / (endShare - startShare))
 			: 0;
 	const chapterWords = words?.[activeIndex];
 	const timeLeft =
@@ -1156,9 +1439,12 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			: chapterWords
 				? `${readingTime(chapterWords * (1 - fraction))} left${isPhone ? "" : " in this chapter"}, `
 				: "";
-	const percent = sections
-		? bookProgress(activeIndex, fraction, sections.length) * 100
-		: 0;
+	const sectionCount = (chapters?.at(-1)?.orderIndex ?? -1) + 1;
+	const percent = bookProgress(orderIndex, sectionFraction, sectionCount) * 100;
+	const pages =
+		isPaged && sheets.starts.length > 1
+			? pagesAround(sheets, pageCounts.current, firstSheet)
+			: { before: 0, all: page.count, isGuess: false };
 
 	// Around the chapter on the page, also while another is fetched.
 	const after = nextChapter(chapters, shownIndex, 1);
@@ -1168,8 +1454,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		const isBack = by < 0;
 		const isInert = isPaged
 			? isBack
-				? isFirst && page.index === 0
-				: isLast && page.index >= page.count - 1
+				? isFirst && hasStart && page.index === 0
+				: isLast && hasEnd && page.index >= page.count - 1
 			: isBack
 				? isFirst
 				: isLast;
@@ -1330,38 +1616,53 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								ref={columns}
 								className={`reader-text ${paragraphs === "indented" ? "is-indented" : ""}`}
 							>
-								{blocks && opening.at > 0 ? (
+								{hasStart && opening.at > from ? (
 									<ReaderBlocks
 										blocks={blocks}
+										lines={lines}
 										images={images}
+										from={from}
 										to={opening.at}
+										isStart
 										onLink={goToLink}
 									/>
 								) : null}
-								<header className="reader-opening">
-									{opening.pictures.map((src) =>
-										images[src] ? (
-											<img
-												key={src}
-												src={images[src].url}
-												alt=""
-												width={images[src].size?.width}
-												height={images[src].size?.height}
-												className="reader-image"
+								{hasStart ? (
+									<header className="reader-opening">
+										{opening.pictures.map((src) =>
+											images[src] ? (
+												<img
+													key={src}
+													src={images[src].url}
+													alt=""
+													width={images[src].size?.width}
+													height={images[src].size?.height}
+													className="reader-image"
+												/>
+											) : null,
+										)}
+										{opening.label ? <small>{opening.label}</small> : null}
+										{/* Before there is a chapter, the book has a name already. */}
+										<h1 className="reader-title">
+											{opening.name || bookTitle}
+										</h1>
+									</header>
+								) : null}
+								{hasText ? (
+									sheets.starts
+										.slice(firstSheet, lastSheet + 1)
+										.map((start, i) => (
+											<ReaderBlocks
+												key={`${shownId} ${start}`}
+												blocks={blocks}
+												lines={lines}
+												images={images}
+												from={start === from ? opening.skip : start}
+												to={sheets.starts[firstSheet + i + 1] ?? to}
+												isStart={start === from}
+												onLink={goToLink}
 											/>
-										) : null,
-									)}
-									{opening.label ? <small>{opening.label}</small> : null}
-									{/* Before there is a chapter, the book has a name already. */}
-									<h1 className="reader-title">{opening.name || bookTitle}</h1>
-								</header>
-								{blocks && hasText ? (
-									<ReaderBlocks
-										blocks={blocks}
-										images={images}
-										from={opening.skip}
-										onLink={goToLink}
-									/>
+										))
 								) : seed.isSeeding ? (
 									<div role="status" aria-label="Downloading book">
 										<ParagraphSkeleton />
@@ -1383,13 +1684,13 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 											Try again
 										</button>
 									</div>
-								) : isLoaded && blocks ? null : (
+								) : isLoaded && text ? null : (
 									<div role="status" aria-label="Loading chapter">
 										<ParagraphSkeleton />
 									</div>
 								)}
 								{/* Belongs to the text above it, also while the next one is fetched. */}
-								{sections && shownIndex >= 0 && blocks ? (
+								{sections && shownIndex >= 0 && text && hasEnd ? (
 									<nav
 										className="reader-chapter-end"
 										aria-label="Chapter navigation"
@@ -1439,7 +1740,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					)}
 					{isPaged && hasText ? (
 						<div className="reader-page-number" aria-hidden="true">
-							{page.index + 1} of {page.count}
+							{pages.before + page.index + 1} of {pages.isGuess ? "about " : ""}
+							{pages.all}
 						</div>
 					) : null}
 				</div>
@@ -1506,16 +1808,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					</div>
 				) : null}
 
-				{cameFrom && titles && dragged === null ? (
+				{cameFrom && dragged === null ? (
 					<div className="reader-back">
 						<button
 							type="button"
 							onClick={() => {
 								const { sectionIndex, blockIndex, fraction } = cameFrom;
-								goTo(sectionIndex, { place: { blockIndex, fraction } });
+								goToPlace(sectionIndex, blockIndex, fraction, false);
 							}}
 						>
-							Back to {shortTitle(titles[cameFrom.sectionIndex] ?? "")}
+							Back to{" "}
+							{shortTitle(
+								titleOf(cameFrom.sectionIndex, cameFrom.blockIndex) ?? "",
+							)}
 						</button>
 						<button
 							type="button"
@@ -1558,7 +1863,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								onQuery={setQuery}
 								hits={hits}
 								isSearching={isSearching}
-								titles={titles}
+								titleOf={titleOf}
 								onMatch={goToMatch}
 								hasFocus={!isPhone || !query}
 							/>
@@ -1566,17 +1871,12 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 							<BookmarkList
 								bookId={bookId}
 								bookmarks={bookmarks}
-								titles={titles}
+								titleOf={titleOf}
 								isBusy={isBookmarkBusy}
 								onOpen={({ sectionIndex, blockIndex, offset }) => {
-									goTo(
-										sectionIndex,
-										// Old ones have pixels here.
-										{
-											place: { blockIndex, fraction: offset <= 1 ? offset : 0 },
-										},
-										true,
-									);
+									// Old ones have pixels here.
+									const fraction = offset <= 1 ? offset : 0;
+									goToPlace(sectionIndex, blockIndex, fraction);
 									if (isPhone) {
 										setPanel(null);
 									}
@@ -1600,6 +1900,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 						layout={layout}
 						onLayout={(next) => {
 							setLayout(next);
+							// Pages have one sheet at a time, the one with the place.
+							const block = held.current?.blockIndex ?? from;
+							setDrawn({ id: shownId ?? "", block, up: 0, down: 0 });
 							try {
 								localStorage.setItem(LAYOUT_KEY, next);
 							} catch {

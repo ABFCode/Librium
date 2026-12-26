@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { nextChapter, openable } from "../lib/db";
+import { nextChapter, openable } from "../lib/chapters";
 import { parseEpubToPayload } from "../lib/epub";
 import { DOT_PNG, payloadText } from "./corpusFixtures";
 

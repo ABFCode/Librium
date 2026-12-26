@@ -1,5 +1,6 @@
 import { type BlockPayload, blockToText } from "./blockText";
-import { type Chapter, db } from "./db";
+import type { Chapter } from "./chapters";
+import { db } from "./db";
 
 // A Chinese or Japanese sign, or a Korean syllable, is read about twice as fast
 // as a word.
@@ -18,18 +19,19 @@ export const readingTime = (words: number) => {
 	return minutes < 100 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 };
 
-/** The text of every chapter, some at a time. Stops when onPart says false. */
+/** The text of every section, some at a time. Stops when onPart says false. */
 export const readBook = async (
 	bookId: string,
 	chapters: Chapter[],
 	size: number,
 	onPart: (texts: string[][]) => boolean,
 ) => {
-	for (let from = 0; from < chapters.length; from += size) {
+	const all = [...new Set(chapters.map(({ orderIndex }) => orderIndex))];
+	for (let from = 0; from < all.length; from += size) {
 		const sections = await db.sections.bulkGet(
-			chapters
+			all
 				.slice(from, from + size)
-				.map((chapter): [string, number] => [bookId, chapter.orderIndex]),
+				.map((orderIndex): [string, number] => [bookId, orderIndex]),
 		);
 		const goOn = onPart(
 			sections.map((section) =>
@@ -51,15 +53,17 @@ export const countChapters = async (bookId: string) => {
 	if (!contents || contents.words) {
 		return;
 	}
-	const words: number[] = [];
+	// By section, and in that by block: a chapter can be a part of one.
+	const counts: number[][] = [];
 	await readBook(bookId, contents.chapters, 20, (texts) => {
-		words.push(
-			...texts.map((blocks) =>
-				blocks.reduce((sum, text) => sum + countWords(text), 0),
-			),
-		);
+		counts.push(...texts.map((blocks) => blocks.map(countWords)));
 		return true;
 	});
+	const words = contents.chapters.map(({ orderIndex, from, to }) =>
+		(counts[orderIndex] ?? [])
+			.slice(from, to)
+			.reduce((sum, count) => sum + count, 0),
+	);
 	await db.contents
 		.where("bookId")
 		.equals(bookId)

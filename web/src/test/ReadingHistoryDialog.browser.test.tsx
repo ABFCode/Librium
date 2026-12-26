@@ -65,20 +65,19 @@ describe("ReadingHistoryDialog", () => {
 			value: true,
 		});
 		await Promise.all([db.sections.clear(), db.progress.clear()]);
-		await db.sections.bulkPut([
-			{
+		await db.sections.bulkPut(
+			Array.from({ length: 16 }, (_, orderIndex) => ({
 				bookId: "book-history",
-				orderIndex: 0,
-				title: "Chapter I. The Beginning",
+				orderIndex,
+				title:
+					orderIndex === 0
+						? "Chapter I. The Beginning"
+						: orderIndex === 15
+							? "Chapter XVI. The Turning Point"
+							: "Another",
 				depth: 0,
-			},
-			{
-				bookId: "book-history",
-				orderIndex: 15,
-				title: "Chapter XVI. The Turning Point",
-				depth: 0,
-			},
-		]);
+			})),
+		);
 	});
 
 	it("explains the current and recoverable positions in human terms", async () => {

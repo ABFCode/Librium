@@ -1,6 +1,12 @@
 // What is drawn for a book, and the pictures kept on this device.
 import { type BlockPayload, blockToText } from "../blockText";
-import { db, type LocalBookPicture, type LocalProgress } from "../db";
+import { chapterAt } from "../chapters";
+import {
+	chaptersOf,
+	db,
+	type LocalBookPicture,
+	type LocalProgress,
+} from "../db";
 import { bookProgress } from "../progress";
 import { bookHue } from "../shelves";
 import type { Spot } from "./drawing";
@@ -90,15 +96,16 @@ const atMost = (paragraphs: string[], room: number, isEnd = false) => {
 const ownPages = async (
 	bookId: string,
 	{ sectionIndex, blockIndex, fraction }: Place,
+	{ from = 0, to }: { from?: number; to?: number } = {},
 ): Promise<Pick<Spread, "starts" | "left" | "right"> | null> => {
 	const blocks = await blocksOf(bookId, sectionIndex);
-	const whole = textOf(blocks);
+	const whole = textOf(blocks.slice(from, to));
 	// Right to left would come out in the wrong order.
 	if (whole.length === 0 || RIGHT_TO_LEFT.test(whole.join(""))) {
 		return null;
 	}
-	const before = textOf(blocks.slice(0, blockIndex));
-	const after = textOf(blocks.slice(blockIndex));
+	const before = textOf(blocks.slice(from, blockIndex));
+	const after = textOf(blocks.slice(blockIndex, to));
 	// Pages end in the middle of paragraphs, too.
 	const words = (after[0] ?? "").split(" ");
 	const isText = textOf(blocks.slice(blockIndex, blockIndex + 1)).length > 0;
@@ -115,8 +122,13 @@ const ownPages = async (
 	}
 	const come = roomOfAll(before);
 	if (come < PAGE * 0.6) {
-		const previous =
-			sectionIndex > 0 ? textOf(await blocksOf(bookId, sectionIndex - 1)) : [];
+		const earlier =
+			from > 0
+				? blocks.slice(0, from)
+				: sectionIndex > 0
+					? await blocksOf(bookId, sectionIndex - 1)
+					: [];
+		const previous = textOf(earlier);
 		return {
 			starts: "right",
 			left: atMost(previous, PAGE, true),
@@ -165,10 +177,12 @@ export const spreadOf = async (
 			right: own ?? standIn.right,
 		};
 	}
+	const chapters = await chaptersOf(bookId);
+	const open =
+		chapters[chapterAt(chapters, place.sectionIndex, place.blockIndex)];
 	const chapter =
-		(await db.sections.get([bookId, place.sectionIndex]))?.title ||
-		`Chapter ${(place.sectionIndex + 1).toLocaleString()}`;
-	const own = hasOwnWords ? await ownPages(bookId, place) : null;
+		open?.title || `Chapter ${(place.sectionIndex + 1).toLocaleString()}`;
+	const own = hasOwnWords ? await ownPages(bookId, place, open) : null;
 	return { title, chapter, starts: "right", ...(own ?? standIn) };
 };
 
