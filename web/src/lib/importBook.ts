@@ -1,5 +1,6 @@
 import type { useConvex, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { asChapters } from "./chapters";
 import { sha256Hex } from "./contentHash";
 import { convertTextOffThread, isTextImport } from "./convertTextOffThread";
 import { deleteLocalBook, type LibriumDatabase, saveImportedBook } from "./db";
@@ -123,7 +124,7 @@ export const makeImporter =
 			onSaved({
 				bookId,
 				title: m.title || file.name,
-				chapters: payload.sections.length,
+				chapters: asChapters(payload.sections).length,
 				cover: payload.cover
 					? new Blob([payload.cover.bytes], {
 							type: payload.cover.contentType || "image/jpeg",

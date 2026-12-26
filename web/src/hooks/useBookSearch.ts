@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { readBook } from "../lib/bookText";
-import type { Chapter } from "../lib/db";
+import type { Chapter } from "../lib/chapters";
 import {
 	type SearchHits,
 	type SectionText,

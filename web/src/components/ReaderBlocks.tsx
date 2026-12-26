@@ -1,7 +1,7 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
-import { Fragment, memo, useMemo } from "react";
+import { Fragment, memo } from "react";
 import type { ChapterImage } from "../hooks/useChapterImages";
-import { isOrnament, readBlankLines } from "../lib/blankLines";
+import { type BlankLines, isOrnament } from "../lib/blankLines";
 import {
 	type BlockPayload,
 	type InlinePayload,
@@ -15,11 +15,14 @@ import {
 
 type ReaderBlocksProps = {
 	blocks: BlockPayload[];
+	lines: BlankLines;
 	// By their path in the book.
 	images?: Record<string, ChapterImage>;
 	// The first one to show, and the one to stop before.
-	from?: number;
-	to?: number;
+	from: number;
+	to: number;
+	// Whether the chapter begins with them.
+	isStart: boolean;
 	/** A link within the book was followed. */
 	onLink: (section: number, block: number) => void;
 };
@@ -66,12 +69,13 @@ function wrapInlineStyles(inline: InlinePayload, node: ReactNode): ReactNode {
 // chrome flip re-rendered the whole chapter's block tree for nothing.
 export const ReaderBlocks = memo(function ReaderBlocks({
 	blocks,
+	lines,
 	images,
-	from = 0,
-	to = blocks.length,
+	from,
+	to,
+	isStart,
 	onLink,
 }: ReaderBlocksProps) {
-	const lines = useMemo(() => readBlankLines(blocks), [blocks]);
 	const renderInlines = (inlines?: InlinePayload[], keyPrefix = "inline") => {
 		if (!inlines || inlines.length === 0) {
 			return null;
@@ -153,7 +157,8 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 		if (lines.blank.has(i)) {
 			continue;
 		}
-		const pause = lines.hasPause(i) && i > from ? "has-pause" : "";
+		const isFirst = isStart && i === from;
+		const pause = lines.hasPause(i) && !isFirst ? "has-pause" : "";
 		if (block.kind === "list_item") {
 			const ordered = Boolean(block.ordered);
 			const items: BlockPayload[] = [block];
@@ -305,7 +310,7 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 						? "is-ornament"
 						: block.align
 							? `is-${block.align}`
-							: i === from && isOpening(block)
+							: isFirst && isOpening(block)
 								? "is-opening"
 								: ""
 				}`}

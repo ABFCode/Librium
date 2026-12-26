@@ -274,6 +274,10 @@ const joined = (
 			kept.push({ ...part });
 		}
 	}
+	// Nor is a line or two above the first one a chapter.
+	if (kept[0] && lengthOf(0, kept[0].from) < APART) {
+		kept[0].from = 0;
+	}
 	return kept;
 };
 

@@ -7,14 +7,18 @@ export const pickBook = (bookId: string | null) => {
 	picked = bookId;
 };
 
-// Names of chapters seen since the page opened.
-const chapterNames = new Map<string, string>();
-export const nameChapter = (
-	bookId: string,
-	sectionIndex: number,
-	title: string,
-) => {
-	chapterNames.set(`${bookId}/${sectionIndex}`, title);
+// The chapter each book was open at last, so that the library has it at once.
+export type ChapterSeen = {
+	sectionIndex: number;
+	title: string;
+	left: number;
+	total: number;
 };
-export const chapterName = (bookId: string, sectionIndex: number) =>
-	chapterNames.get(`${bookId}/${sectionIndex}`);
+const seen = new Map<string, ChapterSeen>();
+export const sawChapter = (bookId: string, chapter: ChapterSeen) => {
+	seen.set(bookId, chapter);
+};
+export const chapterSeen = (bookId: string, sectionIndex: number) => {
+	const chapter = seen.get(bookId);
+	return chapter?.sectionIndex === sectionIndex ? chapter : undefined;
+};

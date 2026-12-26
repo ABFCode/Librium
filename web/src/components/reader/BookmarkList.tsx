@@ -8,7 +8,7 @@ type BookmarkListProps = {
 	bookId: string;
 	// Undefined while they are looked up.
 	bookmarks: LocalBookmark[] | undefined;
-	titles: string[] | undefined;
+	titleOf: (section: number, block: number) => string | undefined;
 	isBusy: boolean;
 	onOpen: (bookmark: LocalBookmark) => void;
 	/** Answers whether it worked. */
@@ -38,7 +38,7 @@ const useFirstWords = (bookId: string, bookmarks?: LocalBookmark[]) =>
 export const BookmarkList = ({
 	bookId,
 	bookmarks,
-	titles,
+	titleOf,
 	isBusy,
 	onOpen,
 	onRename,
@@ -69,7 +69,9 @@ export const BookmarkList = ({
 		<div className="reader-list-box reader-scroll">
 			{bookmarks.map((bookmark) => {
 				const { clientKey } = bookmark;
-				const chapter = titles?.[bookmark.sectionIndex] ?? "Untitled chapter";
+				const chapter =
+					titleOf(bookmark.sectionIndex, bookmark.blockIndex) ??
+					"Untitled chapter";
 				const label = bookmark.label?.trim();
 				if (editing === clientKey) {
 					return (

@@ -2,7 +2,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../convex/_generated/api";
-import { db } from "../lib/db";
+import { chapterAt } from "../lib/chapters";
+import { chaptersOf, db } from "../lib/db";
 import {
 	getSyncDeviceInfo,
 	type SyncDeviceKind,
@@ -50,11 +51,7 @@ export function ReadingHistoryDialog({
 		canQuery ? { bookId: bookId as never } : "skip",
 	);
 	const restoreProgress = useMutation(api.userBooks.restoreProgress);
-	const localSections = useLiveQuery(
-		() =>
-			historyDb.sections.where("bookId").equals(bookId).sortBy("orderIndex"),
-		[bookId],
-	);
+	const chapters = useLiveQuery(() => chaptersOf(bookId, historyDb), [bookId]);
 	const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 	const [restoringId, setRestoringId] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{
@@ -73,22 +70,18 @@ export function ReadingHistoryDialog({
 		};
 	}, []);
 
-	const titleBySection = useMemo(
-		() =>
-			new Map(
-				(localSections ?? []).map((section) => [
-					section.orderIndex,
-					section.title,
-				]),
-			),
-		[localSections],
-	);
 	const describePosition = (position: Position) => {
-		const fallback = `Chapter ${position.sectionIndex + 1}`;
+		const { sectionIndex, blockIndex, sectionFraction = 0 } = position;
+		const index = chapterAt(chapters ?? [], sectionIndex, blockIndex);
+		const chapter = chapters?.[index];
+		const number = `Chapter ${(chapter ? index : sectionIndex) + 1}`;
 		return {
-			title: titleBySection.get(position.sectionIndex) || fallback,
-			chapter: fallback,
-			fraction: Math.round((position.sectionFraction ?? 0) * 100),
+			title: chapter?.title || number,
+			// How far in a chapter is not known for one of several in a section.
+			where:
+				chapter?.from === undefined
+					? `${number} · ${Math.round((sectionFraction ?? 0) * 100)}%`
+					: number,
 		};
 	};
 	const earlierPositions =
@@ -226,7 +219,7 @@ export function ReadingHistoryDialog({
 											{current.title}
 										</div>
 										<div className="mt-1 text-xs text-[var(--muted)]">
-											{`${current.chapter} · ${current.fraction}% through chapter · ${syncDeviceLabel(
+											{`${current.where} · ${syncDeviceLabel(
 												recovery.current.deviceKind as
 													| SyncDeviceKind
 													| undefined,
@@ -262,7 +255,7 @@ export function ReadingHistoryDialog({
 														{position.title}
 													</div>
 													<div className="mt-1 text-xs text-[var(--muted)]">
-														{`${position.chapter} · ${position.fraction}% · ${syncDeviceLabel(
+														{`${position.where} · ${syncDeviceLabel(
 															checkpoint.deviceKind as
 																| SyncDeviceKind
 																| undefined,

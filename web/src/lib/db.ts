@@ -1,5 +1,7 @@
 import { VERSION as SPINE_VERSION } from "@abfcode/spine";
 import Dexie, { type Table } from "dexie";
+import { asChapters, type Chapter } from "./chapters";
+import type { Part } from "./parts";
 import type { ReadingStatus } from "./status";
 
 // Version of @abfcode/spine that produced the locally stored blocks — taken
@@ -7,7 +9,7 @@ import type { ReadingStatus } from "./status";
 // every dependency bump automatically invalidates local parses and books
 // re-parse from their raw EPUBs on next open. The number after it is for what
 // epub.ts makes of them: raise it when that changes.
-export const PARSER_VERSION = `${SPINE_VERSION}+2`;
+export const PARSER_VERSION = `${SPINE_VERSION}+3`;
 
 // ── Row types ────────────────────────────────────────────────────────────────
 
@@ -45,6 +47,8 @@ export type LocalSection = {
 	// for a page the book doesn't have.
 	isEmpty?: boolean;
 	sameAs?: number;
+	// The chapters within it, when it is far too long for one. See chapters.ts.
+	parts?: Part[];
 	// undefined = metadata-only row (blocks not cached on this device yet)
 	blocks?: unknown[];
 };
@@ -158,10 +162,6 @@ export type LocalPendingUpload = {
 	lastError?: string;
 };
 
-export type Chapter = Pick<
-	LocalSection,
-	"title" | "orderIndex" | "front" | "isEmpty" | "sameAs"
->;
 /** A book's chapters without their text, which is megabytes in a long novel. */
 export type LocalContents = {
 	bookId: string;
@@ -403,6 +403,7 @@ type ImportedBook = {
 		front?: number;
 		isEmpty?: boolean;
 		sameAs?: number;
+		parts?: Part[];
 		blocks: unknown[];
 	}[];
 	images: { href: string; blob: Blob; contentType?: string }[];
@@ -466,42 +467,11 @@ async function saveBook(
 			);
 			await targetDb.contents.put({
 				bookId,
-				chapters: input.sections.map(asChapter),
+				chapters: asChapters(input.sections),
 			});
 		},
 	);
 }
-
-const asChapter = ({
-	title,
-	orderIndex,
-	front,
-	isEmpty,
-	sameAs,
-}: Chapter): Chapter => ({ title, orderIndex, front, isEmpty, sameAs });
-
-/** The nearest one on that side with something in it. */
-export const nextChapter = (
-	chapters: Chapter[] | undefined,
-	index: number,
-	by: 1 | -1,
-): number | null => {
-	for (let i = index + by; chapters?.[i]; i += by) {
-		if (!chapters[i].isEmpty) {
-			return i;
-		}
-	}
-	return null;
-};
-
-/** The chapter to open for an entry of the list, which may be only a name. */
-export const openable = (chapters: Chapter[], index: number): number =>
-	chapters[index]?.isEmpty
-		? (chapters[index].sameAs ??
-			nextChapter(chapters, index, 1) ??
-			nextChapter(chapters, index, -1) ??
-			index)
-		: index;
 
 export async function chaptersOf(
 	bookId: string,
@@ -516,14 +486,15 @@ export async function chaptersOf(
 		.where("bookId")
 		.equals(bookId)
 		.sortBy("orderIndex");
-	return sections.map(asChapter);
+	return asChapters(sections);
 }
 
 /** Once for a book from before: from then on its text is left alone. */
 export async function keepChapters(bookId: string, chapters: Chapter[]) {
 	await db.transaction("rw", db.sections, db.contents, async () => {
 		const count = await db.sections.where("bookId").equals(bookId).count();
-		if (count === chapters.length && !(await db.contents.get(bookId))) {
+		const sections = new Set(chapters.map(({ orderIndex }) => orderIndex));
+		if (count === sections.size && !(await db.contents.get(bookId))) {
 			await db.contents.put({ bookId, chapters });
 		}
 	});

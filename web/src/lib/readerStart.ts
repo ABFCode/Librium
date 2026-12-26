@@ -1,15 +1,14 @@
 import { api } from "../../convex/_generated/api";
 import { convexClient } from "../convexClient";
 import type { BlockPayload } from "./blockText";
+import { type Chapter, chapterAt } from "./chapters";
 import {
-	type Chapter,
 	chaptersOf,
 	db,
 	getLocalBlocks,
 	keepChapters,
 	type LocalBook,
 	type LocalProgress,
-	openable,
 } from "./db";
 
 /** Everything for the first look at a book, so that it opens in one go. */
@@ -18,7 +17,9 @@ export type ReaderStart = {
 	book: LocalBook | undefined;
 	chapters: Chapter[];
 	progress: LocalProgress | null;
-	sectionIndex: number;
+	// Which of the chapters, and the place in it.
+	index: number;
+	place: Pick<LocalProgress, "blockIndex" | "sectionFraction">;
 	blocks: BlockPayload[];
 };
 
@@ -73,20 +74,24 @@ export const readerStart = async (
 		const isRemoteNewer =
 			remote &&
 			(!progress || (!progress.dirty && version > progress.syncedServerTime));
-		const saved = isRemoteNewer
-			? (remote.lastSectionIndex ?? 0)
-			: (progress?.sectionIndex ?? 0);
-		const sectionIndex = openable(chapters, chapters[saved] ? saved : 0);
-		const blocks = await getLocalBlocks(
-			bookId,
-			chapters[sectionIndex].orderIndex,
-		);
+		const place = isRemoteNewer
+			? {
+					sectionIndex: remote.lastSectionIndex,
+					blockIndex: remote.lastBlockIndex,
+					sectionFraction: remote.lastSectionFraction,
+				}
+			: progress;
+		const { sectionIndex = 0, blockIndex = 0, sectionFraction } = place ?? {};
+		const saved = chapterAt(chapters, sectionIndex, blockIndex);
+		const index = saved < 0 ? chapterAt(chapters, 0) : saved;
+		const blocks = await getLocalBlocks(bookId, chapters[index].orderIndex);
 		return {
 			bookId,
 			book,
 			chapters,
 			progress: progress ?? null,
-			sectionIndex,
+			index,
+			place: saved < 0 ? { blockIndex: 0 } : { blockIndex, sectionFraction },
 			blocks: (blocks ?? []) as BlockPayload[],
 		};
 	} catch {

@@ -1,12 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
+import { chapterAt } from "../lib/chapters";
 import { db } from "../lib/db";
 import {
-	chapterName,
-	nameChapter,
+	chapterSeen,
 	pickBook,
 	pickedBook,
+	sawChapter,
 } from "../lib/openBook/picked";
 import { rememberOpenBook, roomOf } from "../lib/openBook/picture";
 import type { Place } from "../lib/openBook/place";
@@ -27,12 +28,16 @@ type LibrarySceneProps = {
 };
 
 const chaptersLeft = ({ book, sectionIndex, progress }: SceneBook): string => {
-	const total = book.sectionCount ?? 0;
+	const count = book.sectionCount ?? 0;
+	const { total, left } = chapterSeen(book._id, sectionIndex) ?? {
+		total: count,
+		left: Math.max(0, count - sectionIndex - 1),
+	};
 	if (total === 0) {
 		return "";
 	}
 	return progress > 0
-		? `${Math.max(0, total - sectionIndex - 1).toLocaleString()} left`
+		? `${left.toLocaleString()} left`
 		: `${total.toLocaleString()} chapter${total === 1 ? "" : "s"}`;
 };
 
@@ -49,22 +54,44 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 	}, [first]);
 	// The real names of the chapters, for books this device has. All of them, so
 	// that none appears late when another book is picked.
-	const places = (books ?? []).map((entry): [string, number] => [
-		entry.book._id,
-		entry.sectionIndex,
-	]);
+	const places = (books ?? []).map(({ book, sectionIndex, place }) => ({
+		bookId: book._id,
+		sectionIndex,
+		blockIndex: place?.blockIndex,
+	}));
 	useLiveQuery(async () => {
-		const missing = places.filter((place) => !chapterName(...place));
-		for (const section of await db.sections.bulkGet(missing)) {
-			if (section) {
-				nameChapter(section.bookId, section.orderIndex, section.title);
+		const contents = await db.contents.bulkGet(places.map((p) => p.bookId));
+		for (const [i, { bookId, sectionIndex, blockIndex }] of places.entries()) {
+			const chapters = contents[i]?.chapters ?? [];
+			const index = chapterAt(chapters, sectionIndex, blockIndex);
+			if (index >= 0) {
+				sawChapter(bookId, {
+					sectionIndex,
+					title: chapters[index].title,
+					left: chapters.length - index - 1,
+					total: chapters.length,
+				});
+			} else if (!contents[i]) {
+				// From before there was a list of chapters. The next visit makes one.
+				const section = await db.sections.get([bookId, sectionIndex]);
+				if (section) {
+					const total = books?.[i].book.sectionCount ?? 0;
+					const left = Math.max(0, total - sectionIndex - 1);
+					sawChapter(bookId, {
+						sectionIndex,
+						title: section.title,
+						left,
+						total,
+					});
+				}
 			}
 		}
-		return missing.length;
+		// Something new each time, or the names would wait for another reason.
+		return performance.now();
 	}, [JSON.stringify(places)]);
 	const chapterTitle =
 		current && current.progress > 0
-			? chapterName(current.book._id, current.sectionIndex)
+			? chapterSeen(current.book._id, current.sectionIndex)?.title
 			: undefined;
 
 	if (books?.length === 0) {

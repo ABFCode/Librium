@@ -50,6 +50,8 @@ export const readBlankLines = (blocks: BlockPayload[]) => {
 	};
 };
 
+export type BlankLines = ReturnType<typeof readBlankLines>;
+
 /** A line of signs between two scenes, such as "* * *". */
 export const isOrnament = (block: BlockPayload) => {
 	const text = block.inlines

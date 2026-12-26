@@ -117,8 +117,9 @@ describe("places in a chapter that scrolls", () => {
 
 	it("goes by the share of the chapter when the blocks count otherwise", () => {
 		// Saved when half of the chapter was one paragraph.
+		const shown = Array.from({ length: 20 }, (_, i) => i);
 		expect(
-			settled(container, {
+			settled(shown, {
 				blockIndex: 1,
 				fraction: 0.5,
 				sectionFraction: 0.6,
@@ -131,7 +132,7 @@ describe("places in a chapter that scrolls", () => {
 			{ blockIndex: 17, fraction: 0, sectionFraction: 1 },
 		]) {
 			const { blockIndex, fraction } = place;
-			expect(settled(container, place)).toEqual({ blockIndex, fraction });
+			expect(settled(shown, place)).toEqual({ blockIndex, fraction });
 		}
 	});
 
