@@ -3,8 +3,11 @@
 ## Unreleased
 - **The percentage goes by the length of the text.** It counted every entry of a book's contents as equally long, a dedication like a novel, and was off by 8 points in a typical book and by up to 70. Now it is within 2 points in 95 of 100 books. It is saved with your place, so your other devices show the same one, also when they don't have the book. Places from before get theirs when you open the Library on a device that has the book.
 - **A very long novel isn't "Finished" with hours to go.** From 99 % on a book counts as finished. In one with 2,000 chapters that was the last 20. Now no more than the last few pages may be left.
+- **What you read offline arrives without opening the book again.** When the app was closed before a place or a bookmark was sent, it waited on that device until the same book was opened there. Now the Library sends it. If another device has saved a place in the meantime, nothing is decided behind your back: that is still done when you open the book.
+- **Bookmarks stay in their book.** With bookmarks made offline in two books, opening one of them could put those of the other into it.
+- **A place saved right after opening a book gets its percentage** a moment later, on your other devices too.
 - **Letters in the Library's big title are whole.** The tail of a "g" or a "y" was cut off.
-- **Deploy note:** Convex deploys **before** the web client (new optional field `lastBookFraction` with a saved place).
+- **Deploy note:** Convex deploys **before** the web client (new optional field `lastBookFraction` with a saved place, new function `userBooks:setBookFraction`).
 
 ## 0.25.0 - 2026-12-26
 - **A novel with one entry in its contents has its chapters.** Some files list a whole book, or each volume of a trilogy, as a single chapter. Librium now finds the chapters within: by the links of the book's own contents page, by what the parser finds, and by lines that count up ("Chapter 12", "XII", "19. Burning", a number alone). They are in the chapter list, the search, the bookmarks and the library like any other. Of 777 very long entries in the owner's collection, 117 are divided now.
