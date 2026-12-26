@@ -109,3 +109,15 @@ test("a live connection that never opens is explained and reported, and books st
 		expect(body).not.toMatch(/Blocked|test\.local|paragraph|session_token/i);
 	}
 });
+
+test("a page whose code never arrives says so", async ({ page }) => {
+	await page.route(/main\.tsx|\/static\/.*\.js/, () => {});
+	await page.goto("/", { waitUntil: "commit" });
+	const again = page.getByRole("link", { name: "Try again" });
+	await expect(again).toBeHidden();
+	await expect(again).toBeVisible({ timeout: 15_000 });
+	await page.unrouteAll();
+	await again.click();
+	await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+	await expect(again).toHaveCount(0);
+});

@@ -11,10 +11,38 @@
     <!-- iOS ignores manifest icons — it wants this link (PNG, opaque). -->
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Librium</title>
+    <!-- For when the app's code doesn't arrive: React takes this away. -->
+    <style>
+      #late {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        margin: 0;
+        font: 17px/1.6 system-ui, sans-serif;
+        text-align: center;
+        color: #857868;
+        visibility: hidden;
+        animation: late 0s 10s forwards;
+      }
+      #late a {
+        color: inherit;
+      }
+      @keyframes late {
+        to {
+          visibility: visible;
+        }
+      }
+    </style>
   </head>
   <body class="text-[var(--ink)]">
     <script src="/light.js"></script>
-    <div id="root"></div>
+    <div id="root">
+      <p id="late">
+        <span>Librium is taking a while to load.</span>
+        <a href="">Try again</a>
+      </p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
