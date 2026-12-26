@@ -53,6 +53,7 @@ test("line breaks, notes and repeated chapters", async ({ page }) => {
 		page.getByRole("button", { name: "Previous chapter", exact: true }).first(),
 	).toBeDisabled();
 	await expect(text(page).locator(".reader-title")).toHaveText("Rain");
+	await expect(text(page).locator(".reader-opening img")).toHaveCount(0);
 	await expect(paragraph(page, "The second one")).toHaveText(
 		"The second one30.",
 	);
