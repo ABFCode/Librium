@@ -490,6 +490,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				return;
 			}
 			if (isLookup) {
+				// They have the way back.
+				setAreBarsHidden(false);
 				const from = held.current;
 				// Several lookups in a row lead back to where the first one began,
 				// unless someone read on in between.
