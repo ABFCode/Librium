@@ -1366,9 +1366,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 										</div>
 									</div>
 								) : seed.error ? (
-									<p className="reader-problem">
-										This book could not be downloaded: {seed.error}
-									</p>
+									<div className="reader-problem" role="status">
+										<p>This book isn't on this device yet. {seed.error}</p>
+										<button
+											type="button"
+											className="btn btn-primary"
+											onClick={seed.retry}
+										>
+											Try again
+										</button>
+									</div>
 								) : isLoaded && blocks ? null : (
 									<div role="status" aria-label="Loading chapter">
 										<ParagraphSkeleton />

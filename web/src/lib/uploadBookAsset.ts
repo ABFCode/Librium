@@ -1,6 +1,7 @@
 import type { ConvexReactClient } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { COVER_TOO_LARGE_MESSAGE, MAX_COVER_BYTES } from "./quotaErrors";
+import { upload } from "./transfer";
 
 // Direct-to-R2 upload under a structured key (books/{bookId}/…): signed PUT
 // URL → browser upload → server-side finalize, which verifies the object's
@@ -23,14 +24,7 @@ export async function uploadBookAsset(
 		bookId: bookId as never,
 		kind,
 	});
-	const res = await fetch(url, {
-		method: "PUT",
-		headers: blob.type ? { "Content-Type": blob.type } : undefined,
-		body: blob,
-	});
-	if (!res.ok) {
-		throw new Error(`Upload failed (${kind})`);
-	}
+	await upload(url, blob);
 	const coverStamp = await convex.action(api.books.finalizeUpload, {
 		bookId: bookId as never,
 		kind,

@@ -1,8 +1,10 @@
 import { useConvex } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Chapter, db, PARSER_VERSION } from "../lib/db";
 import { noteStep, reportProblem } from "../lib/deviceLog";
 import { seedBookFromR2 } from "../lib/seedBook";
+
+const RETRY_MS = 30_000;
 
 type UseBookSeedArgs = {
 	bookId: string;
@@ -29,7 +31,22 @@ export const useBookSeed = ({
 		total?: number;
 	} | null>(null);
 	const isBusy = useRef(false);
+	// Another try, by itself when there is a connection again.
+	const [round, setRound] = useState(0);
+	const retry = useCallback(() => setRound((count) => count + 1), []);
+	useEffect(() => {
+		if (!error) {
+			return;
+		}
+		const timer = window.setTimeout(retry, RETRY_MS);
+		window.addEventListener("online", retry);
+		return () => {
+			window.clearTimeout(timer);
+			window.removeEventListener("online", retry);
+		};
+	}, [error, retry]);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each round is a try
 	useEffect(() => {
 		if (!hasBackup || isBusy.current || chapters === undefined) {
 			return;
@@ -61,11 +78,12 @@ export const useBookSeed = ({
 				setProgress(null);
 			}
 		})();
-	}, [hasBackup, chapters, bookId, convex]);
+	}, [hasBackup, chapters, bookId, convex, round]);
 
 	return {
 		isSeeding,
 		error,
+		retry,
 		// 0 to 1. Undefined when nobody knows how large the file is.
 		done: progress?.total
 			? Math.min(1, progress.loaded / progress.total)

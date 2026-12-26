@@ -1292,6 +1292,10 @@
 	}
 
 	.reader-problem {
+		display: grid;
+		justify-items: center;
+		gap: 20px;
+		text-align: center;
 		color: var(--muted);
 	}
 
