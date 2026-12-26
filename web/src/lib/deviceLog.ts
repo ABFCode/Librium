@@ -249,7 +249,8 @@ export const measureSinceClick = (name: TimingName): void =>
 
 // Noise: from add-ons, harmless, or on purpose.
 const isNoise = (cause: unknown, message: string) =>
-	/^Script error|ResizeObserver loop/.test(message) ||
+	message.startsWith("Script error") ||
+	message.includes("ResizeObserver loop") ||
 	(cause instanceof Error &&
 		(cause.name === "AbortError" || /-extension:\/\//.test(cause.stack ?? "")));
 
