@@ -17,6 +17,7 @@ const plain = (text: string) =>
 		.toLowerCase()
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim()
+		.replace(/\b0+(?=\d)/g, "")
 		.replace(NUMBER, (_, ten, one, small) =>
 			String(
 				ten
@@ -104,6 +105,9 @@ export const chapterOpening = (
 				letters(text) === letters(title) ||
 				isOnlyLabel(text) ||
 				isMostOf(title, text) ||
+				["chapter", "episode"].includes(
+					plain(text).replace(` ${plain(title)}`, ""),
+				) ||
 				(own.length > 0 && holds(plain(title), plain(text))) ||
 				plain(text) === plain(listed.name) ||
 				isWithin(title, text) ||

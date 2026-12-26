@@ -410,8 +410,10 @@
 	}
 
 	.reader-paragraph.is-ornament {
+		overflow: hidden;
 		margin: 1.8em 0;
 		text-align: center;
+		text-wrap: nowrap;
 		text-indent: 0;
 	}
 

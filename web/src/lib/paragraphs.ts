@@ -2,7 +2,7 @@ import type { Block, Inline } from "@abfcode/spine";
 
 // Some converters, and most sites with web novels, put a whole chapter in one
 // paragraph, with two line breaks where the next should begin. Others leave
-// markup in the words.
+// markup in the words, of HTML or of Markdown.
 
 const MARKUP: Record<string, string> = {
 	amp: "&",
@@ -21,6 +21,26 @@ export const withoutMarkup = (text: string) =>
 					(_, name) => MARKUP[name],
 				)
 		: text;
+
+// "**Name:**" and "*really*", as translations made with a machine have them. No
+// space inside the stars, or it is a row of them, or a note's sign.
+const STARS = /(\*{1,3})(?![\s*])([^*\n]*[^\s*])\1(?!\*)/;
+const withStyles = (inline: Inline): Inline[] => {
+	const { text = "" } = inline;
+	const [all, stars, words] = STARS.exec(text) ?? [];
+	if (!all) {
+		return [inline];
+	}
+	const at = text.indexOf(all);
+	const styled: Inline = { ...inline, text: words };
+	if (stars.length > 1) styled.strong = true;
+	if (stars.length !== 2) styled.emph = true;
+	return [
+		...(at > 0 ? [{ ...inline, text: text.slice(0, at) }] : []),
+		styled,
+		...withStyles({ ...inline, text: text.slice(at + all.length) }),
+	].filter((part) => part.text);
+};
 
 const isSpace = ({ kind, text }: Inline) => kind === "text" && !text?.trim();
 
@@ -48,8 +68,8 @@ export const inParagraphs = (block: Block): Block[] => {
 			? text
 					.split(/(\n)/)
 					.filter(Boolean)
-					.map((part) => ({ ...inline, text: part }))
-			: { ...inline, text };
+					.flatMap((part) => withStyles({ ...inline, text: part }))
+			: withStyles({ ...inline, text });
 	});
 	if (pieces.every(isSpace)) {
 		// A blank line. The reader decides what it means.

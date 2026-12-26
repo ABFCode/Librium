@@ -59,7 +59,7 @@ export const isOrnament = (block: BlockPayload) => {
 	return (
 		block.kind === "paragraph" &&
 		Boolean(text) &&
-		/^[\s*＊◇◆□■○●☆★※✦✧❖~～=_#•·§♦⁂—–-]{1,40}$/.test(text ?? "") &&
+		/^[\s*＊◇◆□■○●☆★※✦✧❖~～=_#•·§♦⁂—–-]{1,200}$/.test(text ?? "") &&
 		!/^[—–-]{1,2}$/.test(text ?? "")
 	);
 };

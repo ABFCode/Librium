@@ -56,6 +56,24 @@ describe("inParagraphs", () => {
 		expect(words(inParagraphs(code))).toEqual(["&amp;"]);
 	});
 
+	it("reads the stars of Markdown as bold and italic", () => {
+		const styles = (value: string) =>
+			inParagraphs(paragraph(text(value)))[0].inlines?.map(
+				({ text: part, strong, emph }) =>
+					`${strong ? "b" : ""}${emph ? "i" : ""}:${part}`,
+			);
+		expect(styles("**Name:** the *Guild Master*, no less")).toEqual([
+			"b:Name:",
+			": the ",
+			"i:Guild Master",
+			":, no less",
+		]);
+		expect(styles("***Both***")).toEqual(["bi:Both"]);
+		for (const plain of ["* * *", "***", "5 * 3 * 2", "* A note.", "word*"]) {
+			expect(styles(plain)).toEqual([`:${plain}`]);
+		}
+	});
+
 	it("takes away spaces that were there to indent", () => {
 		expect(
 			words(inParagraphs(paragraph(text("\u3000\u3000下雨了。")))),

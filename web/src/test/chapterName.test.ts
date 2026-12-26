@@ -158,6 +158,12 @@ describe("chapterOpening", () => {
 			]).skip,
 		).toBe(2);
 		expect(
+			chapterOpening("1. Good Morning", [
+				line("Chapter 001 Good Morning"),
+				story,
+			]).skip,
+		).toBe(1);
+		expect(
 			chapterOpening("Taglios", [line("22"), line("Taglios"), story]),
 		).toEqual({ label: "22", name: "Taglios", skip: 2 });
 		// But a short first sentence is one.
