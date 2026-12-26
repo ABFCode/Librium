@@ -20,7 +20,7 @@ export const askOnNewLine = async (path: AuthPath, cookie: string) => {
 			new Promise<never>((_, reject) => {
 				timer = window.setTimeout(
 					() => reject(new Error("No answer on a new line either")),
-					10_000,
+					30_000,
 				);
 			}),
 		]);

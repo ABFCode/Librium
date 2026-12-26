@@ -1,9 +1,10 @@
 import { type AuthPath, askOnNewLine } from "./newLine";
+import { makePatience } from "./patience";
 
 const TOKEN_RETRY_MS = 5_000;
 // On a phone a connection can die without a word, above all after the screen
 // was off, and a request on it is then never answered nor refused.
-const GIVE_UP_MS = 10_000;
+const patience = makePatience();
 // Someone waits for these with a button they pressed. Trying a sign-in again is
 // up to them.
 const LONGEST_MS = 25_000;
@@ -15,7 +16,7 @@ export const tokenRequest = { isWaiting: false };
 const fetchInTime = async (
 	input: RequestInfo | URL,
 	init?: RequestInit,
-	limit = GIVE_UP_MS,
+	limit = patience.ms(),
 ): Promise<Response> => {
 	const controller = new AbortController();
 	const stop = () => controller.abort(init?.signal?.reason);
@@ -96,9 +97,13 @@ const fetchEitherWay = (
 		fetchInTime(input, { ...init, signal }).then(
 			(response) => {
 				deadUntil = 0;
+				patience.answered();
 				answered(response);
 			},
 			(error: unknown) => {
+				if (isTimeout(error)) {
+					patience.lost();
+				}
 				if (isTimeout(error) && second) {
 					second.catch(() => reject(error));
 				} else {
