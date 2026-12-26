@@ -7,7 +7,7 @@ import {
 	type LocalBookPicture,
 	type LocalProgress,
 } from "../db";
-import { bookProgress } from "../progress";
+import { progressOf } from "../progress";
 import { bookHue } from "../shelves";
 import type { Spot } from "./drawing";
 import { type Cloth, clothOf, type Look, shapeOf, thicknessOf } from "./look";
@@ -335,7 +335,7 @@ export const bookOnDevice = async (
 		title: book.title,
 		chapters,
 		sectionIndex,
-		progress: bookProgress(sectionIndex, place?.sectionFraction ?? 0, chapters),
+		progress: progressOf(place, chapters),
 	};
 };
 

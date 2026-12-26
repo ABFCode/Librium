@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../convex/_generated/api";
+import { addShares } from "../lib/bookText";
 import { chapterAt } from "../lib/chapters";
 import { chaptersOf, db } from "../lib/db";
 import {
@@ -124,6 +125,7 @@ export function ReadingHistoryDialog({
 				dirty: 0,
 				syncedServerTime: result.serverTime,
 			});
+			void addShares(bookId).catch(() => {});
 			const position = describePosition({
 				sectionIndex: result.lastSectionIndex,
 				blockIndex: result.lastBlockIndex,

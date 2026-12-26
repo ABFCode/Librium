@@ -171,6 +171,38 @@ test("a very long chapter is drawn in pieces", async ({ page }) => {
 	await expect.poll(async () => (await saved(page)).sectionFraction).toBe(0);
 });
 
+test("the percentage goes by the length of the text", async ({ page }) => {
+	const title = "Mostly One";
+	const book = buildEpub(title, [
+		["a", "Before", "<p>The first words.</p>"],
+		["b", "Part One", prose("Early", 60)],
+		["c", "Part Two", prose("Late", 180)],
+	]);
+	await openNewBook(page, title, book, "The first words.");
+	const where = page.locator(".reader-where");
+	await expect(where).toContainText("0.0%");
+	await chooseChapter(page, 2);
+	await expect(where).toContainText(/\b25%/);
+	await paragraph(page, "Late 90.").evaluate((e) => e.scrollIntoView());
+	await expect(where).toContainText(/\b6[23]%/);
+	await expect
+		.poll(async () => (await saved(page)).bookFraction)
+		.toBeCloseTo(0.625, 1);
+	await expect.poll(async () => (await saved(page)).dirty).toBe(0);
+
+	// The library says the same, and so does a device that never had the book.
+	await page.goto("/library");
+	await expect(page.locator(".scene-now")).toContainText(/6[23]% read/);
+	await page.evaluate(async () => {
+		const { db } = await import(
+			/* @vite-ignore */ `${location.origin}/src/lib/db.ts`
+		);
+		await Promise.all([db.progress.clear(), db.contents.clear()]);
+	});
+	await page.reload();
+	await expect(page.locator(".scene-now")).toContainText(/6[23]% read/);
+});
+
 test("pages go on from one piece to the next", async ({ page }) => {
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	test.setTimeout(120_000);

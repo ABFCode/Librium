@@ -48,6 +48,33 @@ describe("useProgressSync in-flight edits", () => {
 		expect((await db.progress.get("book_idempotent"))?.dirty).toBe(0);
 	});
 
+	it("sends how much of the text was read, and takes the winner's", async () => {
+		mocks.updateProgress.mockResolvedValue({
+			accepted: false,
+			serverTime: 10,
+			lastSectionIndex: 5,
+			lastBookFraction: 0.7,
+		});
+		const { result } = await renderHook(() =>
+			useProgressSync({ bookId: "book_share", canQuery: true }),
+		);
+		await result.current.saveProgress({
+			sectionIndex: 3,
+			blockIndex: 2,
+			blockOffset: 0.5,
+			sectionFraction: 0.4,
+			bookFraction: 0.3,
+		});
+		await expect
+			.poll(async () => (await db.progress.get("book_share"))?.dirty)
+			.toBe(0);
+		expect(mocks.updateProgress.mock.calls[0][0].lastBookFraction).toBe(0.3);
+		expect(await db.progress.get("book_share")).toMatchObject({
+			sectionIndex: 5,
+			bookFraction: 0.7,
+		});
+	});
+
 	it("rebases and flushes a newer position saved during an accepted push", async () => {
 		let resolveFirst: (value: {
 			accepted: boolean;

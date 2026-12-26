@@ -69,6 +69,9 @@ const userBooks = defineTable({
 	// Fraction (0–1) through the whole section — lets percent displays count
 	// partial chapters (completed + fraction) instead of whole chapters only.
 	lastSectionFraction: v.optional(v.number()),
+	// How much of the whole text that is, by the length of its chapters. Only a
+	// device that has the book knows, so it comes with the place, or not at all.
+	lastBookFraction: v.optional(v.number()),
 	updatedAt: v.number(),
 	// Server time of the last *reading* activity (open or progress) — drives the
 	// "Recent" shelf sort. Deliberately separate from updatedAt: status edits

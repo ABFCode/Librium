@@ -197,6 +197,56 @@ describe("server-versioned progress conflicts", () => {
 	});
 });
 
+describe("how much of the text was read", () => {
+	test("comes and goes with the place it belongs to", async () => {
+		const { as, bookId } = await seed();
+		const listed = async () =>
+			(await as.query(api.userBooks.listByUser, {}))[0]?.lastBookFraction;
+		const first = await as.mutation(api.userBooks.updateProgress, {
+			bookId,
+			lastSectionIndex: 1,
+			lastSectionFraction: 0.5,
+			lastBookFraction: 0.62,
+			baseServerTime: 0,
+			deviceId: "pc",
+		});
+		expect(await listed()).toBe(0.62);
+		// A device that didn't see it is told with the refusal.
+		const refused = await as.mutation(api.userBooks.updateProgress, {
+			bookId,
+			lastSectionIndex: 0,
+			baseServerTime: 0,
+			deviceId: "phone",
+		});
+		expect(refused).toMatchObject({ accepted: false, lastBookFraction: 0.62 });
+		// An older web client doesn't say. The last one was for another place.
+		const second = await as.mutation(api.userBooks.updateProgress, {
+			bookId,
+			lastSectionIndex: 2,
+			baseServerTime: first.serverTime,
+			deviceId: "phone",
+		});
+		expect(await listed()).toBeUndefined();
+		const third = await as.mutation(api.userBooks.updateProgress, {
+			bookId,
+			lastSectionIndex: 3,
+			lastBookFraction: 7,
+			baseServerTime: second.serverTime,
+			deviceId: "phone",
+		});
+		expect(await listed()).toBe(1);
+		const { history } = await as.query(api.userBooks.listProgressHistory, {
+			bookId,
+		});
+		await as.mutation(api.userBooks.restoreProgress, {
+			bookId,
+			historyId: history[0]._id,
+			baseServerTime: third.serverTime,
+		});
+		expect(await listed()).toBeUndefined();
+	});
+});
+
 describe("recoverable progress history", () => {
 	test("an identical accepted save is idempotent and preserves provenance", async () => {
 		const { as, bookId } = await seed();
