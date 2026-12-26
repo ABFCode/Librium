@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **A novel with one entry in its contents has its chapters.** Some files list a whole book, or each volume of a trilogy, as a single chapter. Librium now finds the chapters within: by the links of the book's own contents page, by what the parser finds, and by lines that count up ("Chapter 12", "XII", "19. Burning", a number alone). They are in the chapter list, the search, the bookmarks and the library like any other. Of 777 very long entries in the owner's collection, 117 are divided now.
+- **Very long chapters open at once.** One of more than 150,000 characters is drawn in pieces, the one with your place first and the rest as you come near it. On a slowed-down phone the largest took 2 to 3 seconds to open. Now it is less than one. In Pages, the number of pages of such a chapter is a guess ("3 of about 92") until all of it was seen.
+- **Places and bookmarks stay where they are.** They count as before, also on a device that still has the last version. Books you already have are read again the next time you open them online.
+
 ## 0.24.0 - 2026-12-26
 - **Real books look the way they were meant to.** Every one of 951 books was read and checked against its file, and opened at phone and computer size.
   - A chapter whose paragraphs are only separated by line breaks was one solid block of text. Now it has paragraphs again: five web novels were like that from beginning to end, and 66 books in places. Single line breaks, as in poems and status windows, are kept as well (467 books).
