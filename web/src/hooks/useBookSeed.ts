@@ -1,6 +1,7 @@
 import { useConvex } from "convex/react";
 import { useEffect, useRef, useState } from "react";
 import { type Chapter, db, PARSER_VERSION } from "../lib/db";
+import { noteStep, reportProblem } from "../lib/deviceLog";
 import { seedBookFromR2 } from "../lib/seedBook";
 
 type UseBookSeedArgs = {
@@ -46,12 +47,14 @@ export const useBookSeed = ({
 			setIsSeeding(true);
 			setError(null);
 			setProgress(null);
+			noteStep("Fetching a book");
 			try {
 				await seedBookFromR2(convex, bookId, {
 					replace: isStale,
 					onProgress: (loaded, total) => setProgress({ loaded, total }),
 				});
 			} catch (err) {
+				reportProblem("book", "A book couldn't be fetched and read", err);
 				setError(err instanceof Error ? err.message : "Unknown error");
 			} finally {
 				isBusy.current = false;

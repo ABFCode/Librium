@@ -22,6 +22,11 @@ const JOBS = [
 		label: "Old emails",
 		why: "Sent emails hold an address and often a link.",
 	},
+	{
+		name: "reports",
+		label: "Old error reports",
+		why: "Kept for a month. The daily totals stay.",
+	},
 ] as const;
 
 // A daily job gets two hours of slack.

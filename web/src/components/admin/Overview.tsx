@@ -276,6 +276,16 @@ const Attention = ({
 			search: { tab: "settings" },
 		});
 	}
+	const problems = useQuery(api.adminPanel.listProblems)?.filter(
+		(problem) => problem.fixedAt === undefined,
+	);
+	if (problems?.length) {
+		items.push({
+			text: `${plural(problems.length, "problem")} on people's devices`,
+			isUrgent: true,
+			search: { tab: "errors" },
+		});
+	}
 	const stuck = count((a) => a.stuckUploads > 0);
 	if (stuck) {
 		items.push({

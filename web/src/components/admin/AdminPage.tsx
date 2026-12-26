@@ -6,6 +6,8 @@ import { usePaginatedQuery } from "convex-helpers/react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { authClient } from "../../lib/auth-client";
+import { useTrouble } from "../../lib/connection";
+import { ConnectionHelp } from "../ConnectionHelp";
 import { Icon } from "../Icon";
 import { Modal } from "../Modal";
 import { RequireAuth } from "../RequireAuth";
@@ -15,6 +17,7 @@ import { AccountDetail } from "./AccountDetail";
 import { Accounts } from "./Accounts";
 import { Activity } from "./Activity";
 import { Emails } from "./Emails";
+import { Errors } from "./Errors";
 import { Overview } from "./Overview";
 import { Settings } from "./Settings";
 import { Storage } from "./Storage";
@@ -46,12 +49,17 @@ export const AdminPage = ({ search }: { search: AdminSearch }) => (
 const AdminGate = ({ search }: { search: AdminSearch }) => {
 	const { isAuthenticated } = useConvexAuth();
 	const access = useQuery(api.adminPanel.access);
+	const trouble = useTrouble();
 
 	// RequireAuth also lets a known device in while the server is unreachable.
 	if (!isAuthenticated || access === undefined) {
 		return (
 			<Message>
-				<Waiting label="Connecting" />
+				{trouble ? (
+					<ConnectionHelp trouble={trouble} />
+				) : (
+					<Waiting label="Connecting" />
+				)}
 			</Message>
 		);
 	}
@@ -173,6 +181,7 @@ const Dashboard = ({ search }: { search: AdminSearch }) => {
 					<Storage accounts={accounts} status={siteStatus} />
 				) : null}
 				{tab === "emails" ? <Emails status={siteStatus} /> : null}
+				{tab === "errors" ? <Errors /> : null}
 				{tab === "activity" ? <Activity /> : null}
 				{tab === "settings" ? <Settings status={siteStatus} /> : null}
 			</div>

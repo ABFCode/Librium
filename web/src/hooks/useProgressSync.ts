@@ -203,9 +203,9 @@ export function useProgressSync({
 						}
 					});
 				settleSync();
-			} catch {
+			} catch (err) {
 				// Offline or transient — retried on the next edit or reconnect.
-				retrySync();
+				retrySync(err);
 			}
 		};
 		pushQueue.schedule(pushPass);

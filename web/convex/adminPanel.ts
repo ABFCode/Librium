@@ -18,7 +18,7 @@ import { eraseAuthRows, startAccountDeletion } from "./admin";
 import { logAdminAction } from "./adminLog";
 import { createAuth, siteUrl } from "./auth";
 import { endSessions, findSuspension, hasLiveSession } from "./authHelpers";
-import { readSignupsOpen } from "./authPolicy";
+import { adminEmail, readSignupsOpen } from "./authPolicy";
 import {
 	findSupporterGrant,
 	isBillingConfigured,
@@ -28,6 +28,8 @@ import {
 	paidSubscription,
 	subscriptionHistory,
 } from "./billing";
+import { collectsFromAll } from "./deviceLog";
+import { describeDevice } from "./deviceName";
 import {
 	accountEmails,
 	describeEmail,
@@ -50,9 +52,6 @@ import { RECENT_DAYS, usageOf } from "./usage";
 type Access = "none" | "unconfirmed" | "granted";
 
 type Ctx = QueryCtx | MutationCtx | ActionCtx;
-
-const adminEmail = (): string | undefined =>
-	process.env.ADMIN_EMAIL?.trim().toLowerCase() || undefined;
 
 const accessOf = async (ctx: Ctx): Promise<Access> => {
 	const admin = adminEmail();
@@ -93,6 +92,7 @@ export const siteStatus = query({
 						: "live";
 		return {
 			signupsOpen: await readSignupsOpen(ctx),
+			reportsFromAll: await collectsFromAll(ctx),
 			payments,
 			missingBillingSettings: missingBillingSettings(),
 			storageLimitsOn: limits.isOn,
@@ -136,6 +136,100 @@ export const setSignupsOpen = mutation({
 		await requireAdmin(ctx);
 		await changeSettings(ctx, { signupsOpen: args.open });
 		await logAdminAction(ctx, args.open ? "signupsOpened" : "signupsClosed");
+	},
+});
+
+/** Whose devices report faults: everyone's, or only the owner's. */
+export const setReportsFromAll = mutation({
+	args: { isOn: v.boolean() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		await changeSettings(ctx, { reportsFromAll: args.isOn });
+		await logAdminAction(
+			ctx,
+			args.isOn ? "reportsFromAll" : "reportsFromOwner",
+		);
+	},
+});
+
+const PROBLEMS_SHOWN = 100;
+const REPORTS_SHOWN = 20;
+
+/** What went wrong on people's devices, the latest first. */
+export const listProblems = query({
+	args: {},
+	handler: async (ctx) => {
+		await requireAdmin(ctx);
+		const problems = await ctx.db
+			.query("deviceProblems")
+			.withIndex("by_last")
+			.order("desc")
+			.take(PROBLEMS_SHOWN);
+		return problems.map(({ _id, key: _key, devices, ...problem }) => ({
+			...problem,
+			id: _id,
+			devices: devices.length,
+		}));
+	},
+});
+
+/** The latest reports of one problem. */
+export const listReports = query({
+	args: { problemId: v.id("deviceProblems") },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		const reports = await ctx.db
+			.query("deviceReports")
+			.withIndex("by_problem", (q) => q.eq("problemId", args.problemId))
+			.order("desc")
+			.take(REPORTS_SHOWN);
+		return await withAddress(
+			ctx,
+			reports.map((report) => ({
+				id: report._id,
+				externalId: report.externalId,
+				browser: report.browser,
+				deviceKind: report.deviceKind,
+				version: report.version,
+				page: report.page,
+				detail: report.detail,
+				steps: report.steps,
+				happenedAt: report.happenedAt,
+			})),
+		);
+	},
+});
+
+/** Fixed problems move out of sight until they happen again. */
+export const setProblemFixed = mutation({
+	args: { problemId: v.id("deviceProblems"), isFixed: v.boolean() },
+	handler: async (ctx, args) => {
+		await requireAdmin(ctx);
+		if (await ctx.db.get("deviceProblems", args.problemId)) {
+			await ctx.db.patch("deviceProblems", args.problemId, {
+				fixedAt: args.isFixed ? Date.now() : undefined,
+			});
+		}
+	},
+});
+
+/** How fast the app was on each of the last three months' days. */
+export const deviceSpeed = query({
+	args: {},
+	handler: async (ctx) => {
+		await requireAdmin(ctx);
+		const rows = await ctx.db
+			.query("deviceDays")
+			.withIndex("by_day", (q) => q.gt("day", Date.now() - RECENT_MS))
+			.collect();
+		return rows
+			.filter((row) => row.ranges !== undefined)
+			.map(({ day, browser, name, ranges }) => ({
+				day,
+				browser,
+				name,
+				ranges: ranges ?? [],
+			}));
 	},
 });
 
@@ -400,31 +494,6 @@ export const listActions = query({
 		};
 	},
 });
-
-// "Chrome on Windows". The full text and the IP address stay on the server.
-const describeDevice = (userAgent: string): string => {
-	const find = (names: [RegExp, string][]) =>
-		names.find(([pattern]) => pattern.test(userAgent))?.[1];
-	const browser = find([
-		[/Edg/, "Edge"],
-		[/OPR|Opera/, "Opera"],
-		[/Firefox|FxiOS/, "Firefox"],
-		[/Chrome|CriOS/, "Chrome"],
-		[/Safari/, "Safari"],
-	]);
-	const system = find([
-		[/iPhone/, "iPhone"],
-		[/iPad/, "iPad"],
-		[/Android/, "Android"],
-		[/Windows/, "Windows"],
-		[/Mac OS/, "Mac"],
-		[/CrOS/, "Chromebook"],
-		[/Linux/, "Linux"],
-	]);
-	return browser && system
-		? `${browser} on ${system}`
-		: (browser ?? system ?? "Unknown device");
-};
 
 /** Everything the account's own page shows. */
 export const accountDetail = query({

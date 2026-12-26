@@ -3,6 +3,7 @@ import { api } from "../../convex/_generated/api";
 import { sha256Hex } from "./contentHash";
 import { convertTextOffThread, isTextImport } from "./convertTextOffThread";
 import { deleteLocalBook, type LibriumDatabase, saveImportedBook } from "./db";
+import { noteStep, reportProblem } from "./deviceLog";
 import type { Importer } from "./importQueue";
 import { payloadToLocalBookInput } from "./localBook";
 import { parseEpubOffThread } from "./parseEpubOffThread";
@@ -23,6 +24,7 @@ type ImportDeps = {
 export const makeImporter =
 	({ convex, registerImport, database }: ImportDeps): Importer =>
 	async (file, onSaved) => {
+		noteStep("Adding a book");
 		let bytes = new Uint8Array(await file.arrayBuffer());
 		const textImport = isTextImport(file.name);
 
@@ -59,6 +61,7 @@ export const makeImporter =
 		).catch((err: unknown) => {
 			// The parser speaks of zip entries. What someone can act on is this.
 			console.warn("Import: unreadable file", err);
+			reportProblem("book", "A file couldn't be read as a book", err);
 			throw new Error("This file is damaged, or isn't an EPUB.");
 		});
 		const m = payload.metadata;
@@ -94,6 +97,9 @@ export const makeImporter =
 			alreadyAttached = registration.alreadyAttached;
 		} catch (err) {
 			const mapped = quotaErrorMessage(err, storedSize);
+			if (!mapped) {
+				reportProblem("book", "A book couldn't be registered", err);
+			}
 			throw mapped ? new Error(mapped) : err;
 		}
 
@@ -130,7 +136,8 @@ export const makeImporter =
 			// Content now lives on this device — ask to keep it (the browser's
 			// prompt reads clearly here, unlike at login).
 			ensurePersistentStorage();
-		} catch {
+		} catch (err) {
+			reportProblem("book", "A book couldn't be kept on the device", err);
 			// IndexedDB unavailable — the R2 backup below still works.
 		}
 
@@ -157,6 +164,7 @@ export const makeImporter =
 					quotaErrorMessage(err, storedSize) ?? "Cloud storage is full.",
 				);
 			}
+			reportProblem("book", "A book couldn't be backed up", err);
 			// Non-quota failures keep the local book and its staged raw EPUB. The
 			// library's pending-upload sync retries this exact book ID later.
 			await database.pendingUploads

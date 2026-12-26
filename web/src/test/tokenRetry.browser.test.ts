@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fetchRetryingToken } from "../lib/tokenRetry";
+import { fetchRetryingToken, tokenRequest } from "../lib/tokenRetry";
 
 const TOKEN_URL = "https://auth.test/api/auth/convex/token";
 const fetchMock = vi.fn<typeof fetch>();
@@ -36,5 +36,31 @@ it("does not retry other requests", async () => {
 	await expect(
 		fetchRetryingToken("https://auth.test/api/auth/sign-in/email"),
 	).rejects.toThrow("Failed to fetch");
+	expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+// What a dead connection on a phone does: neither an answer nor an error.
+const neverAnswers = (_input: RequestInfo | URL, init?: RequestInit) =>
+	new Promise<Response>((_resolve, reject) => {
+		init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+	});
+
+it("asks for the token again when nothing comes back", async () => {
+	fetchMock
+		.mockImplementationOnce(neverAnswers)
+		.mockResolvedValueOnce(new Response("{}", { status: 200 }));
+	const result = fetchRetryingToken(TOKEN_URL);
+	expect(tokenRequest.isWaiting).toBe(true);
+	await vi.advanceTimersByTimeAsync(16_000);
+	expect(await (await result).text()).toBe("{}");
+	expect(tokenRequest.isWaiting).toBe(false);
+});
+
+it("gives up on a session check that never answers, so it can be repeated", async () => {
+	fetchMock.mockImplementation(neverAnswers);
+	const result = fetchRetryingToken("https://auth.test/api/auth/get-session");
+	const outcome = expect(result).rejects.toThrow("No answer");
+	await vi.advanceTimersByTimeAsync(10_000);
+	await outcome;
 	expect(fetchMock).toHaveBeenCalledTimes(1);
 });

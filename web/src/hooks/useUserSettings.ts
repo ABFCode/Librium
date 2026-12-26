@@ -278,8 +278,8 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 							live.dirtyFields = [...dirty];
 						});
 					settleSync();
-				} catch {
-					retrySync();
+				} catch (err) {
+					retrySync(err);
 				}
 			};
 			pushQueue.schedule(pushPass);

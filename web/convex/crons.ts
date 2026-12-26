@@ -18,4 +18,10 @@ crons.daily(
 	internal.email.deleteOldEmails,
 );
 
+crons.daily(
+	"delete old error reports",
+	{ hourUTC: 10, minuteUTC: 0 },
+	internal.deviceLog.deleteOld,
+);
+
 export default crons;

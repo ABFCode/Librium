@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reportProblem } from "../lib/deviceLog";
+
+// Once or twice is what a phone on the move does.
+const FAILURES_TO_REPORT = 3;
 
 /**
  * Wakes a durable sync queue after reconnect/focus and provides bounded
@@ -10,6 +14,7 @@ export function useSyncWakeSignal() {
 	const timerRef = useRef<number | null>(null);
 	const delayRef = useRef(1_000);
 	const mountedRef = useRef(true);
+	const failuresRef = useRef(0);
 
 	const wake = useCallback(() => {
 		if (!mountedRef.current) {
@@ -23,9 +28,13 @@ export function useSyncWakeSignal() {
 		setSignal((value) => value + 1);
 	}, []);
 
-	const retry = useCallback(() => {
+	const retry = useCallback((cause?: unknown) => {
 		if (!mountedRef.current || timerRef.current !== null || !navigator.onLine) {
 			return;
+		}
+		failuresRef.current += 1;
+		if (failuresRef.current === FAILURES_TO_REPORT) {
+			reportProblem("sync", "Changes keep failing to sync", cause ?? "Stalled");
 		}
 		const delay = delayRef.current;
 		delayRef.current = Math.min(delay * 2, 30_000);
@@ -38,6 +47,7 @@ export function useSyncWakeSignal() {
 	}, []);
 
 	const settled = useCallback(() => {
+		failuresRef.current = 0;
 		if (mountedRef.current) {
 			delayRef.current = 1_000;
 		}

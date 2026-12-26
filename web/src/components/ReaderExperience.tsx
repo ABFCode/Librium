@@ -28,6 +28,7 @@ import {
 	type LocalBookmark,
 	localSectionKey,
 } from "../lib/db";
+import { measure, measureSinceClick, noteStep } from "../lib/deviceLog";
 import { markText } from "../lib/markText";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
 import { nameChapter, pickBook } from "../lib/openBook/picked";
@@ -242,6 +243,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		[shownSection?.title, blocks],
 	);
 	const images = useChapterImages(bookId, blocks);
+	const hasOpened = useRef(false);
+	useEffect(() => {
+		if (hasText && !hasOpened.current) {
+			hasOpened.current = true;
+			noteStep("The book is open");
+			requestAnimationFrame(() => measureSinceClick("openBook"));
+		}
+	}, [hasText]);
 
 	const chapterTitle = sections?.[activeIndex]?.title;
 	// So that the library has the chapter's name at once on the way back.
@@ -258,11 +267,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 		let isGone = false;
 		const slow = window.setTimeout(() => setIsSlow(true), 250);
+		const from = performance.now();
 		void getLocalBlocks(bookId, orderIndex)
 			.then((next) => {
 				if (next && !isGone) {
 					setBlocks(next as BlockPayload[]);
 					setLoadedSectionId(sectionId);
+					if (hasOpened.current) {
+						noteStep("Changed chapter");
+						requestAnimationFrame(() => measure("chapter", from));
+					}
 				}
 			})
 			.finally(() => {

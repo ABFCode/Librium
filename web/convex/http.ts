@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
 import { polar } from "./billing";
+import { preflight, receive } from "./deviceLog";
 import { hasBounceReports, resend } from "./email";
 
 const http = httpRouter();
@@ -32,5 +33,9 @@ http.route({
 		}
 	}),
 });
+
+// Faults and speed on people's devices. See deviceLog.ts.
+http.route({ path: "/device-log", method: "POST", handler: receive });
+http.route({ path: "/device-log", method: "OPTIONS", handler: preflight });
 
 export default http;
