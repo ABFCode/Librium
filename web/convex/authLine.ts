@@ -24,7 +24,7 @@ export const ask = action({
 			return { status: 400, body: "null", setCookie: null };
 		}
 		const response = await createAuth(ctx).handler(
-			new Request(`${authBaseUrl}/api/auth${path}`, {
+			new Request(`${authBaseUrl ?? siteUrl}/api/auth${path}`, {
 				headers: { "better-auth-cookie": cookie, origin: siteUrl },
 			}),
 		);
