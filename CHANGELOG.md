@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.0 - 2026-12-26
 - **Real books look the way they were meant to.** Every one of 951 books was read and checked against its file, and opened at phone and computer size.
   - A chapter whose paragraphs are only separated by line breaks was one solid block of text. Now it has paragraphs again: five web novels were like that from beginning to end, and 66 books in places. Single line breaks, as in poems and status windows, are kept as well (467 books).
   - Scenes no longer run into each other. Many novels mark a new scene only by the room above it, which Librium ignored. A row of stars stands in the middle, and so does what a book centres. Blank lines between all paragraphs are left out.
@@ -21,8 +21,7 @@
 - **Downloads and uploads recover.** One that stood still used to wait for good, and could hold up every cover or book after it. Now it is given up after 20 seconds without progress and tried again. A book that can't be fetched has a button to try again and also does so by itself, a sign-in without an answer says so, and a page whose code doesn't arrive is no longer just black.
 - **Librium says when it isn't connected.** After 10 seconds "Not connected" appears at the top, and a tap on it says what is stuck and what may help. The admin page says so too.
 - **Problems and slow moments are recorded.** The admin page has a new tab, Errors: what went wrong on which kind of device, what led up to it, and how long starting, connecting, opening a book and changing chapter take in each browser. Reports hold no titles or text and are deleted after 30 days. Only the owner's devices send them until it is turned on for everyone.
-
-- **Deploy note:** Convex deploys **before** the web client (new function `authLine:ask`).
+- **Deploy note:** Convex deploys **before** the web client (new functions for error reports and `authLine:ask`, three new tables).
 
 ## 0.23.1 - 2026-12-25
 - **Only the text moves on a phone.** With the browser's address bar showing, the whole reader could be dragged up a little, in Pages and in Scroll. Pulling down at the start of a chapter no longer reloads the page either.
