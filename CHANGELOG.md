@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- **Real books look the way they were meant to.** Every one of 951 books was read and checked against its file, and opened at phone and computer size.
+  - A chapter whose paragraphs are only separated by line breaks was one solid block of text. Now it has paragraphs again: five web novels were like that from beginning to end, and 66 books in places. Single line breaks, as in poems and status windows, are kept as well (467 books).
+  - Scenes no longer run into each other. Many novels mark a new scene only by the room above it, which Librium ignored. A row of stars stands in the middle, and so does what a book centres. Blank lines between all paragraphs are left out.
+  - Pictures from before the first chapter are shown, as are pictures the book names the wrong folder for. Small ones stay in their line.
+  - A link leads to the exact note or place, not to the start of its chapter. 3,000 links that did nothing work now, and those to pages the book doesn't have are plain text. Note numbers are small and raised.
+  - Where two entries of the contents list share a text, such as "Part One" and its first chapter, it is there once: eleven books had chapters twice, some all of them. A list of chapters in front of the first chapter is left out.
+  - A chapter's title is recognized in more forms, so it is not said twice. Titles that are a whole paragraph are cut short.
+  - Books you already have are read again the next time you open them online. In a book whose paragraphs were cut anew, your place can be a little off within its chapter.
+- **@abfcode/spine 0.20 → 0.21.** Plain text files are cut into chapters in many more languages.
 - **A lost connection no longer hangs forever.** On a phone a request can get lost without an error. Signing in to sync then waited for it until the next reload, with nothing on the screen but grey lines. Now it gives up after 10 seconds and tries again.
 - **Librium says when it isn't connected.** After 10 seconds "Not connected" appears at the top, and a tap on it says what is stuck and what may help. The admin page says so too.
 - **Problems and slow moments are recorded.** The admin page has a new tab, Errors: what went wrong on which kind of device, what led up to it, and how long starting, connecting, opening a book and changing chapter take in each browser. Reports hold no titles or text and are deleted after 30 days. Only the owner's devices send them until it is turned on for everyone.

@@ -19,6 +19,7 @@ Librium is a performance‑focused web app for uploading, managing, and reading 
 * **Metadata:** edit any book's identity; fetch from Open Library / Google Books; NovelUpdates linking with a one-paste companion extension (`extension/`) that clips page + cover past Cloudflare
 * **Export:** EPUBs come back out with your edited metadata and cover baked in (spine writer)
 * **Sync:** progress, bookmarks, status, and collections sync near-realtime across devices (LWW + tombstones); works offline, reconciles on reconnect
+* **Accounts:** email and password, password reset by email, optional two-step sign-in with an authenticator app; an admin page for the site's owner
 * **PWA:** installable, offline app shell, persistent-storage request so iOS doesn't evict the library
 * **Supporter plan (optional):** cloud-storage quota with a free allowance and a yearly Supporter subscription via Polar (merchant of record); quota gates new uploads only — reading, sync, and export are never limited, and everything runs free/unlimited until the operator configures Polar (`web/docs/billing-setup.md`)
 
@@ -90,7 +91,6 @@ pnpm test:e2e
 ## Known limitations
 
 - EPUB only (additional formats planned).
-- Auth is email/password; account recovery and 2FA are not yet available.
 - A device must download a book once before that book is available offline on that device.
 
 ## Status
