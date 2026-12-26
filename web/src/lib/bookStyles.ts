@@ -86,7 +86,11 @@ export type Layout = { pause?: true; align?: "center" | "right" };
 export const bookLayout = (book: Book) => {
 	const classes = readClasses(book);
 	const known = new Map<string, Style>();
+	const plain: Style = {};
 	const find = ({ attrs }: Block): Style => {
+		if (!attrs?.class && !attrs?.style) {
+			return plain;
+		}
 		const key = `${attrs?.class ?? ""}|${attrs?.style ?? ""}`;
 		let style = known.get(key);
 		if (!style) {

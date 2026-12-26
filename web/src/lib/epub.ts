@@ -333,7 +333,15 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 	const sectionBlocks: SectionBlocksPayload[] = [];
 	const fronts: number[] = [];
 	// Where each block of the book went, for the links to it.
-	const places = new Map<string, [section: number, block: number]>();
+	// By page and block, since there can be half a million of them.
+	const places: [section: number, blocks: number[]][][] = [];
+	const placeOf = ({ spineIndex, blockIndex }: Position) => {
+		for (const [section, blocks] of places[spineIndex] ?? []) {
+			if (blocks[blockIndex] !== undefined) {
+				return [section, blocks[blockIndex]] as [number, number];
+			}
+		}
+	};
 	const layoutOf = bookLayout(book);
 	const take = (
 		section: number,
@@ -347,13 +355,16 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 			const first = page === from.spineIndex ? from.blockIndex : 0;
 			const isLast = page === to.spineIndex;
 			const end = isLast ? to.blockIndex : blocks.length;
+			const went: number[] = [];
+			places[page] ??= [];
+			places[page].push([section, went]);
 			const hasList = isFront && isContents(blocks.slice(first, end));
 			if (blocks.length === 0 && !isLast) {
 				// A link to it leads to what comes after it.
-				places.set(`${page}:0`, [section, into.length]);
+				went[0] = into.length;
 			}
 			for (let i = first; i < end; i++) {
-				places.set(`${page}:${i}`, [section, into.length]);
+				went[i] = into.length;
 				if (hasList && isEntry(blocks[i])) {
 					continue;
 				}
@@ -377,15 +388,17 @@ export function parseEpubToPayload(bytes: Uint8Array): EpubPayload {
 			sectionBlocks.push({ sectionOrderIndex: section, blocks });
 		}
 	});
-	const led = (inlines: Inline[]) =>
-		inlines.map((inline): StoredInline => {
+	const led = (inlines: Inline[]) => {
+		if (!inlines.some((inline) => inline.kind === "link")) return inlines;
+		return inlines.map((inline): StoredInline => {
 			if (inline.kind !== "link" || !inline.href) return inline;
 			const at = isExternalHref(inline.href)
 				? undefined
 				: book.resolveAnchor(inline.href);
-			const to = at && places.get(`${at.spineIndex}:${at.blockIndex}`);
+			const to = at && placeOf(at);
 			return to ? { ...inline, to } : inline;
 		});
+	};
 	for (const { blocks } of sectionBlocks) {
 		for (const block of blocks) {
 			if (block.inlines) block.inlines = led(block.inlines);
