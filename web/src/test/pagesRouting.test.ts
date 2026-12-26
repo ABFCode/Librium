@@ -26,5 +26,5 @@ it("missing files answer 404 and every app route is still served", () => {
 });
 
 it("the installed app does not try to download the 404 page", () => {
-	expect(read("vite.config.ts")).toContain('globIgnores: ["404.html"]');
+	expect(read("vite.config.ts")).toMatch(/globIgnores: \[\s*"404\.html"/);
 });
