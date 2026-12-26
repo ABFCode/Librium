@@ -1,5 +1,5 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
-import { memo, useMemo } from "react";
+import { Fragment, memo, useMemo } from "react";
 import type { ChapterImage } from "../hooks/useChapterImages";
 import { isOrnament, readBlankLines } from "../lib/blankLines";
 import {
@@ -90,7 +90,7 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 					const words = wrapInlineStyles(inline, inline.text);
 					if (!target && !isOutside(href)) {
 						// It leads to a page the book doesn't have.
-						return <span key={key}>{words}</span>;
+						return <Fragment key={key}>{words}</Fragment>;
 					}
 					return (
 						<a
@@ -138,7 +138,11 @@ export const ReaderBlocks = memo(function ReaderBlocks({
 					return <code key={key}>{inline.text}</code>;
 				default:
 					// "text" runs carry the style flags; plain text passes through.
-					return <span key={key}>{wrapInlineStyles(inline, inline.text)}</span>;
+					return (
+						<Fragment key={key}>
+							{wrapInlineStyles(inline, inline.text)}
+						</Fragment>
+					);
 			}
 		});
 	};
