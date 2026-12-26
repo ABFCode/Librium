@@ -63,6 +63,9 @@ const withStyles = (inline: Inline): Inline[] => {
 
 const isSpace = ({ kind, text }: Inline) => kind === "text" && !text?.trim();
 
+const needsCare = ({ kind, text = "" }: Inline, i: number) =>
+	kind === "text" && (/[\n*&<]/.test(text) || (i === 0 && /^\s/.test(text)));
+
 /** Without the line breaks and spaces around it. They were there to indent. */
 const trimmed = (line: Inline[]): Inline[] => {
 	const from = line.findIndex((inline) => !isSpace(inline));
@@ -76,6 +79,10 @@ const trimmed = (line: Inline[]): Inline[] => {
 /** One paragraph for each that was meant. A single line break stays one. */
 export const inParagraphs = (block: Block): Block[] => {
 	if (block.kind === "pre" || !block.inlines) {
+		return [block];
+	}
+	// Nearly all of them.
+	if (!block.inlines.some(needsCare)) {
 		return [block];
 	}
 	const pieces = block.inlines.flatMap((inline) => {
