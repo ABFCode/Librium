@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- **The percentage goes by the length of the text.** It counted every entry of a book's contents as equally long, a dedication like a novel, and was off by 8 points in a typical book and by up to 70. Now it is within 2 points in 95 of 100 books. It is saved with your place, so your other devices show the same one, also when they don't have the book. Places from before get theirs when you open the Library on a device that has the book.
+- **A very long novel isn't "Finished" with hours to go.** From 99 % on a book counts as finished. In one with 2,000 chapters that was the last 20. Now no more than the last few pages may be left.
+- **Letters in the Library's big title are whole.** The tail of a "g" or a "y" was cut off.
+- **Deploy note:** Convex deploys **before** the web client (new optional field `lastBookFraction` with a saved place).
+
 ## 0.25.0 - 2026-12-26
 - **A novel with one entry in its contents has its chapters.** Some files list a whole book, or each volume of a trilogy, as a single chapter. Librium now finds the chapters within: by the links of the book's own contents page, by what the parser finds, and by lines that count up ("Chapter 12", "XII", "19. Burning", a number alone). They are in the chapter list, the search, the bookmarks and the library like any other. Of 777 very long entries in the owner's collection, 117 are divided now.
 - **Very long chapters open at once.** One of more than 150,000 characters is drawn in pieces, the one with your place first and the rest as you come near it. On a slowed-down phone the largest took 2 to 3 seconds to open. Now it is less than one. In Pages, the number of pages of such a chapter is a guess ("3 of about 92") until all of it was seen.

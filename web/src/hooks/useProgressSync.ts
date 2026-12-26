@@ -24,6 +24,7 @@ export type EffectiveProgress = {
 	blockIndex: number;
 	blockOffset: number;
 	sectionFraction: number;
+	bookFraction?: number;
 	source: "local" | "remote";
 };
 
@@ -72,6 +73,7 @@ export function useProgressSync({
 			blockIndex: remote.lastBlockIndex ?? 0,
 			blockOffset: remote.lastBlockOffset ?? 0,
 			sectionFraction: remote.lastSectionFraction ?? 0,
+			bookFraction: remote.lastBookFraction,
 			editedAt:
 				remote.progressUpdatedAt ??
 				(remote.progressEditedAt !== undefined ? remote.updatedAt : 0),
@@ -119,6 +121,7 @@ export function useProgressSync({
 				blockIndex: rec.blockIndex,
 				blockOffset: rec.blockOffset,
 				sectionFraction: rec.sectionFraction ?? 0,
+				bookFraction: rec.bookFraction,
 				source: pick,
 			};
 		}, [local, remoteRecord, remote, canQuery]);
@@ -172,6 +175,7 @@ export function useProgressSync({
 					lastBlockIndex: row.blockIndex,
 					lastBlockOffset: row.blockOffset,
 					lastSectionFraction: row.sectionFraction ?? 0,
+					lastBookFraction: row.bookFraction,
 					baseServerTime: row.syncedServerTime,
 					deviceId: syncDevice.id,
 					deviceKind: syncDevice.kind,
@@ -197,6 +201,7 @@ export function useProgressSync({
 								p.blockIndex = result.lastBlockIndex ?? 0;
 								p.blockOffset = result.lastBlockOffset ?? 0;
 								p.sectionFraction = result.lastSectionFraction ?? 0;
+								p.bookFraction = result.lastBookFraction;
 								p.editedAt = result.serverTime;
 							}
 							p.dirty = 0;
@@ -227,6 +232,7 @@ export function useProgressSync({
 			blockIndex: number;
 			blockOffset: number;
 			sectionFraction?: number;
+			bookFraction?: number;
 		}) => {
 			try {
 				const existing = await syncDb.progress.get(bookId);
@@ -247,6 +253,7 @@ export function useProgressSync({
 					blockIndex: args.blockIndex,
 					blockOffset: args.blockOffset,
 					sectionFraction,
+					bookFraction: args.bookFraction,
 					editedAt: Math.max(Date.now(), (existing?.editedAt ?? 0) + 1),
 					dirty: 1,
 					syncedServerTime: existing?.syncedServerTime ?? 0,

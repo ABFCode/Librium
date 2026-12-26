@@ -1,6 +1,7 @@
 import { type BlockPayload, blockToText } from "./blockText";
 import type { Chapter } from "./chapters";
 import { db } from "./db";
+import { shareRead } from "./progress";
 
 // A Chinese or Japanese sign, or a Korean syllable, is read about twice as fast
 // as a word.
@@ -73,4 +74,31 @@ export const countChapters = async (bookId: string) => {
 				row.words = words;
 			}
 		});
+};
+
+/** How much of the text was read, for places saved before that was known. */
+export const addShares = async (bookId?: string) => {
+	const rows = await (bookId
+		? db.progress.where("bookId").equals(bookId)
+		: db.progress
+	)
+		.filter((row) => row.bookFraction === undefined)
+		.toArray();
+	for (const place of rows) {
+		await countChapters(place.bookId);
+		const contents = await db.contents.get(place.bookId);
+		if (!contents?.words) {
+			continue;
+		}
+		const share = shareRead(contents.chapters, contents.words, place);
+		await db.progress
+			.where("bookId")
+			.equals(place.bookId)
+			.modify((row) => {
+				// Not if someone read on in the meantime.
+				if (row.editedAt === place.editedAt) {
+					row.bookFraction ??= share;
+				}
+			});
+	}
 };

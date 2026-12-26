@@ -39,6 +39,9 @@ const samePoint = (a: ProgressPoint, b: ProgressPoint) =>
 	a.blockOffset === b.blockOffset &&
 	a.sectionFraction === b.sectionFraction;
 
+const fractionOf = (value: number | undefined) =>
+	Number.isFinite(value) ? Math.min(1, Math.max(0, value ?? 0)) : 0;
+
 const pointFromUserBook = (
 	entry: {
 		lastSectionIndex?: number;
@@ -50,8 +53,6 @@ const pointFromUserBook = (
 ): ProgressPoint => {
 	const index = (value: number | undefined) =>
 		Number.isFinite(value) ? Math.max(0, Math.floor(value ?? 0)) : 0;
-	const fraction = (value: number | undefined) =>
-		Number.isFinite(value) ? Math.min(1, Math.max(0, value ?? 0)) : 0;
 	const sectionIndex = index(entry.lastSectionIndex);
 	return {
 		sectionIndex:
@@ -59,8 +60,8 @@ const pointFromUserBook = (
 				? Math.min(sectionIndex, sectionCount - 1)
 				: sectionIndex,
 		blockIndex: index(entry.lastBlockIndex),
-		blockOffset: fraction(entry.lastBlockOffset),
-		sectionFraction: fraction(entry.lastSectionFraction),
+		blockOffset: fractionOf(entry.lastBlockOffset),
+		sectionFraction: fractionOf(entry.lastSectionFraction),
 	};
 };
 
@@ -215,6 +216,7 @@ export const updateProgress = mutation({
 		lastBlockIndex: v.optional(v.number()),
 		lastBlockOffset: v.optional(v.number()),
 		lastSectionFraction: v.optional(v.number()),
+		lastBookFraction: v.optional(v.number()),
 		// Last server version this device actually merged before editing.
 		baseServerTime: v.optional(v.number()),
 		deviceId: v.optional(v.string()),
@@ -255,6 +257,7 @@ export const updateProgress = mutation({
 				lastBlockIndex: existing.lastBlockIndex,
 				lastBlockOffset: existing.lastBlockOffset,
 				lastSectionFraction: existing.lastSectionFraction,
+				lastBookFraction: existing.lastBookFraction,
 			};
 		}
 		const requestedPoint = pointFromUserBook(
@@ -279,6 +282,7 @@ export const updateProgress = mutation({
 					lastBlockIndex: currentPoint.blockIndex,
 					lastBlockOffset: currentPoint.blockOffset,
 					lastSectionFraction: currentPoint.sectionFraction,
+					lastBookFraction: existing.lastBookFraction,
 				};
 			}
 		}
@@ -291,6 +295,11 @@ export const updateProgress = mutation({
 			lastBlockIndex: requestedPoint.blockIndex,
 			lastBlockOffset: requestedPoint.blockOffset,
 			lastSectionFraction: requestedPoint.sectionFraction,
+			// Cleared when it isn't known: the one before belongs to another place.
+			lastBookFraction:
+				args.lastBookFraction === undefined
+					? undefined
+					: fractionOf(args.lastBookFraction),
 			updatedAt: now,
 			// Reading is activity → drives Recent recency.
 			lastActivityAt: now,
@@ -327,6 +336,7 @@ export const updateProgress = mutation({
 				lastBlockIndex: patch.lastBlockIndex,
 				lastBlockOffset: patch.lastBlockOffset,
 				lastSectionFraction: patch.lastSectionFraction,
+				lastBookFraction: patch.lastBookFraction,
 			};
 		}
 
@@ -343,6 +353,7 @@ export const updateProgress = mutation({
 			lastBlockIndex: patch.lastBlockIndex,
 			lastBlockOffset: patch.lastBlockOffset,
 			lastSectionFraction: patch.lastSectionFraction,
+			lastBookFraction: patch.lastBookFraction,
 		};
 	},
 });
@@ -478,6 +489,7 @@ export const restoreProgress = mutation({
 			lastBlockIndex: restoredPoint.blockIndex,
 			lastBlockOffset: restoredPoint.blockOffset,
 			lastSectionFraction: restoredPoint.sectionFraction,
+			lastBookFraction: undefined,
 			updatedAt: now,
 			lastActivityAt: now,
 			progressUpdatedAt: now,
@@ -638,9 +650,8 @@ export const listByUser = query({
 			}
 			const totalSections = book.sectionCount ?? 0;
 			const lastIndex = entry.lastSectionIndex ?? 0;
-			// Completed chapters plus the fraction of the current one — a fresh
-			// book reads 0%, a 1-chapter book can progress, and finishing the last
-			// chapter reaches 100%.
+			// For places without lastBookFraction, and for web clients from before it:
+			// completed chapters plus the fraction of the current one.
 			const progress =
 				totalSections > 0
 					? Math.min(
@@ -652,6 +663,8 @@ export const listByUser = query({
 				bookId: entry.bookId,
 				lastSectionTitle: null,
 				lastSectionIndex: lastIndex,
+				lastSectionFraction: entry.lastSectionFraction,
+				lastBookFraction: entry.lastBookFraction,
 				totalSections,
 				progress,
 				status: entry.status ?? null,

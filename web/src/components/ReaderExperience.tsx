@@ -20,7 +20,7 @@ import { useProgressSync } from "../hooks/useProgressSync";
 import { useUserSettings } from "../hooks/useUserSettings";
 import { readBlankLines } from "../lib/blankLines";
 import type { BlockPayload } from "../lib/blockText";
-import { countChapters, readingTime } from "../lib/bookText";
+import { addShares, countChapters, readingTime } from "../lib/bookText";
 import { chapterOpening } from "../lib/chapterOpening";
 import {
 	type Chapter,
@@ -41,7 +41,7 @@ import { markText } from "../lib/markText";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
 import { pickBook, sawChapter } from "../lib/openBook/picked";
 import { rememberOpenBook } from "../lib/openBook/picture";
-import { bookProgress } from "../lib/progress";
+import { shareRead } from "../lib/progress";
 import {
 	type Anchor,
 	anchorOffset,
@@ -230,11 +230,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			return;
 		}
 		const timer = window.setTimeout(
-			() => void countChapters(bookId).catch(() => {}),
+			() =>
+				void countChapters(bookId)
+					.then(() => addShares(bookId))
+					.catch(() => {}),
 			2500,
 		);
 		return () => window.clearTimeout(timer);
 	}, [bookId, chapters]);
+	/** How much of the book that is. Not known before its words were counted. */
+	const shareAt = (sectionIndex: number, sectionFraction = 0) =>
+		chapters && words?.length === chapters.length
+			? shareRead(chapters, words, { sectionIndex, sectionFraction })
+			: undefined;
 
 	// ── The look ───────────────────────────────────────────────────────────
 	const [isLookOpen, setIsLookOpen] = useState(false);
@@ -611,6 +619,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			blockIndex,
 			blockOffset: fraction,
 			sectionFraction,
+			bookFraction: shareAt(orderIndex, sectionFraction),
 		});
 	};
 	const latestSave = useRef(save);
@@ -1477,12 +1486,18 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const chapterWords = words?.[activeIndex];
 	const timeLeft =
 		fraction >= 1
-			? "Chapter finished, "
+			? "Chapter finished"
 			: chapterWords
-				? `${readingTime(chapterWords * (1 - fraction))} left${isPhone ? "" : " in this chapter"}, `
+				? `${readingTime(chapterWords * (1 - fraction))} left${isPhone ? "" : " in this chapter"}`
 				: "";
-	const sectionCount = (chapters?.at(-1)?.orderIndex ?? -1) + 1;
-	const percent = bookProgress(orderIndex, sectionFraction, sectionCount) * 100;
+	const share =
+		shareAt(orderIndex, sectionFraction) ??
+		(isHere ? effectiveProgress.bookFraction : undefined);
+	const percent = (share ?? 0) * 100;
+	const howFar =
+		share === undefined
+			? ""
+			: `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
 	const pages =
 		isPaged && sheets.starts.length > 1
 			? pagesAround(sheets, pageCounts.current, firstSheet)
@@ -1832,10 +1847,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								{(activeIndex + 1).toLocaleString()} of{" "}
 								{sections.length.toLocaleString()}
 							</span>
-							<span>
-								{timeLeft}
-								{percent < 10 ? percent.toFixed(1) : Math.round(percent)}%
-							</span>
+							<span>{[timeLeft, howFar].filter(Boolean).join(", ")}</span>
 						</div>
 					</footer>
 				) : null}

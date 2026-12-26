@@ -335,6 +335,48 @@ describe("Library", () => {
 		}
 	});
 
+	it("shows how much of the text was read, also for places from before", async () => {
+		// The second entry is nearly the whole book.
+		const words = [950, 98_950, 0];
+		await db.contents.put({
+			bookId: "book2",
+			chapters: words.map((_, i) => ({ title: `${i}`, orderIndex: i })),
+			words,
+		});
+		await db.progress.put({
+			bookId: "book2",
+			sectionIndex: 1,
+			blockIndex: 4,
+			blockOffset: 0,
+			sectionFraction: 0.25,
+			editedAt: 20,
+			dirty: 0,
+			syncedServerTime: 20,
+		});
+		const base = useQueryMock.getMockImplementation();
+		const zen = { ...progressEntries[1], lastSectionIndex: 1, progress: 0.42 };
+		useQueryMock.mockImplementation((query: unknown) =>
+			nameOf(query) === nameOf(api.userBooks.listByUser)
+				? [{ ...progressEntries[0], lastBookFraction: 0.33 }, zen]
+				: base?.(query),
+		);
+		localStorage.setItem("library:view", "list");
+		const screen = await render(<Library />);
+		await screen.getByRole("button", { name: /^All books/ }).click();
+		const shown = () =>
+			[...screen.container.querySelectorAll(".book-row-progress")].map(
+				(cell) => cell.textContent,
+			);
+		// The first from another device: this one never had the book.
+		await expect
+			.poll(() => shown().sort(), { timeout: 6000 })
+			.toEqual(["26%", "33%"]);
+		expect(await db.progress.get("book2")).toMatchObject({ dirty: 0 });
+		if (base) {
+			useQueryMock.mockImplementation(base);
+		}
+	});
+
 	it("offers the book being read first, and opens another", async () => {
 		await db.books.put({
 			bookId: "book3",

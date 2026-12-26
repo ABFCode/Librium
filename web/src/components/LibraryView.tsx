@@ -16,6 +16,7 @@ import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useStatusSync } from "../hooks/useStatusSync";
 import { authClient } from "../lib/auth-client";
+import { addShares } from "../lib/bookText";
 import {
 	coverRound,
 	fetchCovers,
@@ -36,7 +37,7 @@ import { rewriteEpubForExport } from "../lib/exportEpub";
 import { useHasAnswers, useKeptTable, useLastAnswer } from "../lib/keep";
 import { drawAhead } from "../lib/openBook/ahead";
 import { placeFrom } from "../lib/openBook/picture";
-import { bookProgress } from "../lib/progress";
+import { progressOf } from "../lib/progress";
 import { seedBookFromR2 } from "../lib/seedBook";
 import { groupBySeries } from "../lib/series";
 import {
@@ -650,6 +651,7 @@ export function Library() {
 			{
 				progress: number;
 				sectionIndex: number;
+				sectionFraction: number;
 				lastReadAt: number | null;
 				// Whether this device knows the exact place.
 				isOwn: boolean;
@@ -659,8 +661,9 @@ export function Library() {
 		for (const entry of progressEntries ?? []) {
 			versions.set(entry.bookId, entry.updatedAt);
 			map.set(entry.bookId, {
-				progress: entry.progress,
+				progress: entry.lastBookFraction ?? entry.progress,
 				sectionIndex: entry.lastSectionIndex,
+				sectionFraction: entry.lastSectionFraction ?? 0,
 				isOwn: false,
 				lastReadAt: entry.lastReadAt ?? null,
 			});
@@ -676,15 +679,17 @@ export function Library() {
 				const known = map.get(p.bookId);
 				if (known) {
 					known.isOwn = p.syncedServerTime === version;
+					if (known.isOwn && p.bookFraction !== undefined) {
+						known.progress = p.bookFraction;
+					}
 				}
 				continue;
 			}
 			const total = counts.get(p.bookId) ?? 0;
 			map.set(p.bookId, {
-				// Completed chapters + fraction of the current one — mirrors
-				// userBooks.listByUser.
-				progress: bookProgress(p.sectionIndex, p.sectionFraction ?? 0, total),
+				progress: progressOf(p, total),
 				sectionIndex: p.sectionIndex,
+				sectionFraction: p.sectionFraction ?? 0,
 				isOwn: true,
 				lastReadAt: p.editedAt,
 			});
@@ -817,10 +822,7 @@ export function Library() {
 				progress: progressByBookId.get(book._id)?.progress ?? 0,
 				sectionIndex: progressByBookId.get(book._id)?.sectionIndex ?? 0,
 				place: placeOfBook(book._id),
-				sectionFraction:
-					(progressByBookId.get(book._id)?.progress ?? 0) *
-						(book.sectionCount ?? 0) -
-					(progressByBookId.get(book._id)?.sectionIndex ?? 0),
+				sectionFraction: progressByBookId.get(book._id)?.sectionFraction,
 			}));
 	}, [
 		books,
@@ -870,6 +872,15 @@ export function Library() {
 		}, 1500);
 		return () => window.clearTimeout(settled);
 	}, [sceneBooks]);
+
+	// Places saved before it was known how much of the text comes before them.
+	useEffect(() => {
+		const timer = window.setTimeout(
+			() => void addShares().catch(() => {}),
+			2000,
+		);
+		return () => window.clearTimeout(timer);
+	}, []);
 
 	const handleDelete = useCallback(
 		async (bookId: string) => {

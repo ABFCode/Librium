@@ -13,9 +13,9 @@ export const statusLabel = (status: ReadingStatus): string =>
 	STATUS_OPTIONS.find((option) => option.key === status)?.label ?? status;
 
 // An explicit status always wins; otherwise derive from progress. The 0.99
-// threshold treats "read to the last screen" as finished — progress is
-// (completed sections + fraction) / total, which only hits exactly 1 at the
-// very bottom of the final chapter.
+// threshold treats "read to the last screen" as finished: progress only hits
+// exactly 1 at the very bottom of the final chapter. In a very long book it
+// stays below that until the last pages, see shareRead in progress.ts.
 export function effectiveStatus(
 	explicit: ReadingStatus | null | undefined,
 	progress: number,

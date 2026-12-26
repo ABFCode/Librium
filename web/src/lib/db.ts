@@ -96,6 +96,9 @@ export type LocalProgress = {
 	// Fraction (0–1) of the way through the whole section — used by percent
 	// displays so partial chapters count (a 1-chapter book isn't pinned at 0%).
 	sectionFraction?: number;
+	// How much of the whole text was read, see lib/progress.ts. Not there when the
+	// length of the chapters was unknown.
+	bookFraction?: number;
 	// Device wall-clock time used only to coalesce edits on this device. It is
 	// never sent to the server or compared with another device's clock.
 	editedAt: number;
