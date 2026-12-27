@@ -5,6 +5,11 @@
 - **Words in angle brackets are back.** "The only <person> there" lost its person in some translated novels, and so did the names of skills. What a translator noted before a title, as in "<chapter> Rain", is left out.
 - **More books have chapters.** Where a book's contents list is of no use, its chapters are found in the text in more cases, also those with only a name.
 - **@abfcode/spine 0.21 → 0.22.** Books you already have are read again the next time you open them online. Their sections stay as they were, so places and bookmarks stay in their chapter, also when you add the same file again. Beside a new picture they can be off by a few paragraphs, and in the opening pages of a book with many of them by up to 15.
+- **The Library rests when nothing happens.** Once a shelf had been deleted anywhere, or a book taken off one, the open Library wrote the same thing to its database again and again, about a thousand times a second, for as long as it was open. That took battery and made a phone slow.
+- **Shelves behave when two devices are at it.** One deleted while it was still being saved came back. A book put on a shelf by two devices at once stayed there on one of them after it was taken off.
+- **How the reader looks is sent by the Library too,** when the app was closed before that. And a second account on the same device no longer starts with the look of the first.
+- **Two open tabs agree about deleted bookmarks,** also when one of them slept. Before, one brought back what the other had removed until both had heard of it.
+- **A change to a book that was deleted meanwhile is dropped** instead of being sent for ever.
 - **Deploy note:** web only. Convex has nothing to deploy.
 
 ## 0.25.1 - 2026-12-26

@@ -122,6 +122,9 @@ importers:
       convex-test:
         specifier: ^0.0.76
         version: 0.0.76(convex@1.52.0(react@19.3.1))
+      fake-indexeddb:
+        specifier: ^6.2.9
+        version: 6.2.9
       fast-check:
         specifier: ^5.0.1
         version: 5.0.1
@@ -2613,6 +2616,10 @@ packages:
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
+
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
+    engines: {node: '>=18'}
 
   fast-check@5.0.1:
     resolution: {integrity: sha512-QhqzI5HwDBlYie0+RelgFvb/M8vadSaq23nAGsVU8KDYrVAog+2xMJ7OOLLhQEsCR4hjQ+UMSNMXaBBnKjZ7fA==}
@@ -6237,6 +6244,8 @@ snapshots:
   eta@4.6.1: {}
 
   expect-type@1.4.0: {}
+
+  fake-indexeddb@6.2.9: {}
 
   fast-check@5.0.1:
     dependencies:
