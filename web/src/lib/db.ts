@@ -82,6 +82,8 @@ export type LocalBookmark = {
 	// Set while a new label waits for the server, fresh for each rename, so an
 	// answer to an earlier one can't settle a later one.
 	renameKey?: string;
+	// This device's order of renames, for the server to know a repeated one.
+	renamedAt?: number;
 	// Server-issued version of the last label seen here.
 	labelServerTime?: number;
 };

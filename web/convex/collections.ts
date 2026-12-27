@@ -7,6 +7,7 @@ import {
 } from "./authHelpers";
 import {
 	cleanDeviceId,
+	isRepeat,
 	nextServerVersion,
 	rejectsStaleBase,
 } from "./syncVersion";
@@ -91,6 +92,7 @@ export const renameCollection = mutation({
 		name: v.string(),
 		baseServerTime: v.optional(v.number()),
 		deviceId: v.optional(v.string()),
+		edit: v.optional(v.number()),
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
@@ -110,16 +112,18 @@ export const renameCollection = mutation({
 		if (!name) {
 			throw new Error("Collection name cannot be empty.");
 		}
-		if (
-			rejectsStaleBase({
-				baseServerTime: args.baseServerTime,
-				currentServerTime,
-				currentWriterDeviceId: collection.nameDeviceId,
-				requestDeviceId: cleanDeviceId(args.deviceId),
-			})
-		) {
+		const versions = {
+			baseServerTime: args.baseServerTime,
+			currentServerTime,
+			currentWriterDeviceId: collection.nameDeviceId,
+			requestDeviceId: cleanDeviceId(args.deviceId),
+			currentEdit: collection.nameEdit,
+			edit: args.edit,
+		};
+		const isKnown = isRepeat(versions);
+		if (isKnown || rejectsStaleBase(versions)) {
 			return {
-				accepted: false,
+				accepted: isKnown,
 				serverTime: currentServerTime,
 				name: collection.name,
 			};
@@ -129,6 +133,7 @@ export const renameCollection = mutation({
 			name,
 			nameUpdatedAt: now,
 			nameDeviceId: cleanDeviceId(args.deviceId),
+			nameEdit: args.edit,
 			updatedAt: now,
 		});
 		return { accepted: true, serverTime: now, name };
@@ -158,7 +163,11 @@ export const deleteCollection = mutation({
 			.collect();
 		for (const membership of memberships) {
 			if (membership.deletedAt === undefined) {
-				await ctx.db.patch(membership._id, { deletedAt: now, updatedAt: now });
+				const version = nextServerVersion(membership.updatedAt, now);
+				await ctx.db.patch(membership._id, {
+					deletedAt: version,
+					updatedAt: version,
+				});
 			}
 		}
 	},
@@ -172,6 +181,7 @@ export const addBookMembership = mutation({
 		createdAt: v.optional(v.number()),
 		baseServerTime: v.optional(v.number()),
 		deviceId: v.optional(v.string()),
+		edit: v.optional(v.number()),
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
@@ -228,14 +238,18 @@ export const addBookMembership = mutation({
 				latest === undefined || row.updatedAt > latest.updatedAt ? row : latest,
 			undefined,
 		);
+		const versions = {
+			baseServerTime: args.baseServerTime,
+			currentServerTime,
+			currentWriterDeviceId: newestTupleRow?.writerDeviceId,
+			requestDeviceId: cleanDeviceId(args.deviceId),
+			currentEdit: newestTupleRow?.writerEdit,
+			edit: args.edit,
+		};
 		if (
 			currentServerTime > 0 &&
-			rejectsStaleBase({
-				baseServerTime: args.baseServerTime,
-				currentServerTime,
-				currentWriterDeviceId: newestTupleRow?.writerDeviceId,
-				requestDeviceId: cleanDeviceId(args.deviceId),
-			})
+			// An add from before the removal, or one that never saw it.
+			(isRepeat(versions) || rejectsStaleBase(versions))
 		) {
 			const tombstone = keyMatch ?? tupleRows[0];
 			return {
@@ -252,6 +266,7 @@ export const addBookMembership = mutation({
 				deletedAt: undefined,
 				updatedAt: now,
 				writerDeviceId: cleanDeviceId(args.deviceId),
+				writerEdit: args.edit,
 			});
 			return {
 				id: tombstone._id,
@@ -268,6 +283,7 @@ export const addBookMembership = mutation({
 			createdAt: args.createdAt ?? now,
 			updatedAt: now,
 			writerDeviceId: cleanDeviceId(args.deviceId),
+			writerEdit: args.edit,
 		});
 		return { id, accepted: true, serverTime: now, deleted: false };
 	},
@@ -278,6 +294,7 @@ export const removeBookMembership = mutation({
 		membershipId: v.id("collectionBooks"),
 		baseServerTime: v.optional(v.number()),
 		deviceId: v.optional(v.string()),
+		edit: v.optional(v.number()),
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
@@ -308,14 +325,15 @@ export const removeBookMembership = mutation({
 				latest === undefined || row.updatedAt > latest.updatedAt ? row : latest,
 			undefined,
 		);
-		if (
-			rejectsStaleBase({
-				baseServerTime: args.baseServerTime,
-				currentServerTime,
-				currentWriterDeviceId: newestTupleRow?.writerDeviceId,
-				requestDeviceId: cleanDeviceId(args.deviceId),
-			})
-		) {
+		const versions = {
+			baseServerTime: args.baseServerTime,
+			currentServerTime,
+			currentWriterDeviceId: newestTupleRow?.writerDeviceId,
+			requestDeviceId: cleanDeviceId(args.deviceId),
+			currentEdit: newestTupleRow?.writerEdit,
+			edit: args.edit,
+		};
+		if (isRepeat(versions) || rejectsStaleBase(versions)) {
 			return {
 				accepted: false,
 				serverTime: currentServerTime,
@@ -329,6 +347,7 @@ export const removeBookMembership = mutation({
 					deletedAt: now,
 					updatedAt: now,
 					writerDeviceId: cleanDeviceId(args.deviceId),
+					writerEdit: args.edit,
 				});
 			}
 		}

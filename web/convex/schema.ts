@@ -88,6 +88,8 @@ const userBooks = defineTable({
 	// opaque installation id distinguishes two devices of the same kind without
 	// collecting a user-entered device name or hardware fingerprint.
 	progressDeviceId: v.optional(v.string()),
+	// That device's own count of its changes, see isRepeat in syncVersion.ts.
+	progressEdit: v.optional(v.number()),
 	progressDeviceKind: v.optional(
 		v.union(
 			v.literal("phone"),
@@ -113,6 +115,7 @@ const userBooks = defineTable({
 	// Installation id that authored the current status — powers the same-device
 	// stale-base acceptance rule (see syncVersion.rejectsStaleBase).
 	statusDeviceId: v.optional(v.string()),
+	statusEdit: v.optional(v.number()),
 })
 	.index("by_user_book", ["userId", "bookId"])
 	.index("by_user_updated", ["userId", "updatedAt"])
@@ -177,6 +180,16 @@ const userSettings = defineTable({
 			paragraphs: v.optional(v.string()),
 		}),
 	),
+	fieldEdits: v.optional(
+		v.object({
+			fontScale: v.optional(v.number()),
+			lineHeight: v.optional(v.number()),
+			contentWidth: v.optional(v.number()),
+			theme: v.optional(v.number()),
+			fontFamily: v.optional(v.number()),
+			paragraphs: v.optional(v.number()),
+		}),
+	),
 	updatedAt: v.number(),
 }).index("by_user", ["userId"]);
 
@@ -200,6 +213,7 @@ const collections = defineTable({
 	// Installation id that authored the current name — powers the same-device
 	// stale-base acceptance rule (syncVersion.rejectsStaleBase).
 	nameDeviceId: v.optional(v.string()),
+	nameEdit: v.optional(v.number()),
 })
 	.index("by_user", ["userId", "updatedAt"])
 	.index("by_deleted", ["deletedAt"]);
@@ -215,6 +229,7 @@ const collectionBooks = defineTable({
 	// Installation id that authored the current membership state — powers the
 	// same-device stale-base acceptance rule (syncVersion.rejectsStaleBase).
 	writerDeviceId: v.optional(v.string()),
+	writerEdit: v.optional(v.number()),
 })
 	.index("by_user", ["userId", "updatedAt"])
 	.index("by_collection", ["collectionId"])
@@ -240,6 +255,7 @@ const bookmarks = defineTable({
 	// (syncVersion.rejectsStaleBase). Absent: still the label it was made with.
 	labelUpdatedAt: v.optional(v.number()),
 	labelDeviceId: v.optional(v.string()),
+	labelEdit: v.optional(v.number()),
 })
 	.index("by_user_book", ["userId", "bookId"])
 	.index("by_book", ["bookId"])

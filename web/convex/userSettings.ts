@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { getViewerUserId, requireViewerUserId } from "./authHelpers";
 import {
 	cleanDeviceId,
+	isRepeat,
 	nextServerVersion,
 	rejectsStaleBase,
 } from "./syncVersion";
@@ -91,6 +92,16 @@ export const upsert = mutation({
 				paragraphs: v.optional(v.number()),
 			}),
 		),
+		edits: v.optional(
+			v.object({
+				fontScale: v.optional(v.number()),
+				lineHeight: v.optional(v.number()),
+				contentWidth: v.optional(v.number()),
+				theme: v.optional(v.number()),
+				fontFamily: v.optional(v.number()),
+				paragraphs: v.optional(v.number()),
+			}),
+		),
 		deviceId: v.optional(v.string()),
 	},
 	handler: async (ctx, args) => {
@@ -143,6 +154,7 @@ export const upsert = mutation({
 				fontFamilyUpdatedAt: serverVersions.fontFamily,
 				paragraphsUpdatedAt: serverVersions.paragraphs,
 				fieldDeviceIds,
+				fieldEdits: args.edits,
 				updatedAt: now,
 			});
 			return { accepted, serverVersions, settings };
@@ -172,6 +184,7 @@ export const upsert = mutation({
 			...existing.fieldDeviceIds,
 		};
 		let deviceIdsChanged = false;
+		const fieldEdits = { ...existing.fieldEdits };
 
 		const apply = <K extends SettingField>(
 			field: K,
@@ -181,14 +194,15 @@ export const upsert = mutation({
 				return;
 			}
 			const currentVersion = serverVersions[field];
-			if (
-				rejectsStaleBase({
-					baseServerTime: args.baseVersions?.[field],
-					currentServerTime: currentVersion,
-					currentWriterDeviceId: existing.fieldDeviceIds?.[field],
-					requestDeviceId: deviceId,
-				})
-			) {
+			const versions = {
+				baseServerTime: args.baseVersions?.[field],
+				currentServerTime: currentVersion,
+				currentWriterDeviceId: existing.fieldDeviceIds?.[field],
+				requestDeviceId: deviceId,
+				currentEdit: existing.fieldEdits?.[field],
+				edit: args.edits?.[field],
+			};
+			if (isRepeat(versions) || rejectsStaleBase(versions)) {
 				return;
 			}
 			const normalized = normalize[field](value as never) as SettingsValues[K];
@@ -198,6 +212,7 @@ export const upsert = mutation({
 			accepted[field] = true;
 			patch[field] = normalized;
 			patch[versionKeys[field]] = nextVersion;
+			fieldEdits[field] = args.edits?.[field];
 			if (deviceId !== undefined && fieldDeviceIds[field] !== deviceId) {
 				fieldDeviceIds[field] = deviceId;
 				deviceIdsChanged = true;
@@ -209,6 +224,7 @@ export const upsert = mutation({
 		}
 		if (Object.keys(patch).length > 0) {
 			patch.updatedAt = Math.max(...Object.values(serverVersions));
+			patch.fieldEdits = fieldEdits;
 			if (deviceIdsChanged) {
 				patch.fieldDeviceIds = fieldDeviceIds;
 			}

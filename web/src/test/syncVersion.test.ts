@@ -1,6 +1,7 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
 	cleanDeviceId,
+	isRepeat,
 	nextServerVersion,
 	observedServerVersion,
 	rejectsStaleBase,
@@ -80,5 +81,29 @@ describe("device-aware stale-base rule", () => {
 		expect(cleanDeviceId("  ")).toBeUndefined();
 		expect(cleanDeviceId(undefined)).toBeUndefined();
 		expect(cleanDeviceId(`x${"y".repeat(100)}`)).toHaveLength(64);
+	});
+});
+
+describe("isRepeat", () => {
+	const again = {
+		baseServerTime: 10,
+		currentServerTime: 20,
+		currentWriterDeviceId: "a",
+		requestDeviceId: "a",
+		currentEdit: 5,
+		edit: 5,
+	};
+	it("knows the same change and an older one of the same device", () => {
+		expect(isRepeat(again)).toBe(true);
+		expect(isRepeat({ ...again, edit: 4 })).toBe(true);
+		expect(isRepeat({ ...again, edit: 6 })).toBe(false);
+	});
+	it("takes a change that is based on the current version, whatever its clock says", () => {
+		expect(isRepeat({ ...again, baseServerTime: 20, edit: 1 })).toBe(false);
+	});
+	it("says nothing about other devices or clients that don't count", () => {
+		expect(isRepeat({ ...again, requestDeviceId: "b" })).toBe(false);
+		expect(isRepeat({ ...again, edit: undefined })).toBe(false);
+		expect(isRepeat({ ...again, currentEdit: undefined })).toBe(false);
 	});
 });

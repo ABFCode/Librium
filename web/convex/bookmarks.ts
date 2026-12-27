@@ -7,6 +7,7 @@ import {
 } from "./authHelpers";
 import {
 	cleanDeviceId,
+	isRepeat,
 	nextServerVersion,
 	rejectsStaleBase,
 } from "./syncVersion";
@@ -83,6 +84,7 @@ export const renameBookmark = mutation({
 		// The label version this device last saw. 0: the one it was made with.
 		baseServerTime: v.number(),
 		deviceId: v.string(),
+		edit: v.optional(v.number()),
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
@@ -96,21 +98,24 @@ export const renameBookmark = mutation({
 		}
 		const current = bookmark.labelUpdatedAt ?? 0;
 		const deviceId = cleanDeviceId(args.deviceId);
-		if (
-			rejectsStaleBase({
-				baseServerTime: args.baseServerTime,
-				currentServerTime: current,
-				currentWriterDeviceId: bookmark.labelDeviceId,
-				requestDeviceId: deviceId,
-			})
-		) {
-			return { accepted: false, serverTime: current, label: bookmark.label };
+		const versions = {
+			baseServerTime: args.baseServerTime,
+			currentServerTime: current,
+			currentWriterDeviceId: bookmark.labelDeviceId,
+			requestDeviceId: deviceId,
+			currentEdit: bookmark.labelEdit,
+			edit: args.edit,
+		};
+		const isKnown = isRepeat(versions);
+		if (isKnown || rejectsStaleBase(versions)) {
+			return { accepted: isKnown, serverTime: current, label: bookmark.label };
 		}
 		const now = nextServerVersion(current);
 		await ctx.db.patch(args.bookmarkId, {
 			label: args.label,
 			labelUpdatedAt: now,
 			labelDeviceId: deviceId,
+			labelEdit: args.edit,
 			updatedAt: now,
 		});
 		return { accepted: true, serverTime: now, label: args.label };
