@@ -13,11 +13,9 @@ const MARKUP: Record<string, string> = {
 	nbsp: "\u00a0",
 };
 export const withoutMarkup = (text: string) =>
-	/<(?:br|chapter|episode)|&(?:#39|\w+);/i.test(text)
+	/<br|&(?:#39|\w+);/i.test(text)
 		? text
 				.replace(/<br\s*\/?>/gi, "\n")
-				// What a translator, or its machine, noted before a title.
-				.replace(/^\s*<(?:chapter|episode)>\s*(?=\S)/i, "")
 				.replace(
 					/&(?:amp;)*(amp|lt|gt|quot|#39|nbsp);/g,
 					(_, name) => MARKUP[name],
@@ -78,8 +76,27 @@ const trimmed = (line: Inline[]): Inline[] => {
 		: [first, ...others];
 };
 
+// What a translator, or its machine, noted before a title: "<chapter> Rain (3)".
+// Not "<Episode> was the name of it".
+const NOTE = /^\s*<(?:[Cc]hapter|[Ee]pisode)>\s*(?=[^\p{Ll}\s])/u;
+const LONGEST_TITLE = 90;
+const withoutNote = (block: Block): Block => {
+	const [first, ...others] = block.inlines ?? [];
+	if (first?.kind !== "text" || !NOTE.test(first.text ?? "")) {
+		return block;
+	}
+	const line = [first, ...others].map(({ text = "" }) => text).join("");
+	return line.length > LONGEST_TITLE
+		? block
+		: {
+				...block,
+				inlines: [{ ...first, text: first.text?.replace(NOTE, "") }, ...others],
+			};
+};
+
 /** One paragraph for each that was meant. A single line break stays one. */
-export const inParagraphs = (block: Block): Block[] => {
+export const inParagraphs = (whole: Block): Block[] => {
+	const block = withoutNote(whole);
 	if (block.kind === "pre" || !block.inlines) {
 		return [block];
 	}

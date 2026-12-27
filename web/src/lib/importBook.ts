@@ -52,7 +52,7 @@ export const makeImporter =
 		// webnovel no longer freezes the import UI. Original EPUBs can be re-read
 		// from File if the worker chunk fails; generated text EPUBs retain the
 		// existing non-transfer fallback to avoid converting twice.
-		const payload = await parseEpubOffThread(
+		let payload = await parseEpubOffThread(
 			bytes,
 			textImport
 				? undefined
@@ -111,6 +111,20 @@ export const makeImporter =
 				reportProblem("book", "A book couldn't be registered", err);
 			}
 			throw mapped ? new Error(mapped) : err;
+		}
+
+		// It may be here already, from when fewer chapters were found in it. Places
+		// saved since then count those.
+		const saved = await convex
+			.query(api.books.getBook, { bookId: bookId as never })
+			.catch(() => null);
+		const known = saved?.sectionCount;
+		if (known && known !== payload.sections.length) {
+			const again = await parseEpubOffThread(
+				new Uint8Array(await epubBlob.arrayBuffer()),
+				{ known },
+			);
+			payload = { ...again, cover: payload.cover };
 		}
 
 		// Local-first: the parsed book lands in IndexedDB immediately.

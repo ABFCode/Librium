@@ -50,9 +50,10 @@ export async function seedBookFromR2(
 	},
 ) {
 	const targetDb = opts?.database ?? db;
-	const [url, saved] = await Promise.all([
+	const [url, saved, existing] = await Promise.all([
 		convex.query(api.books.getEpubUrl, { bookId: bookId as never }),
 		convex.query(api.books.getBook, { bookId: bookId as never }),
+		targetDb.books.get(bookId),
 	]);
 	if (!url) {
 		throw new Error("No backup copy is available for this book yet.");
@@ -61,7 +62,7 @@ export async function seedBookFromR2(
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	// A saved place counts sections, on every device, as they were then.
 	const payload = await parseEpubOffThread(bytes, {
-		known: saved?.sectionCount,
+		known: saved?.sectionCount || existing?.sectionCount,
 	});
 	await convex
 		.mutation(api.books.setSectionCount, {
@@ -73,7 +74,6 @@ export async function seedBookFromR2(
 	// A re-parse refreshes *content*, never identity: the shelf row may carry
 	// user-edited metadata and a replaced cover (server-authoritative, mirrored
 	// locally) that the EPUB's embedded values must not resurrect.
-	const existing = await targetDb.books.get(bookId);
 	await saveImportedBook(
 		payloadToLocalBookInput(bookId, payload),
 		targetDb,

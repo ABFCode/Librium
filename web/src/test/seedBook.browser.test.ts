@@ -2,6 +2,7 @@ import type { ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { db, PARSER_VERSION, saveImportedBook } from "../lib/db";
+import { makeImporter } from "../lib/importBook";
 import { seedBookFromR2 } from "../lib/seedBook";
 import { unlistedBook } from "./listedBook";
 
@@ -45,6 +46,24 @@ it("reads a book again without moving its places to other sections", async () =>
 		bookId: "b1",
 		sectionCount: 3,
 	});
+});
+
+it("keeps the sections of a book whose file is added again", async () => {
+	const { convex } = serverWith(unlistedBook() as Uint8Array<ArrayBuffer>, 3);
+	const add = makeImporter({
+		convex,
+		registerImport: vi.fn(async () => ({
+			bookId: "b1",
+			alreadyAttached: true,
+		})) as never,
+		database: db,
+	});
+	await add(
+		new File([unlistedBook() as Uint8Array<ArrayBuffer>], "again.epub"),
+		() => {},
+	);
+	expect((await db.books.get("b1"))?.sectionCount).toBe(3);
+	expect(await db.sections.where("bookId").equals("b1").count()).toBe(3);
 });
 
 it("has the chapters that are found now if nobody counted before", async () => {

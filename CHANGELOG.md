@@ -4,7 +4,7 @@
 - **Pictures inside drawings are shown.** Many books put their cover page, and light novels their illustrations, in a drawing around the picture. Librium left those out. Of 951 books 331 have more pictures now, most of them the cover page.
 - **Words in angle brackets are back.** "The only <person> there" lost its person in some translated novels, and so did the names of skills. What a translator noted before a title, as in "<chapter> Rain", is left out.
 - **More books have chapters.** Where a book's contents list is of no use, its chapters are found in the text in more cases, also those with only a name.
-- **@abfcode/spine 0.21 → 0.22.** Books you already have are read again the next time you open them online. Their sections stay as they were, so places and bookmarks stay in their chapter. In the opening pages, or beside a new picture, they can be off by a few paragraphs.
+- **@abfcode/spine 0.21 → 0.22.** Books you already have are read again the next time you open them online. Their sections stay as they were, so places and bookmarks stay in their chapter, also when you add the same file again. Beside a new picture they can be off by a few paragraphs, and in the opening pages of a book with many of them by up to 15.
 - **Deploy note:** web only. Convex has nothing to deploy.
 
 ## 0.25.1 - 2026-12-26
