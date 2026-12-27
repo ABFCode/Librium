@@ -138,6 +138,9 @@ export type LocalCollection = {
 	// 1 = create/rename/delete not yet acknowledged by the server.
 	dirty: 0 | 1;
 	convexId?: string;
+	// Sent to the server, which may have it although no answer came. As of which
+	// name (nameEditedAt): one given later has yet to be sent.
+	createSent?: number;
 };
 
 export type LocalCollectionBook = {
@@ -155,6 +158,8 @@ export type LocalCollectionBook = {
 	deletedAt?: number;
 	dirty: 0 | 1;
 	convexId?: string;
+	// The add was sent, and the server may have it although no answer came.
+	createSent?: 1;
 };
 
 export type LocalPendingUpload = {

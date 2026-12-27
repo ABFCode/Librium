@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
 import { useKeptTable, useLastAnswer } from "../lib/keep";
+import { sendStatus } from "../lib/sendWaiting";
 import type { ReadingStatus } from "../lib/status";
-import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
 
@@ -90,7 +90,6 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 	// being dropped; each pass re-reads dirty rows from Dexie. A rejection is
 	// always a genuine foreign conflict (the server accepts same-device stale
 	// bases), so adopting the echo is correct.
-	const syncDevice = useMemo(() => getSyncDeviceInfo(), []);
 	const pushQueue = useSyncPushQueue(retrySync);
 	useEffect(() => {
 		void syncWakeSignal; // reconnect/backoff trigger; durable rows are re-read below
@@ -100,39 +99,17 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 		const pushPass = async (heartbeat: () => boolean) => {
 			const dirtyRows = await syncDb.bookStatus
 				.filter((row) => row.dirty === 1)
-				.toArray();
-			for (const row of dirtyRows) {
+				.primaryKeys();
+			for (const bookId of dirtyRows) {
 				// An abandoned pass must not replay its stale snapshot against
 				// the fresh generation's pushes.
 				if (!heartbeat()) {
 					return;
 				}
-				const editedAt = row.editedAt;
 				try {
-					const result = await updateStatus({
-						bookId: row.bookId as never,
-						status: row.status,
-						baseServerTime: row.syncedServerTime,
-						deviceId: syncDevice.id,
-					});
-					await syncDb.bookStatus
-						.where("bookId")
-						.equals(row.bookId)
-						.modify((r) => {
-							r.syncedServerTime = Math.max(
-								r.syncedServerTime ?? 0,
-								result.serverTime,
-							);
-							// Only clear dirty if no newer local edit happened meanwhile.
-							if (r.editedAt <= editedAt) {
-								if (!result.accepted) {
-									r.status = result.status;
-									r.editedAt = result.serverTime;
-								}
-								r.dirty = 0;
-							}
-						});
-					settleSync();
+					if (await sendStatus(syncDb, bookId, updateStatus)) {
+						settleSync();
+					}
 				} catch (err) {
 					// Offline or transient — retried on the next edit or reconnect.
 					retrySync(err);
@@ -144,7 +121,6 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 		canQuery,
 		local,
 		updateStatus,
-		syncDevice,
 		syncWakeSignal,
 		retrySync,
 		settleSync,

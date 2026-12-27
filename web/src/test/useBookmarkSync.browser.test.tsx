@@ -152,9 +152,7 @@ describe("useBookmarkSync in-flight operations", () => {
 	});
 
 	it("a create that was never sent is dropped locally when deleted", async () => {
-		// Signed out / offline: nothing is pushed, so there is nothing to undo
-		// on the server and the tombstone can go as soon as the list is known.
-		mocks.remote = [];
+		// Nothing was pushed, so there is nothing to undo on the server.
 		const { result } = await renderHook(() =>
 			useBookmarkSync({ bookId: "book_unsent", canQuery: false }),
 		);
@@ -164,6 +162,10 @@ describe("useBookmarkSync in-flight operations", () => {
 			offset: 0,
 		});
 		await result.current.deleteBookmark(clientKey ?? "missing");
+		await expect.poll(() => result.current.bookmarks).toHaveLength(0);
+		await renderHook(() =>
+			useBookmarkSync({ bookId: "book_unsent", canQuery: true }),
+		);
 		await expect
 			.poll(async () => await db.bookmarks.get(clientKey ?? ""))
 			.toBeUndefined();
@@ -259,7 +261,8 @@ describe("useBookmarkSync delete resurrection", () => {
 			(await db.bookmarks.get(clientKey ?? ""))?.deletedAt,
 		).toBeGreaterThan(0);
 
-		// The fresh emission carries the server-side tombstone: local row purged.
+		// The fresh emission carries the server-side tombstone. The local one stays:
+		// a tab with a stale list would bring back a missing row.
 		mocks.remote = [
 			{
 				_id: "bm_stale_1",
@@ -272,9 +275,11 @@ describe("useBookmarkSync delete resurrection", () => {
 			},
 		];
 		await rerender();
-		await expect
-			.poll(async () => await db.bookmarks.get(clientKey ?? ""))
-			.toBeUndefined();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(await db.bookmarks.get(clientKey ?? "")).toMatchObject({
+			dirty: 0,
+			deletedAt: expect.any(Number),
+		});
 		expect(result.current.bookmarks).toHaveLength(0);
 	});
 });

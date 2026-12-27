@@ -8,7 +8,7 @@ import {
 	type LocalReaderSettings,
 	type ReaderSettingField,
 } from "../lib/db";
-import { getSyncDeviceInfo } from "../lib/syncDevice";
+import { sendLook } from "../lib/sendWaiting";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
 
@@ -66,6 +66,10 @@ const LOOK_KEY = "librium:reader-look";
 const lastLook = (): Partial<UserSettingsState> => {
 	try {
 		const saved: unknown = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}");
+		// Someone else's, if two share this device, would become this one's own.
+		if ((saved as { user?: unknown })?.user !== activeLocalUserId()) {
+			return {};
+		}
 		return Object.fromEntries(
 			Object.entries(saved ?? {}).filter(
 				([key, value]) =>
@@ -96,15 +100,12 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 		async () => (await syncDb.settings.get(SETTINGS_KEY)) ?? null,
 		[],
 	);
-	const initial = useMemo(() => {
-		const storedTheme =
-			typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
-		return { ...defaults, theme: storedTheme ?? defaults.theme, ...lastLook() };
-	}, []);
+	const initial = useMemo(() => ({ ...defaults, ...lastLook() }), []);
 	const [state, setState] = useState<UserSettingsState>(initial);
 	useEffect(() => {
 		try {
-			localStorage.setItem(LOOK_KEY, JSON.stringify(state));
+			const user = activeLocalUserId();
+			localStorage.setItem(LOOK_KEY, JSON.stringify({ ...state, user }));
 		} catch {
 			// Storage unavailable: the reader starts with the usual look.
 		}
@@ -113,7 +114,6 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 	// Serialized push queue; wedged passes are abandoned and re-tried via the
 	// wake. Rejection ambiguity is resolved server-side (same-device
 	// stale-base acceptance), so responses always adopt the server's state.
-	const syncDevice = useMemo(() => getSyncDeviceInfo(), []);
 	const pushQueue = useSyncPushQueue(retrySync);
 
 	const remoteVersions = useMemo(() => {
@@ -222,62 +222,10 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 		}
 		const timeout = window.setTimeout(() => {
 			const pushPass = async () => {
-				const row = await syncDb.settings.get(SETTINGS_KEY);
-				if (!row || row.dirtyFields.length === 0) {
-					return;
-				}
-				const sentFields = [...row.dirtyFields];
-				const sentValues = Object.fromEntries(
-					sentFields.map((field) => [field, row[field]]),
-				) as Partial<UserSettingsState>;
-				const sentEditedAt = Object.fromEntries(
-					sentFields.map((field) => [field, row.fieldEditedAt?.[field] ?? 0]),
-				) as Partial<Record<ReaderSettingField, number>>;
-				const args: Record<string, unknown> = {
-					baseVersions: Object.fromEntries(
-						sentFields.map((field) => [
-							field,
-							row.syncedServerTimes[field] ?? 0,
-						]),
-					),
-					deviceId: syncDevice.id,
-					...sentValues,
-				};
 				try {
-					const result = await saveSettings(args as never);
-					await syncDb.settings
-						.where("key")
-						.equals(SETTINGS_KEY)
-						.modify((live) => {
-							const dirty = new Set(live.dirtyFields);
-							for (const field of sentFields) {
-								// Versions only ever advance — a late response must never
-								// wind a field's synced version back below a newer one.
-								live.syncedServerTimes[field] = Math.max(
-									live.syncedServerTimes[field] ?? 0,
-									result.serverVersions[field],
-								);
-								// Causal guard: only the response for the newest edit of
-								// this field may settle it. Value equality is not enough —
-								// an old response for value X must not clear a newer
-								// re-edit back to X (the re-edit would then never push).
-								const noNewerEdit =
-									(live.fieldEditedAt?.[field] ?? 0) <=
-									(sentEditedAt[field] ?? 0);
-								if (!noNewerEdit) {
-									continue;
-								}
-								// With no newer local edit, the returned state is
-								// authoritative either way: accepted fields may come back
-								// normalized (clamped/whitelisted) and must be adopted, and
-								// a rejected field lost to a genuine foreign write (the
-								// server accepts same-device stale bases).
-								live[field] = result.settings[field] as never;
-								dirty.delete(field);
-							}
-							live.dirtyFields = [...dirty];
-						});
-					settleSync();
+					if (await sendLook(syncDb, saveSettings)) {
+						settleSync();
+					}
 				} catch (err) {
 					retrySync(err);
 				}
@@ -290,7 +238,6 @@ export const useUserSettings = (options?: { pauseSync?: boolean }) => {
 		local,
 		saveSettings,
 		options?.pauseSync,
-		syncDevice,
 		syncWakeSignal,
 		retrySync,
 		settleSync,

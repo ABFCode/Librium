@@ -4,7 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
-import { sendBookmark, sendPlace } from "../lib/sendWaiting";
+import { sendBookmark, sendLook, sendPlace } from "../lib/sendWaiting";
 import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
@@ -17,8 +17,9 @@ type WaitingChangesArgs = {
 };
 
 /**
- * Sends the places and bookmarks of books that were closed before the server knew
- * them, as after reading offline. The reader does so for the one that is open.
+ * Sends what the reader left behind when it was closed before the server knew it,
+ * as after reading offline: places, bookmarks and how the reader looks. The reader
+ * itself does so for the book that is open.
  */
 export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 	const syncDb = db;
@@ -27,12 +28,14 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 	const create = useMutation(api.bookmarks.createBookmark);
 	const rename = useMutation(api.bookmarks.renameBookmark);
 	const remove = useMutation(api.bookmarks.deleteBookmark);
+	const saveLook = useMutation(api.userSettings.upsert);
 	const { signal, retry, settled } = useSyncWakeSignal();
 	const queue = useSyncPushQueue(retry);
 	const places = useLiveQuery(() => syncDb.progress.toArray());
 	const bookmarks = useLiveQuery(() =>
 		syncDb.bookmarks.filter((row) => row.dirty === 1).toArray(),
 	);
+	const look = useLiveQuery(() => syncDb.settings.get("reader"));
 	// The versions of places whose share of the text went out on its own.
 	const sentShares = useRef(new Set<string>());
 	useEffect(() => {
@@ -73,7 +76,8 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 					: [];
 			},
 		);
-		if (shares.length + unsent.length + marks.length === 0) {
+		const hasLook = Boolean(look?.dirtyFields.length);
+		if (!hasLook && shares.length + unsent.length + marks.length === 0) {
 			return;
 		}
 		queue.schedule(async (heartbeat) => {
@@ -97,6 +101,7 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 					sentShares.current.add(key);
 					return true;
 				}),
+				...(hasLook ? [() => sendLook(syncDb, saveLook)] : []),
 			];
 			for (const send of sends) {
 				// Behind another tab, in which the book may be open, this one keeps
@@ -118,6 +123,7 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 		entries,
 		places,
 		bookmarks,
+		look,
 		signal,
 		queue,
 		retry,
@@ -127,5 +133,6 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 		create,
 		rename,
 		remove,
+		saveLook,
 	]);
 }

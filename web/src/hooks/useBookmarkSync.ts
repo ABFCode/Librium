@@ -16,8 +16,9 @@ import { useSyncWakeSignal } from "./useSyncWakeSignal";
 //   of being resurrected by another device's copy.
 // - A rename changes the row in place and pushes against the label version it
 //   was based on. The server's order decides between devices, never a clock.
-// - Merge adopts remote rows (matching by convexId, then clientKey), applies
-//   remote tombstones, and purges local rows whose server row disappeared.
+// - Merge adopts remote rows (matching by convexId, then clientKey) and applies
+//   remote tombstones. It writes only what changes something: each write wakes it
+//   again, in every tab. A bookmark leaves the server only with its whole book.
 
 type UseBookmarkSyncArgs = {
 	bookId: string;
@@ -63,23 +64,25 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 				localAll.flatMap((l) => (l.convexId ? [[l.convexId, l] as const] : [])),
 			);
 			const byClientKey = new Map(localAll.map((l) => [l.clientKey, l]));
-			const remoteIds = new Set<string>();
 			for (const r of remote) {
-				remoteIds.add(r._id as string);
 				const local =
 					byConvexId.get(r._id as string) ??
 					(r.clientKey ? byClientKey.get(r.clientKey) : undefined);
 				try {
 					if (r.deletedAt) {
-						// Remote tombstone: drop any local copy (dirty deletes of the
-						// same row are also settled — the server already deleted it).
-						if (local) {
-							await syncDb.bookmarks.delete(local.clientKey);
+						// Deleted on the server. The row stays here as deleted: another
+						// tab that hasn't heard of it would bring back a missing one.
+						if (local && (!local.deletedAt || local.dirty)) {
+							await syncDb.bookmarks.update(local.clientKey, {
+								deletedAt: r.deletedAt,
+								dirty: 0,
+							});
 						}
 						continue;
 					}
 					if (!local) {
-						await syncDb.bookmarks.put({
+						// Fails if another tab was faster, and may have changed it since.
+						await syncDb.bookmarks.add({
 							clientKey: r.clientKey ?? `remote:${r._id}`,
 							bookId,
 							sectionIndex: r.sectionIndex,
@@ -128,27 +131,6 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 					}
 				} catch {
 					// IndexedDB hiccup — retried on the next merge.
-				}
-			}
-			// Local rows that reference a server row that no longer exists
-			// (hard-deleted/compacted): purge. Rows without a convexId are pending
-			// creates — unless they are tombstoned creates that never landed.
-			// A create that was sent but not yet acknowledged is neither: this
-			// server list may simply predate it. Dropping its tombstone here let
-			// the bookmark come back once the create landed; the push pass
-			// resolves it instead.
-			for (const l of localAll) {
-				try {
-					if (l.convexId && !remoteIds.has(l.convexId)) {
-						await syncDb.bookmarks.delete(l.clientKey);
-					} else if (!l.convexId && l.deletedAt && !l.createSent) {
-						const landed = remote.some((r) => r.clientKey === l.clientKey);
-						if (!landed) {
-							await syncDb.bookmarks.delete(l.clientKey);
-						}
-					}
-				} catch {
-					// Retried on the next merge.
 				}
 			}
 		})();
