@@ -128,8 +128,13 @@ test("words are marked, noted, found again and saved to a file", async ({
 	await expect
 		.poll(async () => (await painted(second)).sky, { timeout: 20_000 })
 		.toEqual(["Steady prose"]);
-	await clickOn(second, "sky");
-	await selectionBar(second).getByRole("button", { name: "Remove" }).click();
+	const remove = selectionBar(second).getByRole("button", { name: "Remove" });
+	// The page may still be on its way to where the first device was.
+	await expect(async () => {
+		await clickOn(second, "sky");
+		await expect(remove).toBeVisible({ timeout: 1_000 });
+	}).toPass({ timeout: 10_000 });
+	await remove.click();
 	await expect.poll(() => painted(second)).toEqual({});
 	await expect.poll(() => painted(page), { timeout: 15_000 }).toEqual({});
 	await other.close();

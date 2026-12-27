@@ -18,7 +18,15 @@ import { useBookSearch } from "../hooks/useBookSearch";
 import { useBookSeed } from "../hooks/useBookSeed";
 import { useChapterImages } from "../hooks/useChapterImages";
 import { useHighlights } from "../hooks/useHighlights";
-import { COLORS, type Mark, markAt, useMarks } from "../hooks/useMarks";
+import { useKeyboardRoom } from "../hooks/useKeyboardRoom";
+import {
+	COLORS,
+	type Mark,
+	markAt,
+	rangeIn,
+	useMarks,
+} from "../hooks/useMarks";
+import { type SpokenPlace, useNarrator } from "../hooks/useNarrator";
 import { useProgressSync } from "../hooks/useProgressSync";
 import { type Selected, useSelection } from "../hooks/useSelection";
 import { useTextRules } from "../hooks/useTextRules";
@@ -83,6 +91,7 @@ import { type Correcting, Corrections } from "./reader/Corrections";
 import { HighlightList } from "./reader/HighlightList";
 import { MarkColors } from "./reader/MarkColors";
 import { NoteSheet } from "./reader/NoteSheet";
+import { Player } from "./reader/Player";
 import { type ReaderLayout, ReaderLook } from "./reader/ReaderLook";
 import {
 	ChapterList,
@@ -331,9 +340,11 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const [savedKind, setSavedKind] = useState<SavedKind>("bookmarks");
 	const [correcting, setCorrecting] = useState<Correcting | null>(null);
 	const [noting, setNoting] = useState<Noting | null>(null);
-	const hasSheet = Boolean(correcting || noting);
+	const [isVoiceOpen, setIsVoiceOpen] = useState(false);
+	const hasSheet = Boolean(correcting || noting || isVoiceOpen);
 	const sheetOpen = useRef(hasSheet);
 	sheetOpen.current = hasSheet;
+	useKeyboardRoom(hasSheet);
 	const [areBarsHidden, setAreBarsHidden] = useState(false);
 	const isQuiet = areBarsHidden && !panel && !isLookOpen && !hasSheet;
 
@@ -682,6 +693,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// ── Saving it ──────────────────────────────────────────────────────────
 	const isRestored = useRef(false);
+	// Read aloud: where the voice is counts, not the page. Also after it, until the
+	// page has caught up or was moved by hand.
+	const isVoiceAhead = useRef(false);
 	// The chapter this visit began in. While it is still the open one, the reader
 	// follows a place that arrives from another device.
 	const followedSection = useRef(startId);
@@ -689,8 +703,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		if (!isLoaded || !hasText || !held.current || activeIndex < 0) {
 			return;
 		}
-		// On its way to another place.
-		if (pendingJump.current) {
+		// On its way to another place, or the voice has the place.
+		if (pendingJump.current || isVoiceAhead.current) {
 			return;
 		}
 		// Not before the saved place was looked at.
@@ -1413,6 +1427,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				setIsLookOpen(false);
 				setCorrecting(null);
 				setNoting(null);
+				setIsVoiceOpen(false);
 				latestTap.current?.setTapped(null);
 				return;
 			}
@@ -1470,13 +1485,6 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		next,
 		previous,
 	]);
-
-	// So that the space bar and the arrow keys scroll it, without a click first.
-	useEffect(() => {
-		if (isScrollerThere && !panel && !hasSheet) {
-			scroller.current?.focus({ preventScroll: true });
-		}
-	}, [isScrollerThere, panel, hasSheet]);
 
 	// ── Search ─────────────────────────────────────────────────────────────
 	const [query, setQuery] = useState("");
@@ -1701,6 +1709,283 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		setNoting(noting);
 	};
 
+	// ── Reading aloud ──────────────────────────────────────────────────────
+	const listening = useNarrator({
+		bookId,
+		bookTitle,
+		bookLanguage: remoteBook?.language ?? localBook?.language,
+		chapters,
+		cleaner,
+		onPlace: ({
+			sectionIndex,
+			blockIndex,
+			fraction,
+			sectionFraction,
+		}: SpokenPlace) =>
+			void saveProgress({
+				sectionIndex,
+				blockIndex,
+				blockOffset: fraction,
+				sectionFraction,
+				bookFraction: shareAt(sectionIndex, sectionFraction),
+			}),
+	});
+	const { narrator, isOn: isReadAloud, isSpeaking, place: spoken } = listening;
+	// What was said last, also after the end.
+	const last = useRef(spoken);
+	last.current = spoken ?? last.current;
+	// The last of it that the page was moved for, or that someone left behind.
+	const shownCount = useRef(0);
+	const isBehind = () => (last.current?.count ?? 0) !== shownCount.current;
+	isVoiceAhead.current = isSpeaking || isBehind();
+	const catchUp = () => {
+		shownCount.current = last.current?.count ?? 0;
+		isVoiceAhead.current = false;
+	};
+	// The page goes along until someone moves it, and again when they are back.
+	const [isAway, setIsAway] = useState(false);
+	const moving = useRef<number | undefined>(undefined);
+	const isOnPage = (box: DOMRect | undefined) => {
+		const room = scroller.current?.getBoundingClientRect();
+		return Boolean(
+			box &&
+				room &&
+				box.bottom > room.top + 40 &&
+				box.top < room.bottom - 40 &&
+				// The pages beside this one are only cut off.
+				box.right > room.left &&
+				box.left < room.right,
+		);
+	};
+	const canReadAloud =
+		listening.canSpeak &&
+		hasText &&
+		isLoaded &&
+		// Not before the saved place was looked at.
+		effectiveProgress !== undefined;
+	const readAloudFrom = (blockIndex: number, offset: number) => {
+		setIsAway(false);
+		// The page is where it should be. What was said before is somewhere else.
+		last.current = null;
+		catchUp();
+		void narrator.start(activeIndex, { blockIndex, offset });
+	};
+	const readAloudHere = () => {
+		if (last.current && isSpokenSeen.current()) {
+			const { block, from } = last.current.saying;
+			readAloudFrom(block, from);
+			return;
+		}
+		const { blockIndex = from, fraction = 0 } = held.current ?? {};
+		const { length } = blockToText(blocks[blockIndex] ?? { kind: "paragraph" });
+		readAloudFrom(blockIndex, Math.floor(fraction * length));
+	};
+	/** By hand. What is on the page then is the place. */
+	const stopReadingAloud = () => {
+		narrator.stop();
+		catchUp();
+	};
+	// The player takes some lines from a page.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: when it comes and goes
+	useLayoutEffect(() => {
+		if (placedSection.current && isPaged) {
+			keepPlace();
+		}
+	}, [isReadAloud]);
+	/** What was said last, if it is drawn. */
+	const spokenRange = () => {
+		const { chapter, saying } = last.current ?? {};
+		const element =
+			saying &&
+			sections?.[chapter?.index ?? -1]?._id === shownId &&
+			columns.current?.querySelector(`[data-chunk-index="${saying.block}"]`);
+		if (!element) {
+			return null;
+		}
+		const range =
+			saying.to > 0 ? rangeIn(element, saying.from, saying.to) : null;
+		if (range) {
+			return range;
+		}
+		const whole = document.createRange();
+		whole.selectNodeContents(element);
+		return whole;
+	};
+	const isSpokenSeen = useRef<() => boolean>(() => false);
+	isSpokenSeen.current = () => isOnPage(spokenRange()?.getClientRects()[0]);
+	const goAlong = () => {
+		const view = scroller.current;
+		if (!last.current || !view || document.visibilityState !== "visible") {
+			return;
+		}
+		const { chapter, saying } = last.current;
+		const place = { blockIndex: saying.block, fraction: 0 };
+		if (sections?.[chapter.index]?._id !== shownId) {
+			// Again when it is there.
+			goTo(chapter.index, { place });
+			return;
+		}
+		const box = spokenRange()?.getClientRects()[0];
+		const room = view.getBoundingClientRect();
+		if (!box) {
+			// The chapter's name, or in a part that isn't drawn.
+			if (saying.to > 0 || saying.isWhole || saying.block !== from) {
+				goWithin({ place });
+			}
+		} else if (isPaged) {
+			const width = pageWidth(view);
+			const index = Math.floor((offsetOf(view) + box.left - room.left) / width);
+			if (index !== Math.round(putAt.current / width)) {
+				showPage(index);
+			}
+		} else if (
+			box.top < room.top + 70 ||
+			box.bottom > room.top + room.height * 0.72
+		) {
+			const isCalm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+			view.scrollBy({
+				top: box.top - room.top - room.height * 0.26,
+				behavior: isCalm ? "instant" : "smooth",
+			});
+		}
+		catchUp();
+		isVoiceAhead.current = isSpeaking;
+	};
+	/** Unless it is paused and the page has been there. */
+	const follow = () => {
+		if (!isAway && !moving.current && (isSpeaking || isBehind())) {
+			goAlong();
+		}
+	};
+	const latestFollow = useRef(follow);
+	latestFollow.current = follow;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: with each sentence, and once the chapter is there
+	useEffect(() => {
+		if (!isLoaded) {
+			return;
+		}
+		if (isAway && isSpeaking && !moving.current && isSpokenSeen.current()) {
+			// The voice caught up with the page.
+			setIsAway(false);
+		} else {
+			latestFollow.current();
+		}
+	}, [spoken, isAway, isLoaded, isSpeaking]);
+	// With the screen off the page stood still. Also if the book ended meanwhile.
+	useEffect(() => {
+		const onSeen = () => latestFollow.current();
+		document.addEventListener("visibilitychange", onSeen);
+		return () => document.removeEventListener("visibilitychange", onSeen);
+	}, []);
+	const latestMoved = useRef(() => {});
+	latestMoved.current = () => {
+		setIsAway(!isSpokenSeen.current());
+		if (!isSpeaking) {
+			// From now on the page is the place again.
+			catchUp();
+			saveSoon();
+		}
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: when it begins and ends
+	useEffect(() => {
+		if (!isReadAloud) {
+			setIsVoiceOpen(false);
+			if (isAway) {
+				// The book ended while someone was elsewhere. There they are.
+				setIsAway(false);
+				catchUp();
+			}
+			return;
+		}
+		const where = () =>
+			`${latest.current.shownId} ${scroller.current?.scrollTop} ${putAt.current}`;
+		let before = "";
+		let isDragged = false;
+		const onMoved = (event: Event) => {
+			if (event.type === "mousedown") {
+				// Nothing is under the pointer: that is the scrollbar.
+				isDragged = event.target === scroller.current;
+			}
+			if (event.type === "scroll" && !isDragged) {
+				return;
+			}
+			// Not closest(): a button's old icon is gone from the page by now. The
+			// arrow keys still turn pages from there.
+			const isPlayer = event
+				.composedPath()
+				.some(
+					(one) =>
+						one instanceof Element && one.matches(".reader-player, .is-voice"),
+				);
+			if (isPlayer && event.type !== "keydown") {
+				return;
+			}
+			before = moving.current ? before : where();
+			window.clearTimeout(moving.current);
+			moving.current = window.setTimeout(() => {
+				moving.current = undefined;
+				if (where() !== before) {
+					latestMoved.current();
+				}
+			}, 500);
+		};
+		// A scrollbar doesn't always tell when it is let go.
+		const onLetGo = (event: MouseEvent) => {
+			if (event.buttons === 0) {
+				isDragged = false;
+			}
+		};
+		const moves = [
+			"wheel",
+			"touchmove",
+			"keydown",
+			"click",
+			"change",
+			"mousedown",
+			"scroll",
+		];
+		// Scrolling is only told on the way down.
+		const options = { passive: true, capture: true };
+		for (const move of moves) {
+			window.addEventListener(move, onMoved, options);
+		}
+		window.addEventListener("mouseup", onLetGo);
+		window.addEventListener("mousemove", onLetGo);
+		return () => {
+			window.clearTimeout(moving.current);
+			moving.current = undefined;
+			for (const move of moves) {
+				window.removeEventListener(move, onMoved, options);
+			}
+			window.removeEventListener("mouseup", onLetGo);
+			window.removeEventListener("mousemove", onLetGo);
+		};
+	}, [isReadAloud]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: paints what is drawn by now
+	useEffect(() => {
+		if (!("highlights" in CSS) || !isReadAloud) {
+			return;
+		}
+		// Not for a chapter's name, which has no place in the text.
+		const isMarked = spoken && (spoken.saying.to > 0 || spoken.saying.isWhole);
+		const range = isMarked ? spokenRange() : null;
+		if (range) {
+			const painted = new Highlight(range);
+			// Under a highlight, which has a color of its own.
+			painted.priority = -1;
+			CSS.highlights.set("reader-spoken", painted);
+		}
+		return () => void CSS.highlights.delete("reader-spoken");
+	}, [spoken, isReadAloud, shownId, text, firstSheet, lastSheet]);
+
+	// So that the space bar and the arrow keys scroll it, without a click first.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the player's buttons are gone
+	useEffect(() => {
+		if (isScrollerThere && !panel && !hasSheet && !isLookOpen) {
+			scroller.current?.focus({ preventScroll: true });
+		}
+	}, [isScrollerThere, panel, hasSheet, isReadAloud]);
+
 	// ── Selected words ─────────────────────────────────────────────────────
 	const { selected, clear: clearSelection } = useSelection(columns);
 	const canMark = Boolean(
@@ -1888,7 +2173,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		<RequireAuth>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the bars also come when the keyboard reaches them */}
 			<div
-				className={`reader-shell is-${layout} ${isQuiet ? "is-quiet" : ""} ${panel ? "has-panel" : ""} ${isLookOpen ? "has-look" : ""}`}
+				className={`reader-shell is-${layout} ${isQuiet ? "is-quiet" : ""} ${panel ? "has-panel" : ""} ${isLookOpen ? "has-look" : ""} ${isReadAloud ? "has-player" : ""}`}
 				data-page={theme}
 				style={
 					{
@@ -1915,6 +2200,22 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					</Link>
 					<div className="reader-book-title">{bookTitle}</div>
 					<div className="reader-tools">
+						{listening.canSpeak ? (
+							<button
+								type="button"
+								className="reader-icon tooltip"
+								data-tooltip={isReadAloud ? "Stop reading aloud" : "Read aloud"}
+								data-tooltip-position="bottom"
+								aria-label="Read aloud"
+								aria-pressed={isReadAloud}
+								disabled={!isReadAloud && !canReadAloud}
+								onClick={() =>
+									isReadAloud ? stopReadingAloud() : readAloudHere()
+								}
+							>
+								<Icon name="speaker" size={20} />
+							</button>
+						) : null}
 						<button
 							type="button"
 							className="reader-icon tooltip"
@@ -2220,6 +2521,20 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					</div>
 				) : null}
 
+				{isReadAloud || listening.problem ? (
+					<Player
+						listening={listening}
+						isAway={isAway}
+						onStop={stopReadingAloud}
+						isOpen={isVoiceOpen}
+						setIsOpen={setIsVoiceOpen}
+						onShow={() => {
+							setIsAway(false);
+							goAlong();
+						}}
+					/>
+				) : null}
+
 				{notice ? (
 					<div
 						key={notice.id}
@@ -2409,6 +2724,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 									<Icon name="search" size={18} />
 									Search
 								</button>
+								{canReadAloud && selected.blocks.length === 1 ? (
+									<button
+										type="button"
+										onClick={() => {
+											const [{ block, from }] = selected.blocks;
+											clearSelection();
+											readAloudFrom(block, from);
+										}}
+									>
+										<Icon name="speaker" size={18} />
+										Listen
+									</button>
+								) : null}
 							</>
 						) : null}
 					</SelectionBar>

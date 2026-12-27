@@ -11,6 +11,8 @@ describe("Cloudflare Pages security headers", () => {
 			"default-src 'self'",
 			"script-src 'self'",
 			"object-src 'none'",
+			// The sound that gives a book read aloud its lock-screen buttons.
+			"media-src 'self' blob:;",
 			"frame-ancestors 'none'",
 			"Strict-Transport-Security:",
 			"X-Frame-Options: DENY",

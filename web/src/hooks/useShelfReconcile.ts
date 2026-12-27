@@ -148,6 +148,7 @@ export function useShelfReconcile({
 								seriesIndex: remote.seriesIndex ?? undefined,
 								description: remote.description ?? undefined,
 								sourceUrl: remote.sourceUrl ?? undefined,
+								language: remote.language ?? undefined,
 								sectionCount: remote.sectionCount ?? 0,
 								// Metadata-only row: blocks arrive via reader cache-fill; the
 								// parser version applies only once blocks exist.
@@ -183,6 +184,9 @@ export function useShelfReconcile({
 					}
 					if ((local.sourceUrl ?? null) !== (remote.sourceUrl ?? null)) {
 						patch.sourceUrl = remote.sourceUrl ?? undefined;
+					}
+					if (remote.language && local.language !== remote.language) {
+						patch.language = remote.language;
 					}
 					// Cover replaced elsewhere: drop the stale blob; the cover
 					// cache-fill below re-fetches and stamps the new version.

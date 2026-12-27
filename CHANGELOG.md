@@ -1,8 +1,14 @@
 # Changelog
 
 ## Unreleased
+- **Books are read aloud.** The speaker in the reader's top bar starts at your place, or select some words and choose Listen. The sentence that is being read is marked, the page goes along, also into the next chapter, and your place is saved. Look elsewhere in the book and it is left alone until you choose "Go there".
+  - The voices are those of your device, so it works offline and no text is sent anywhere. Some browsers also have online voices. One of those is only used if you pick it. The voice is chosen by the language of the text, and speed and voice are remembered on the device.
+  - It can stop by itself after 15, 30 or 60 minutes or at the end of the chapter.
+  - On Android, Firefox reads on with the screen off, with pause, play and next on the lock screen, and waits during a phone call. Chrome only reads while it is on the screen, so there the screen stays on.
+  - Corrected names are said the way you corrected them. Note numbers and rows of stars are left out.
 - **Highlights and notes.** Select words in the reader and pick one of four colors. A note can go with them. A tap or click on a highlight brings its colors back, its note, and a button to remove it.
   - All of a book's are in the reader's panel under "Saved", beside the bookmarks, and can be saved as a text file (Markdown), in the order of the book with chapters and notes.
+  - On a phone the sheet for a note or a correction stands on top of the keyboard.
   - What you write in a note stays, also when its sheet is only closed, and when two devices write to the same highlight at once.
   - They are on all your devices and can be made offline. They keep to their words when the size of the text changes, when a correction moves them, and when a book is read again by a newer version.
   - A browser that can't paint them (Firefox before 140, Safari before 17.2) shows them in the list.
@@ -23,7 +29,7 @@
 - **A tab that has lost its connection leaves new books alone.** It went on with its old list of books, in which one that another tab had just added is missing, and could delete it from the device before it was backed up.
 - **A change to a book that was deleted meanwhile is dropped** instead of being sent for ever.
 - **A lost answer no longer undoes a newer choice.** A device that got no answer sends its change again. The server took that for a new one, and turned away what another device had changed since. Now it knows a repeated change, also one from a slower tab of the same device.
-- **Deploy note:** Convex deploys **before** the web client (new optional fields and arguments: `edit`, `edits` and what they are stored in, new tables `textRules` and `highlights`).
+- **Deploy note:** Convex deploys **before** the web client (new optional fields and arguments: `edit`, `edits` and what they are stored in, new tables `textRules` and `highlights`). The security header allows sounds made on the page (`media-src`).
 
 ## 0.25.1 - 2026-12-26
 - **The percentage goes by the length of the text.** It counted every entry of a book's contents as equally long, a dedication like a novel, and was off by 8 points in a typical book and by up to 70. Now it is within 2 points in 95 of 100 books. It is saved with your place, so your other devices show the same one, also when they don't have the book. Places from before get theirs when you open the Library on a device that has the book.

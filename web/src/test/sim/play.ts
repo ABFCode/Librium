@@ -308,7 +308,20 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 			pages.add(device.open(page, watch(device)));
 		};
 		const bookOf = (device: Device, a: number) => {
-			const own = books[device.user].filter((id) => !deletedBooks.has(id));
+			// One that was just added elsewhere can't be known before it is listed.
+			const listed = device.pages.flatMap(
+				({ line }) =>
+					(line.answer("books:listByOwner", "{}") as
+						| { _id: string }[]
+						| undefined) ?? [],
+			);
+			const own = books[device.user].filter(
+				(id) =>
+					!deletedBooks.has(id) &&
+					(!uploads.has(id) ||
+						uploads.get(id) === device ||
+						listed.some(({ _id }) => _id === id)),
+			);
 			return own[Math.floor(a * own.length)];
 		};
 		const at = <T>(list: T[] | undefined, a: number) =>

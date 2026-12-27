@@ -29,6 +29,8 @@ export type LocalBook = {
 	seriesIndex?: string;
 	description?: string;
 	sourceUrl?: string;
+	// To read it aloud, also offline.
+	language?: string;
 	// The server's version of these details.
 	detailsVersion?: number;
 	// Mirrors the server's coverUpdatedAt for the blob currently cached in
@@ -462,6 +464,7 @@ type ImportedBook = {
 	bookId: string;
 	title: string;
 	author?: string;
+	language?: string;
 	cover?: { blob: Blob; contentType?: string };
 	sections: {
 		orderIndex: number;
@@ -515,6 +518,7 @@ async function saveBook(
 				bookId,
 				title: input.title,
 				author: input.author,
+				language: input.language,
 				coverBlob: input.cover?.blob,
 				coverType: input.cover?.contentType,
 				sectionCount: input.sections.length,
