@@ -316,7 +316,7 @@ export const createRenderer = async (
 			bind(2, spreads[1]);
 		},
 		/** Milliseconds one pass takes per pixel here. */
-		measure: (view: View) => {
+		measure: async (view: View) => {
 			const pixel = new Float32Array(4);
 			const time = (width: number, height: number, count: number) => {
 				const started = performance.now();
@@ -324,21 +324,41 @@ export const createRenderer = async (
 				for (let i = 0; i < count; i++) {
 					addPass(view, width, height);
 				}
-				// Reading a pixel back waits for the graphics chip.
+				// Reading a pixel back waits for the graphics chip, and so does the
+				// page. The pictures have to be small enough for that.
 				gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
 				return performance.now() - started;
 			};
+			// The first pass gets the table and the textures ready, which can take
+			// long. Nothing has to be timed yet, so the page goes on meanwhile.
+			addPass(view, 60, 28);
+			const ready = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+			gl.flush();
+			while (
+				ready &&
+				!gl.isContextLost() &&
+				gl.getSyncParameter(ready, gl.SYNC_STATUS) !== gl.SIGNALED
+			) {
+				await nextFrame();
+			}
+			gl.deleteSync(ready);
 			let perPixel = 0;
 			// A quick chip needs a larger picture before there is anything to time.
-			for (const scale of [1, 2, 4]) {
+			// One without hope is found with the smallest, before it holds up the
+			// page. Every pass also takes a little whatever its size, so there it has
+			// to be far too slow.
+			for (const scale of [0.5, 1, 2, 4]) {
 				const width = 240 * scale;
 				const height = 112 * scale;
-				// The first one also gets the table and the textures ready.
-				time(width, height, 1);
+				const times: number[] = [];
+				for (const count of [1, 4, 1]) {
+					await nextFrame();
+					times.push(time(width, height, count));
+				}
 				// The difference leaves out the waiting itself.
-				const taken = time(width, height, 4) - time(width, height, 1);
+				const taken = times[1] - times[2];
 				perPixel = Math.max(0, taken) / 3 / (width * height);
-				if (taken > 6) {
+				if (taken > (scale < 1 ? 30 : 6)) {
 					break;
 				}
 			}

@@ -6,7 +6,7 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import { type ComponentProps, useEffect, useLayoutEffect } from "react";
+import { type ComponentProps, useEffect, useInsertionEffect } from "react";
 
 import { ConnectionWatch } from "../components/ConnectionWatch";
 import Header from "../components/Header";
@@ -61,7 +61,11 @@ function RootLayout() {
 	}, []);
 	// The reader has no header and its own themes.
 	const sky = useSky();
-	useLayoutEffect(() => applySky(hideChrome ? null : sky), [hideChrome, sky]);
+	// Before anything inside is measured, or all of it would be styled twice.
+	useInsertionEffect(
+		() => applySky(hideChrome ? null : sky),
+		[hideChrome, sky],
+	);
 	return (
 		<>
 			<ConvexBetterAuthProvider

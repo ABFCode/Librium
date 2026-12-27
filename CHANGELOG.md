@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- **Back to a long Library much faster.** With 430 books on a slowed-down phone, coming back from a book after scrolling down took over 2 seconds, most of it frozen. Now it takes about a third of a second. Only the books that are needed are drawn at first, and the page is no longer styled twice. The phone's back button still leads to the exact place.
+- **The Library starts faster.** Covers get their address when they are shown, not hundreds of them at once.
+- **No freeze where the open book can't be drawn.** To find out whether a device is quick enough, Librium stopped the page until the graphics chip was done, for up to half a second on one that isn't, every time the page was opened. Now it stops for a few hundredths.
+- **@abfcode/spine 0.22 → 0.24.** Adding a book and reading it again after an update takes about 30% less time in Chrome and 22% less in Firefox. 951 books give exactly what they gave before. Books you already have are read again the next time you open them online.
+- **Deploy note:** web only. Convex has nothing to deploy.
+
 ## 0.26.0 - 2026-12-27
 - **Books are read aloud.** The speaker in the reader's top bar starts at your place, or select some words and choose Listen. The sentence that is being read is marked, the page goes along, also into the next chapter, and your place is saved. Look elsewhere in the book and it is left alone until you choose "Go there".
   - The voices are those of your device, so it works offline and no text is sent anywhere. Some browsers also have online voices. One of those is only used if you pick it. The voice is chosen by the language of the text, and speed and voice are remembered on the device.

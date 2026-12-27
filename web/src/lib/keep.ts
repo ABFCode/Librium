@@ -106,9 +106,9 @@ export const warmLibrary = () => {
 	const ready = () => {
 		if (books.value) {
 			books.listeners.delete(ready);
-			readyCovers(
-				Object.values(knownCovers(books.value as LocalBook[])).slice(0, 20),
-			);
+			const covers = knownCovers(books.value as LocalBook[]);
+			const first = Object.keys(covers).slice(0, 20);
+			readyCovers(first.map((bookId) => covers[bookId]));
 		}
 	};
 	books.listeners.add(ready);

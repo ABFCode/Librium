@@ -51,6 +51,24 @@ describe("covers from the server", () => {
 		expect(knownCovers(await db.books.toArray())).toEqual(shown);
 	});
 
+	it("get an address when they are shown, not hundreds of them at once", async () => {
+		const made = vi.spyOn(URL, "createObjectURL");
+		const blob = new Blob(["cover"]);
+		const covers = knownCovers(
+			Array.from({ length: 300 }, (_, i) => ({
+				...row(`b${i}`),
+				coverBlob: blob,
+			})),
+		);
+		expect(Object.keys(covers)).toHaveLength(300);
+		expect("b7" in covers).toBe(true);
+		expect("none" in covers).toBe(false);
+		expect(made).not.toHaveBeenCalled();
+		expect(covers.b7).toBe(covers.b7);
+		expect(made).toHaveBeenCalledTimes(1);
+		made.mockRestore();
+	});
+
 	it("wait for a book's row, and stay when the book itself is downloaded", async () => {
 		fetchCovers([ask("a", 5)]);
 		await expect.poll(() => knownCovers([]).a).toBeDefined();

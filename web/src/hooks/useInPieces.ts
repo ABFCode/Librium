@@ -5,7 +5,11 @@ const FIRST = 48;
 const PIECES = 8;
 
 // Someone who comes back to a place far down needs everything above it.
-let wasFarDown = false;
+let neededBefore = 0;
+/** For links that lead to the top of the list. */
+export const startAtTop = () => {
+	neededBefore = 0;
+};
 
 /**
  * How many of a long list to show: enough for the screen at once, and the rest a
@@ -15,7 +19,7 @@ let wasFarDown = false;
 export const useInPieces = (total: number, key: string): number => {
 	const [state, setState] = useState(() => ({
 		key,
-		count: wasFarDown ? Number.POSITIVE_INFINITY : FIRST,
+		count: Math.max(FIRST, neededBefore),
 	}));
 	const count = state.key === key ? state.count : FIRST;
 
@@ -34,13 +38,21 @@ export const useInPieces = (total: number, key: string): number => {
 		return () => window.clearTimeout(next);
 	}, [count, total, key]);
 
+	const shown = Math.min(count, total);
 	useEffect(() => {
 		const note = () => {
-			wasFarDown = window.scrollY > 700;
+			const { scrollY, innerHeight } = window;
+			const { scrollHeight } = document.documentElement;
+			// Some to spare: not every row is equally high.
+			neededBefore =
+				scrollY > 700
+					? FIRST +
+						Math.ceil((shown * (scrollY + 2 * innerHeight)) / scrollHeight)
+					: 0;
 		};
 		window.addEventListener("scroll", note, { passive: true });
 		return () => window.removeEventListener("scroll", note);
-	}, []);
+	}, [shown]);
 
-	return Math.min(count, total);
+	return shown;
 };

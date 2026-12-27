@@ -4,13 +4,24 @@ import { ConnectionLostError, download } from "./transfer";
 // One address for each cover, for as long as the picture is the same. A new one
 // would make it blink, and one from the server would load it once more.
 type Cover = {
-	url: string;
+	blob: Blob;
+	// Made when it is first shown: hundreds at once would hold up the page.
+	url?: string;
 	version: number;
-	size: number;
 	// Came from the server, and isn't kept on this device yet. The book's row can
 	// come later than its cover, and a private tab has no room for files.
-	unsaved?: Blob;
+	isUnsaved?: boolean;
 	isFetched: boolean;
+};
+
+const urlOf = (cover: Cover) => {
+	cover.url ??= URL.createObjectURL(cover.blob);
+	return cover.url;
+};
+const drop = (cover: Cover | undefined) => {
+	if (cover?.url) {
+		URL.revokeObjectURL(cover.url);
+	}
 };
 
 let owner = db.name;
@@ -23,8 +34,8 @@ const listeners = new Set<() => void>();
 
 const check = () => {
 	if (owner !== db.name) {
-		for (const { url } of made.values()) {
-			URL.revokeObjectURL(url);
+		for (const cover of made.values()) {
+			drop(cover);
 		}
 		made = new Map();
 		tried = new Set();
@@ -47,14 +58,11 @@ export const onCover = (listener: () => void) => {
 };
 
 const keep = (bookId: string, cover: Cover) => {
-	const old = made.get(bookId);
-	if (old) {
-		URL.revokeObjectURL(old.url);
-	}
+	drop(made.get(bookId));
 	made.set(bookId, cover);
 };
 
-/** The covers that can be shown, by book. */
+/** The covers that can be shown, by book. Ask with `in` whether there is one. */
 export const knownCovers = (books: LocalBook[]): Record<string, string> => {
 	check();
 	const urls: Record<string, string> = Object.fromEntries(failed);
@@ -67,22 +75,25 @@ export const knownCovers = (books: LocalBook[]): Record<string, string> => {
 		}
 		if (
 			coverBlob &&
-			!(old?.version === version && old.size === coverBlob.size)
+			!(old?.version === version && old.blob.size === coverBlob.size)
 		) {
 			keep(bookId, {
-				url: URL.createObjectURL(coverBlob),
+				blob: coverBlob,
 				version,
-				size: coverBlob.size,
 				isFetched: false,
 			});
 		} else if (!coverBlob && old && !old.isFetched) {
 			// Replaced on another device. The new one is on its way.
-			URL.revokeObjectURL(old.url);
+			drop(old);
 			made.delete(bookId);
 		}
 	}
-	for (const [bookId, { url }] of made) {
-		urls[bookId] = url;
+	for (const [bookId, cover] of made) {
+		Object.defineProperty(urls, bookId, {
+			get: () => urlOf(cover),
+			enumerable: true,
+			configurable: true,
+		});
 	}
 	return urls;
 };
@@ -93,11 +104,11 @@ export const saveCovers = async (books: LocalBook[]) => {
 	const own = db;
 	for (const { bookId, coverVersion } of books) {
 		const cover = made.get(bookId);
-		if (!cover?.unsaved || (coverVersion ?? 0) >= cover.version) {
+		if (!cover?.isUnsaved || (coverVersion ?? 0) >= cover.version) {
 			continue;
 		}
-		const blob = cover.unsaved;
-		cover.unsaved = undefined;
+		const { blob } = cover;
+		cover.isUnsaved = false;
 		try {
 			await own.books.update(bookId, {
 				coverBlob: blob,
@@ -147,10 +158,9 @@ export const fetchCovers = (
 					return;
 				}
 				keep(bookId, {
-					url: URL.createObjectURL(blob),
+					blob,
 					version,
-					size: blob.size,
-					unsaved: blob,
+					isUnsaved: true,
 					isFetched: true,
 				});
 				failed.delete(bookId);
