@@ -34,7 +34,7 @@ export const startDrawing = async ({ allowSoftware = false } = {}) => {
 	if (!renderer) {
 		return null;
 	}
-	const perPixel = renderer.measure(
+	const perPixel = await renderer.measure(
 		viewOf(
 			{
 				isDay: true,

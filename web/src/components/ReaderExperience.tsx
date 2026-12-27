@@ -18,6 +18,7 @@ import { useBookSearch } from "../hooks/useBookSearch";
 import { useBookSeed } from "../hooks/useBookSeed";
 import { useChapterImages } from "../hooks/useChapterImages";
 import { useHighlights } from "../hooks/useHighlights";
+import { startAtTop } from "../hooks/useInPieces";
 import { useKeyboardRoom } from "../hooks/useKeyboardRoom";
 import {
 	COLORS,
@@ -2194,7 +2195,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				}}
 			>
 				<header className="reader-topbar">
-					<Link className="reader-home" to="/library">
+					<Link className="reader-home" to="/library" onClick={startAtTop}>
 						<Icon name="chevron-left" size={20} />
 						<span>Library</span>
 					</Link>

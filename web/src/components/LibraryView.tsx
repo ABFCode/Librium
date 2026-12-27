@@ -393,7 +393,7 @@ export function Library() {
 		const known = new Set(asked);
 		const more = remoteBooks
 			.map((book) => book._id as string)
-			.filter((id) => !coverUrls[id] && !known.has(id));
+			.filter((id) => !(id in coverUrls) && !known.has(id));
 		if (more.length > 0) {
 			setAsked([...asked, ...more]);
 		}
@@ -410,7 +410,7 @@ export function Library() {
 		fetchCovers(
 			remoteBooks.flatMap(({ _id, coverUpdatedAt }) => {
 				const url = remoteCoverUrls[_id];
-				return url && !coverUrls[_id]
+				return url && !(_id in coverUrls)
 					? [{ bookId: _id as string, url, version: coverUpdatedAt }]
 					: [];
 			}),
