@@ -11,12 +11,12 @@ import { areNumbered, chapterName, findChapters } from "../../lib/chapterName";
 import type { SearchHits, SearchMatch } from "../../lib/searchScan";
 import { Icon } from "../Icon";
 
-export type PanelTab = "chapters" | "search" | "bookmarks";
+export type PanelTab = "chapters" | "search" | "saved";
 
 const TABS: { key: PanelTab; label: string }[] = [
 	{ key: "chapters", label: "Chapters" },
 	{ key: "search", label: "Search" },
-	{ key: "bookmarks", label: "Bookmarks" },
+	{ key: "saved", label: "Saved" },
 ];
 
 type ReaderPanelProps = {
@@ -39,7 +39,10 @@ export const ReaderPanel = ({
 			aria-hidden="true"
 			onClick={onClose}
 		/>
-		<aside className="reader-panel" aria-label="Chapters, search and bookmarks">
+		<aside
+			className="reader-panel"
+			aria-label="Chapters, search and what you saved"
+		>
 			<div className="reader-tabs" role="tablist">
 				{TABS.map(({ key, label }) => (
 					<button
@@ -305,3 +308,27 @@ export const shortTitle = (title: string) => {
 	const { label, name } = chapterName(title);
 	return label ?? name;
 };
+
+export type SavedKind = "bookmarks" | "highlights";
+
+/** Which of the two kinds of saved things the panel shows. */
+export const SavedChoice = ({
+	kind,
+	onKind,
+}: {
+	kind: SavedKind;
+	onKind: (kind: SavedKind) => void;
+}) => (
+	<fieldset className="reader-choice is-saved" aria-label="What to show">
+		{(["bookmarks", "highlights"] as const).map((one) => (
+			<button
+				type="button"
+				key={one}
+				aria-pressed={one === kind}
+				onClick={() => onKind(one)}
+			>
+				{one === "bookmarks" ? "Bookmarks" : "Highlights"}
+			</button>
+		))}
+	</fieldset>
+);

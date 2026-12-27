@@ -520,3 +520,21 @@ export const ownWords = (
 		text: text.replaceAll(PICTURE, ""),
 	};
 };
+
+/** The other way: a part of the book's own words, in the text as it is shown. */
+export const shownWords = (
+	block: BlockPayload,
+	cleaner: Cleaner,
+	{ from, to }: { from: number; to: number },
+) => {
+	const own = (block.inlines ?? []).map(textOf).join("");
+	const edits = cleaner.editsIn(wordsOf(block.inlines ?? []));
+	const shown = applied(own, edits);
+	const { toShown } = placesIn(edits);
+	const start = toShown(withPictures(own, from, false));
+	const end = Math.max(start, toShown(withPictures(own, to, true), true));
+	return {
+		from: start - count(shown.slice(0, start), PICTURE),
+		to: end - count(shown.slice(0, end), PICTURE),
+	};
+};

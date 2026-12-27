@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "../../../convex/_generated/api";
 import { useBookmarkSync } from "../../hooks/useBookmarkSync";
 import { useCollectionSync } from "../../hooks/useCollectionSync";
+import { useHighlights } from "../../hooks/useHighlights";
 import { useProgressSync } from "../../hooks/useProgressSync";
 import { useShelfReconcile } from "../../hooks/useShelfReconcile";
 import { useStatusSync } from "../../hooks/useStatusSync";
@@ -39,6 +40,7 @@ const useReader = (bookId: string) => {
 	return {
 		place: useProgressSync({ bookId, canQuery }),
 		marks: useBookmarkSync({ bookId, canQuery }),
+		highlights: useHighlights({ bookId, canQuery }),
 		settings: useUserSettings(),
 		corrections: useTextRules({ canQuery }),
 	};
@@ -162,6 +164,7 @@ export const start = (
 			collectionBooks: await db.collectionBooks.toArray(),
 			settings: await db.settings.toArray(),
 			textRules: await db.textRules.toArray(),
+			highlights: await db.highlights.toArray(),
 			books: (await db.books.toArray()).map(({ bookId }) => bookId),
 		}),
 	};

@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { Selected } from "../../hooks/useSelection";
 
 type SelectionBarProps = {
-	selected: Selected;
+	selected: Pick<Selected, "top" | "bottom" | "middle">;
 	children: ReactNode;
 };
 

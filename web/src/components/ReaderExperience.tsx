@@ -12,16 +12,19 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { api } from "../../convex/_generated/api";
+import type { HighlightColor } from "../../convex/highlightColor";
 import { useBookmarkSync } from "../hooks/useBookmarkSync";
 import { useBookSearch } from "../hooks/useBookSearch";
 import { useBookSeed } from "../hooks/useBookSeed";
 import { useChapterImages } from "../hooks/useChapterImages";
+import { useHighlights } from "../hooks/useHighlights";
+import { COLORS, type Mark, markAt, useMarks } from "../hooks/useMarks";
 import { useProgressSync } from "../hooks/useProgressSync";
 import { type Selected, useSelection } from "../hooks/useSelection";
 import { useTextRules } from "../hooks/useTextRules";
 import { useUserSettings } from "../hooks/useUserSettings";
 import { readBlankLines } from "../lib/blankLines";
-import type { BlockPayload } from "../lib/blockText";
+import { type BlockPayload, blockToText } from "../lib/blockText";
 import { seriesBy } from "../lib/bookCleaner";
 import { addShares, countChapters, readingTime } from "../lib/bookText";
 import { chapterOpening } from "../lib/chapterOpening";
@@ -38,8 +41,17 @@ import {
 	deleteLocalBook,
 	getLocalBlocks,
 	type LocalBookmark,
+	type LocalHighlight,
+	type SyncedRow,
 } from "../lib/db";
 import { measure, measureSinceClick, noteStep } from "../lib/deviceLog";
+import {
+	findHighlight,
+	inOrder,
+	LONGEST_HIGHLIGHT,
+	placeOf,
+	shownText,
+} from "../lib/highlights";
 import { markText } from "../lib/markText";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
 import { pickBook, sawChapter } from "../lib/openBook/picked";
@@ -68,11 +80,16 @@ import { ReaderBlocks } from "./ReaderBlocks";
 import { RequireAuth } from "./RequireAuth";
 import { BookmarkList } from "./reader/BookmarkList";
 import { type Correcting, Corrections } from "./reader/Corrections";
+import { HighlightList } from "./reader/HighlightList";
+import { MarkColors } from "./reader/MarkColors";
+import { NoteSheet } from "./reader/NoteSheet";
 import { type ReaderLayout, ReaderLook } from "./reader/ReaderLook";
 import {
 	ChapterList,
 	type PanelTab,
 	ReaderPanel,
+	SavedChoice,
+	type SavedKind,
 	SearchList,
 	shortTitle,
 } from "./reader/ReaderPanel";
@@ -100,6 +117,21 @@ const NO_BLOCKS: BlockPayload[] = [];
 // The part of a very long chapter that is drawn: the sheet with this block, and
 // some above and below it. See lib/sheets.ts.
 type Drawn = { id: string; block: number; up: number; down: number };
+
+/** A highlight that was tapped, and where on the screen it is. */
+type Tapped = {
+	clientKey: string;
+	top: number;
+	bottom: number;
+	middle: number;
+};
+
+/** A note that is being written, to a highlight or to words that become one. */
+type Noting = Marked & { clientKey?: string };
+/** All of a highlight but when it was made. */
+type Marked = Omit<LocalHighlight, keyof SyncedRow | "bookId" | "isNoteNew">;
+// The color of the last highlight, for a note to words that have none yet.
+const COLOR_KEY = "librium:highlight-color";
 
 type ReaderExperienceProps = {
 	bookId: string;
@@ -296,9 +328,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const [isSpread, setIsSpread] = useState(false);
 	const isPhone = useMedia(PHONE_READER_MEDIA);
 	const [panel, setPanel] = useState<PanelTab | null>(null);
+	const [savedKind, setSavedKind] = useState<SavedKind>("bookmarks");
 	const [correcting, setCorrecting] = useState<Correcting | null>(null);
+	const [noting, setNoting] = useState<Noting | null>(null);
+	const hasSheet = Boolean(correcting || noting);
+	const sheetOpen = useRef(hasSheet);
+	sheetOpen.current = hasSheet;
 	const [areBarsHidden, setAreBarsHidden] = useState(false);
-	const isQuiet = areBarsHidden && !panel && !isLookOpen && !correcting;
+	const isQuiet = areBarsHidden && !panel && !isLookOpen && !hasSheet;
 
 	// ── The chapter ────────────────────────────────────────────────────────
 	const startChapter = start?.chapters[start.index];
@@ -1290,6 +1327,35 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		at: number;
 		offset: number;
 	} | null>(null);
+	const latestMarks = useRef<Mark[]>([]);
+	const latestTap = useRef<{
+		tapped: Tapped | null;
+		setTapped: (tapped: Tapped | null) => void;
+	} | null>(null);
+	/** Whether a highlight was meant, or the bar of one closed. */
+	const tapHighlight = (event: React.MouseEvent) => {
+		const { clientX: x, clientY: y } = event;
+		if (
+			getSelection()?.toString() ||
+			(event.target as HTMLElement).closest("a, button")
+		) {
+			latestTap.current?.setTapped(null);
+			return false;
+		}
+		const found = markAt(latestMarks.current, x, y);
+		const wasOpen = Boolean(latestTap.current?.tapped);
+		latestTap.current?.setTapped(
+			found?.highlight
+				? {
+						clientKey: found.highlight.clientKey,
+						top: found.top,
+						bottom: found.bottom,
+						middle: x,
+					}
+				: null,
+		);
+		return Boolean(found) || wasOpen;
+	};
 	const onPointerDown = (event: React.PointerEvent) => {
 		press.current =
 			event.pointerType === "touch" && scroller.current
@@ -1306,6 +1372,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const onClick = (event: React.MouseEvent) => {
 		const from = press.current;
 		press.current = null;
+		if (
+			(!from || event.timeStamp - from.at <= 400) &&
+			(!from ||
+				Math.hypot(event.clientX - from.x, event.clientY - from.y) <= 12) &&
+			tapHighlight(event)
+		) {
+			return;
+		}
 		if (
 			!from ||
 			!scroller.current ||
@@ -1338,9 +1412,13 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				setPanel(null);
 				setIsLookOpen(false);
 				setCorrecting(null);
+				setNoting(null);
+				latestTap.current?.setTapped(null);
 				return;
 			}
 			if (
+				// A book behind an open sheet stays where it is.
+				sheetOpen.current ||
 				target.closest("input, textarea, select") ||
 				event.ctrlKey ||
 				event.metaKey ||
@@ -1395,10 +1473,10 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// So that the space bar and the arrow keys scroll it, without a click first.
 	useEffect(() => {
-		if (isScrollerThere && !panel && !correcting) {
+		if (isScrollerThere && !panel && !hasSheet) {
 			scroller.current?.focus({ preventScroll: true });
 		}
-	}, [isScrollerThere, panel, correcting]);
+	}, [isScrollerThere, panel, hasSheet]);
 
 	// ── Search ─────────────────────────────────────────────────────────────
 	const [query, setQuery] = useState("");
@@ -1505,8 +1583,160 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 	};
 
+	// ── Highlights ─────────────────────────────────────────────────────────
+	const {
+		highlights: allHighlights,
+		addHighlight,
+		changeHighlight,
+	} = useHighlights({ bookId, canQuery });
+	const highlights = useMemo(
+		() => allHighlights?.filter((one) => !one.deletedAt).sort(inOrder),
+		[allHighlights],
+	);
+	const shownSection = text?.chapter.orderIndex;
+	const highlightsHere = useMemo(
+		() => highlights?.filter((one) => one.sectionIndex === shownSection),
+		[highlights, shownSection],
+	);
+	const marks = useMarks({
+		container: columns,
+		highlights: highlightsHere,
+		blocks: ownBlocks,
+		cleaner,
+		drawn: `${shownId} ${firstSheet} ${lastSheet} ${isScrollerThere}`,
+	});
+	latestMarks.current = marks;
+	// The one that was tapped, and where it is on the screen.
+	const [tapped, setTapped] = useState<Tapped | null>(null);
+	latestTap.current = { tapped, setTapped };
+	const tappedOne = highlights?.find(
+		(one) => one.clientKey === tapped?.clientKey,
+	);
+	useEffect(() => {
+		const view = scroller.current;
+		if (!tapped || !view) {
+			return;
+		}
+		const from = offsetOf(view);
+		// Not by the rest of a scroll that the tap has stopped.
+		const close = () => {
+			if (Math.abs(offsetOf(view) - from) > BAR_SCROLL) {
+				setTapped(null);
+			}
+		};
+		view.addEventListener("scroll", close);
+		return () => view.removeEventListener("scroll", close);
+	}, [tapped]);
+	const keepColor = (color: HighlightColor) => {
+		try {
+			localStorage.setItem(COLOR_KEY, color);
+		} catch {
+			// Then the next note begins with the first color.
+		}
+	};
+	const lastColor = (): HighlightColor => {
+		try {
+			const color = localStorage.getItem(COLOR_KEY);
+			return COLORS.find((one) => one === color) ?? COLORS[0];
+		} catch {
+			return COLORS[0];
+		}
+	};
+	const isSamePlace = (one: Marked, other: Marked) =>
+		one.sectionIndex === other.sectionIndex &&
+		one.fromBlock === other.fromBlock &&
+		one.fromOffset === other.fromOffset &&
+		one.toBlock === other.toBlock &&
+		one.toOffset === other.toOffset;
+	const sayMark = (message: string, isError = false) =>
+		setNotice({ id: Date.now(), message, isError });
+	/** New, or changed if these words are marked already. */
+	const mark = async ({ clientKey, ...marked }: Noting) => {
+		keepColor(marked.color);
+		if (marked.text.length > LONGEST_HIGHLIGHT) {
+			sayMark("That is too much for one highlight", true);
+			return;
+		}
+		const known = clientKey
+			? highlights?.find((one) => one.clientKey === clientKey)
+			: highlights?.find((one) => isSamePlace(one, marked));
+		const { color, note } = marked;
+		try {
+			const isThere =
+				known &&
+				(await changeHighlight(known.clientKey, {
+					color,
+					note,
+					...(note === known.note ? {} : { isNoteNew: true }),
+				}));
+			// Also one that another device has removed while its note was written.
+			if (!isThere) {
+				await addHighlight({ ...marked, bookId });
+			}
+		} catch {
+			sayMark("Could not save the highlight", true);
+		}
+	};
+	const removeHighlight = (clientKey: string) =>
+		changeHighlight(clientKey, "delete").then(
+			() => sayMark("Highlight removed"),
+			() => sayMark("Could not remove the highlight", true),
+		);
+	const openHighlight = async (highlight: LocalHighlight) => {
+		const { sectionIndex } = highlight;
+		const own = ((await getLocalBlocks(bookId, sectionIndex)) ??
+			[]) as BlockPayload[];
+		const { fromBlock, fromOffset } =
+			findHighlight(own, highlight) ?? highlight;
+		const { length } = blockToText(own[fromBlock] ?? { kind: "paragraph" });
+		goToPlace(sectionIndex, fromBlock, clamp01(fromOffset / (length || 1)));
+		if (isPhone) {
+			setPanel(null);
+		}
+	};
+	const writeNote = (noting: Noting) => {
+		setTapped(null);
+		setPanel(null);
+		setIsLookOpen(false);
+		setNoting(noting);
+	};
+
 	// ── Selected words ─────────────────────────────────────────────────────
-	const selected = useSelection(columns);
+	const { selected, clear: clearSelection } = useSelection(columns);
+	const canMark = Boolean(
+		selected &&
+			selected.text.length <= LONGEST_HIGHLIGHT &&
+			selected.blocks.length > 0 &&
+			// Not in a table or below a picture.
+			selected.blocks.every(({ block }) => ownBlocks[block]?.inlines),
+	);
+	const canCorrect = Boolean(
+		selected && selected.text.length <= 300 && selected.blocks.length <= 1,
+	);
+	/** The selected words as a highlight, the one they have already if there is one. */
+	const markSelected = (color?: HighlightColor): Noting | undefined => {
+		const place = selected && placeOf(ownBlocks, cleaner, selected.blocks);
+		clearSelection();
+		if (!place || shownSection === undefined) {
+			return undefined;
+		}
+		const marked = {
+			...place,
+			sectionIndex: shownSection,
+			color: color ?? lastColor(),
+		};
+		const known = highlights?.find((one) => isSamePlace(one, marked));
+		return known ? { ...known, color: color ?? known.color } : marked;
+	};
+	// Then the bar is that of the selected words.
+	const hasSelected = Boolean(selected);
+	useEffect(() => {
+		if (hasSelected) {
+			setTapped(null);
+		}
+	}, [hasSelected]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: in another chapter it belongs to nothing
+	useEffect(() => setTapped(null), [shownId]);
 	/** Corrects the words that are selected, as they are in the book itself. */
 	const correctSelected = ({
 		text: words,
@@ -1532,7 +1762,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		// A table's cells are not looked at one by one.
 		const find = own?.text.trim() || words;
 		const known = ownRules.find((rule) => !rule.isLine && isAbout(rule, find));
-		getSelection()?.removeAllRanges();
+		clearSelection();
 		setPanel(null);
 		setIsLookOpen(false);
 		setCorrecting({
@@ -1547,6 +1777,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const openPanel = (tab: PanelTab) => {
 		setIsLookOpen(false);
 		setCorrecting(null);
+		setNoting(null);
 		setPanel((current) => (current === tab ? null : tab));
 	};
 	const pickChapter = (index: number) => {
@@ -1701,9 +1932,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 							data-tooltip="Chapters"
 							data-tooltip-position="bottom"
 							aria-label="Chapters"
-							aria-expanded={panel === "chapters" || panel === "bookmarks"}
+							aria-expanded={panel === "chapters" || panel === "saved"}
 							onClick={() =>
-								panel === "bookmarks" ? setPanel(null) : openPanel("chapters")
+								panel === "saved" ? setPanel(null) : openPanel("chapters")
 							}
 						>
 							<Icon name="list" size={20} />
@@ -1730,6 +1961,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 							onClick={() => {
 								setPanel(null);
 								setCorrecting(null);
+								setNoting(null);
 								setIsLookOpen((isOpen) => !isOpen);
 							}}
 						>
@@ -2023,29 +2255,46 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								hasFocus={!isPhone || !query}
 							/>
 						) : (
-							<BookmarkList
-								bookId={bookId}
-								cleaner={cleaner}
-								bookmarks={bookmarks}
-								titleOf={titleOf}
-								isBusy={isBookmarkBusy}
-								onOpen={({ sectionIndex, blockIndex, offset }) => {
-									// Old ones have pixels here.
-									const fraction = offset <= 1 ? offset : 0;
-									goToPlace(sectionIndex, blockIndex, fraction);
-									if (isPhone) {
-										setPanel(null);
-									}
-								}}
-								onRename={(bookmark, label) =>
-									withBookmark(
-										() => renameBookmark(bookmark.clientKey, label),
-										label ? "Bookmark renamed" : "Name removed",
-										"Could not rename the bookmark",
-									)
-								}
-								onRemove={(bookmark) => void removeBookmarks([bookmark])}
-							/>
+							<>
+								<SavedChoice kind={savedKind} onKind={setSavedKind} />
+								{savedKind === "highlights" ? (
+									<HighlightList
+										book={{ title: bookTitle, author: localBook?.author }}
+										highlights={highlights}
+										cleaner={cleaner}
+										titleOf={titleOf}
+										onOpen={(highlight) => void openHighlight(highlight)}
+										chapterOf={(section, block) =>
+											chapterAt(chapters ?? [], section, block)
+										}
+										onEdit={writeNote}
+									/>
+								) : (
+									<BookmarkList
+										bookId={bookId}
+										cleaner={cleaner}
+										bookmarks={bookmarks}
+										titleOf={titleOf}
+										isBusy={isBookmarkBusy}
+										onOpen={({ sectionIndex, blockIndex, offset }) => {
+											// Old ones have pixels here.
+											const fraction = offset <= 1 ? offset : 0;
+											goToPlace(sectionIndex, blockIndex, fraction);
+											if (isPhone) {
+												setPanel(null);
+											}
+										}}
+										onRename={(bookmark, label) =>
+											withBookmark(
+												() => renameBookmark(bookmark.clientKey, label),
+												label ? "Bookmark renamed" : "Name removed",
+												"Could not rename the bookmark",
+											)
+										}
+										onRemove={(bookmark) => void removeBookmarks([bookmark])}
+									/>
+								)}
+							</>
 						)}
 					</ReaderPanel>
 				) : null}
@@ -2094,27 +2343,98 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 						}}
 					/>
 				) : null}
-				{selected &&
-				!correcting &&
-				isLoaded &&
-				selected.text.length <= 300 &&
-				selected.blocks.length <= 1 ? (
+				{noting ? (
+					<NoteSheet
+						key={noting.clientKey ?? "new"}
+						text={shownText(noting, cleaner)}
+						color={noting.color}
+						note={noting.note}
+						onSave={(change) => {
+							void mark({ ...noting, ...change });
+							setNoting(null);
+						}}
+						onRemove={
+							noting.clientKey
+								? () => {
+										void removeHighlight(noting.clientKey ?? "");
+										setNoting(null);
+									}
+								: undefined
+						}
+						onClose={() => setNoting(null)}
+					/>
+				) : null}
+				{selected && !hasSheet && isLoaded && (canMark || canCorrect) ? (
 					<SelectionBar selected={selected}>
+						{canMark ? (
+							<>
+								<MarkColors
+									onColor={(color) => {
+										const marked = markSelected(color);
+										if (marked) {
+											void mark(marked);
+										}
+									}}
+								/>
+								<i className="reader-selection-line" aria-hidden="true" />
+								<button
+									type="button"
+									onClick={() => {
+										const marked = markSelected();
+										if (marked) {
+											writeNote(marked);
+										}
+									}}
+								>
+									<Icon name="note" size={18} />
+									Note
+								</button>
+							</>
+						) : null}
+						{canCorrect ? (
+							<>
+								<button type="button" onClick={() => correctSelected(selected)}>
+									<Icon name="pencil" size={18} />
+									Correct
+								</button>
+								<button
+									type="button"
+									onClick={() => {
+										setQuery(selected.text);
+										clearSelection();
+										setIsLookOpen(false);
+										setPanel("search");
+									}}
+								>
+									<Icon name="search" size={18} />
+									Search
+								</button>
+							</>
+						) : null}
+					</SelectionBar>
+				) : tapped && tappedOne && !hasSheet && isLoaded ? (
+					<SelectionBar selected={tapped}>
+						<MarkColors
+							current={tappedOne.color}
+							onColor={(color) => {
+								void mark({ ...tappedOne, color });
+								setTapped(null);
+							}}
+						/>
+						<i className="reader-selection-line" aria-hidden="true" />
+						<button type="button" onClick={() => writeNote(tappedOne)}>
+							<Icon name="note" size={18} />
+							Note
+						</button>
 						<button
 							type="button"
 							onClick={() => {
-								setQuery(selected.text);
-								getSelection()?.removeAllRanges();
-								setIsLookOpen(false);
-								setPanel("search");
+								void removeHighlight(tappedOne.clientKey);
+								setTapped(null);
 							}}
 						>
-							<Icon name="search" size={18} />
-							Search
-						</button>
-						<button type="button" onClick={() => correctSelected(selected)}>
-							<Icon name="pencil" size={18} />
-							Correct
+							<Icon name="trash" size={18} />
+							Remove
 						</button>
 					</SelectionBar>
 				) : null}

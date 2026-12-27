@@ -1,5 +1,6 @@
 import { VERSION as SPINE_VERSION } from "@abfcode/spine";
 import Dexie, { type Table } from "dexie";
+import type { HighlightColor } from "../../convex/highlightColor";
 import { asChapters, type Chapter } from "./chapters";
 import type { Part } from "./parts";
 import type { ReadingStatus } from "./status";
@@ -168,10 +169,21 @@ export type LocalCollectionBook = {
 	createSent?: 0 | 1;
 };
 
-/** A correction to the text of a book or a series. See lib/textRules.ts. */
-export type LocalTextRule = {
+/** What is saved as a whole, by one function, however it was changed. */
+export type SyncedRow = {
 	// Client-generated, and what the server knows it by as well.
 	clientKey: string;
+	createdAt: number;
+	// Device-local edit order (same convention as progress).
+	editedAt: number;
+	deletedAt?: number;
+	dirty: 0 | 1;
+	// Server version of what was merged here last. 0: it knows nothing of it yet.
+	syncedServerTime: number;
+};
+
+/** A correction to the text of a book or a series. See lib/textRules.ts. */
+export type LocalTextRule = SyncedRow & {
 	// Where it was made. It holds there, and in the other books of the series.
 	bookId: string;
 	series?: string;
@@ -181,13 +193,26 @@ export type LocalTextRule = {
 	// The whole line is left out wherever it stands.
 	isLine: boolean;
 	isOff?: boolean;
-	createdAt: number;
-	// Device-local edit order (same convention as progress).
-	editedAt: number;
-	deletedAt?: number;
-	dirty: 0 | 1;
-	// Server version of what was merged here last. 0: it knows nothing of it yet.
-	syncedServerTime: number;
+};
+
+/** Words that were marked, and a note to them. See lib/highlights.ts. */
+export type LocalHighlight = SyncedRow & {
+	bookId: string;
+	// Counted in the book's own words, before any correction.
+	sectionIndex: number;
+	fromBlock: number;
+	fromOffset: number;
+	toBlock: number;
+	toOffset: number;
+	// Those words, a line for each block.
+	text: string;
+	// Some of what stands before and after them.
+	before?: string;
+	after?: string;
+	color: HighlightColor;
+	note?: string;
+	// The note was written since the server's last answer.
+	isNoteNew?: boolean;
 };
 
 export type LocalPendingUpload = {
@@ -268,6 +293,7 @@ class LibriumDB extends Dexie {
 	bookPictures!: Table<LocalBookPicture, [string, string, string]>;
 	contents!: Table<LocalContents, string>;
 	textRules!: Table<LocalTextRule, string>;
+	highlights!: Table<LocalHighlight, string>;
 	// What the server said last. Only ever shown, see lib/keep.ts.
 	answers!: Table<{ key: string; value: unknown }, string>;
 
@@ -306,6 +332,9 @@ class LibriumDB extends Dexie {
 		});
 		this.version(10).stores({
 			textRules: "clientKey, bookId",
+		});
+		this.version(11).stores({
+			highlights: "clientKey, bookId",
 		});
 	}
 }
@@ -621,6 +650,7 @@ export async function deleteLocalBook(
 			targetDb.bookPictures,
 			targetDb.contents,
 			targetDb.textRules,
+			targetDb.highlights,
 		],
 		async () => {
 			await targetDb.books.delete(bookId);
@@ -633,6 +663,7 @@ export async function deleteLocalBook(
 			await targetDb.pendingUploads.delete(bookId);
 			await targetDb.bookPictures.where("bookId").equals(bookId).delete();
 			await targetDb.contents.delete(bookId);
+			await targetDb.highlights.where("bookId").equals(bookId).delete();
 			// Those for a series hold in its other books.
 			await targetDb.textRules
 				.where("bookId")

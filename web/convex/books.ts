@@ -505,6 +505,13 @@ export const deleteBookData = internalMutation({
 		for (const membership of memberships) {
 			await ctx.db.delete(membership._id);
 		}
+		const highlights = await ctx.db
+			.query("highlights")
+			.withIndex("by_book", (q) => q.eq("bookId", args.bookId))
+			.collect();
+		for (const highlight of highlights) {
+			await ctx.db.delete(highlight._id);
+		}
 		// Those for a series hold in its other books.
 		const rules = await ctx.db
 			.query("textRules")

@@ -68,3 +68,38 @@ export const isRepeat = (args: {
 	args.edit !== undefined &&
 	args.currentEdit !== undefined &&
 	args.edit <= args.currentEdit;
+
+/**
+ * What to do with a change to something that one function saves as a whole. A delete
+ * always beats an edit, also one that never saw it.
+ */
+export const judge = (
+	existing: {
+		updatedAt: number;
+		deviceId?: string;
+		edit?: number;
+		deletedAt?: number;
+	},
+	change: {
+		baseServerTime: number;
+		deviceId: string | undefined;
+		edit: number;
+		isDeleted: boolean | undefined;
+	},
+): "write" | "repeat" | "refuse" => {
+	const versions = {
+		baseServerTime: change.baseServerTime,
+		currentServerTime: existing.updatedAt,
+		currentWriterDeviceId: existing.deviceId,
+		requestDeviceId: change.deviceId,
+		currentEdit: existing.edit,
+		edit: change.edit,
+	};
+	if (isRepeat(versions)) {
+		return "repeat";
+	}
+	return existing.deletedAt !== undefined ||
+		(!change.isDeleted && rejectsStaleBase(versions))
+		? "refuse"
+		: "write";
+};
