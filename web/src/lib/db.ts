@@ -28,6 +28,8 @@ export type LocalBook = {
 	seriesIndex?: string;
 	description?: string;
 	sourceUrl?: string;
+	// The server's version of these details.
+	detailsVersion?: number;
 	// Mirrors the server's coverUpdatedAt for the blob currently cached in
 	// coverBlob — when the server value is newer, the blob is stale.
 	coverVersion?: number;
@@ -141,7 +143,8 @@ export type LocalCollection = {
 	dirty: 0 | 1;
 	convexId?: string;
 	// Sent to the server, which may have it although no answer came. As of which
-	// name (nameEditedAt): one given later has yet to be sent.
+	// name (nameEditedAt): one given later has yet to be sent. 0: never sent. Not
+	// there: from a version that didn't say, so it may have been.
 	createSent?: number;
 };
 
@@ -160,8 +163,9 @@ export type LocalCollectionBook = {
 	deletedAt?: number;
 	dirty: 0 | 1;
 	convexId?: string;
-	// The add was sent, and the server may have it although no answer came.
-	createSent?: 1;
+	// The add was sent, and the server may have it although no answer came. Not
+	// there: from a version that didn't say, so it may have been.
+	createSent?: 0 | 1;
 };
 
 export type LocalPendingUpload = {

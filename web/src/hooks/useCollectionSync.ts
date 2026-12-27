@@ -111,7 +111,7 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 									return;
 								}
 								const isRenamed =
-									row.nameEditedAt > (row.createSent ?? row.createdAt);
+									row.nameEditedAt > (row.createSent || row.createdAt);
 								row.convexId = r._id as string;
 								row.syncedServerTime = isRenamed
 									? (r.createdServerTime ?? 0)
@@ -170,17 +170,21 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 				),
 			);
 			const byConvexId = new Map<string, LocalCollectionBook>();
+			const changedAt = (l: LocalCollectionBook) =>
+				l.dirty ? (l.editedAt ?? l.createdAt) : 0;
 			for (const l of localMemberships) {
-				const twin = l.convexId ? byConvexId.get(l.convexId) : undefined;
+				if (!l.convexId) {
+					continue;
+				}
+				const twin = byConvexId.get(l.convexId);
+				const keeps = twin && changedAt(twin) >= changedAt(l) ? twin : l;
+				byConvexId.set(l.convexId, keeps);
 				if (twin) {
 					// Put there by two devices at once, and kept twice by an earlier
 					// version. Only one of them would hear of a removal.
 					await syncDb.collectionBooks
-						.delete((l.dirty ? twin : l).clientKey)
+						.delete((keeps === l ? twin : l).clientKey)
 						.catch(() => {});
-				}
-				if (l.convexId && (!twin || l.dirty)) {
-					byConvexId.set(l.convexId, l);
 				}
 			}
 			const byClientKey = new Map(
@@ -418,6 +422,7 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 				nameEditedAt: now,
 				syncedServerTime: 0,
 				dirty: 1,
+				createSent: 0,
 			});
 		} catch {
 			// IndexedDB unavailable — nothing durable to write.
@@ -504,6 +509,7 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 						editedAt: now,
 						syncedServerTime: 0,
 						dirty: 1,
+						createSent: 0,
 					});
 				}
 			} catch {
