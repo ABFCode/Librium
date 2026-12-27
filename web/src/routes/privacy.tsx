@@ -73,6 +73,12 @@ function PrivacyPage() {
 						says whose they are.
 					</p>
 					<p>
+						<strong>Reading aloud:</strong> your device does it with its own
+						voices, and nothing is sent. Some browsers also offer online voices,
+						which send the text they read to their maker. Librium only uses one
+						if you pick it.
+					</p>
+					<p>
 						<strong>In your browser:</strong> your books, so that reading works
 						offline, and what keeps you signed in. Deleting books there never
 						deletes your cloud copy.

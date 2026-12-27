@@ -16,6 +16,7 @@ export function payloadToLocalBookInput(bookId: string, payload: EpubPayload) {
 		title: m.title,
 		author:
 			m.authors && m.authors.length > 0 ? m.authors.join(", ") : undefined,
+		language: m.language,
 		cover: payload.cover
 			? {
 					blob: new Blob([payload.cover.bytes], {

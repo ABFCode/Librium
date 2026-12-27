@@ -21,6 +21,11 @@ export type IconName =
 	| "plus"
 	| "folder"
 	| "note"
+	| "speaker"
+	| "play"
+	| "pause"
+	| "previous"
+	| "next"
 	| "pencil"
 	| "trash"
 	| "external-link"
@@ -109,6 +114,13 @@ const GLYPHS: Record<IconName, React.ReactNode> = {
 	folder: (
 		<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
 	),
+	speaker: (
+		<path d="M11 5 6.5 9H3v6h3.5L11 19zM15 9.2a4 4 0 0 1 0 5.6M17.8 6.5a8 8 0 0 1 0 11" />
+	),
+	play: <path d="M7 4.5v15l12-7.5z" fill="currentColor" />,
+	pause: <path d="M8 5v14M16 5v14" strokeWidth={3.4} />,
+	previous: <path d="M18 5.5v13L8.5 12zM6 5.5v13" />,
+	next: <path d="M6 5.5v13l9.5-6.5zM18 5.5v13" />,
 	note: (
 		<path d="M21 14a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2zM8.5 9h8M8.5 12.5h5" />
 	),

@@ -640,7 +640,7 @@
 		width: round(down, min(100%, var(--page)), 2px);
 		margin: 0 auto;
 		overflow: hidden;
-		padding: 84px calc(var(--gap) / 2) 92px;
+		padding: 84px calc(var(--gap) / 2) calc(92px + var(--player, 0px));
 		scroll-padding: 0;
 		touch-action: pinch-zoom;
 	}
@@ -711,7 +711,7 @@
 	/* As high as a page at most. By its width, so that it keeps its shape, and its
 	   room before it is loaded. */
 	[data-layout="pages"] .reader-image {
-		--highest: calc(100cqh - 230px);
+		--highest: calc(100cqh - 230px - var(--player, 0px));
 		max-width: min(100%, var(--highest) * var(--ratio, 1));
 		max-height: var(--highest);
 	}
@@ -1112,7 +1112,9 @@
 	.reader-selection {
 		position: fixed;
 		top: clamp(70px, calc(var(--at) - 58px), calc(100% - 120px));
-		left: clamp(110px, var(--middle), calc(100% - 110px));
+		/* Half of the longest one stays inside the window. */
+		--half: min(290px, 50%);
+		left: clamp(var(--half), var(--middle), calc(100% - var(--half)));
 		z-index: 18;
 		display: flex;
 		align-items: center;
@@ -1284,6 +1286,153 @@
 
 	.reader-correction-ends .reader-colors {
 		margin: 0 auto 0 -8px;
+	}
+
+	/* Reading aloud */
+
+	::highlight(reader-spoken) {
+		background: var(--spoken);
+	}
+
+	[data-page="night"],
+	[data-page="black"] {
+		--spoken: rgba(233, 217, 188, 0.17);
+	}
+
+	[data-page="paper"],
+	[data-page="sepia"] {
+		--spoken: rgba(94, 66, 24, 0.14);
+	}
+
+	.reader-player {
+		position: absolute;
+		bottom: 104px;
+		left: calc((100% - var(--side)) / 2);
+		z-index: 14;
+		display: grid;
+		justify-items: center;
+		gap: 8px;
+		transform: translateX(-50%);
+	}
+
+	.reader-player > div {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		padding: 5px;
+		border-radius: 99px;
+		background: var(--surface);
+		box-shadow:
+			0 0 0 1px var(--outline),
+			var(--shadow-soft);
+	}
+
+	.reader-player > p {
+		width: max-content;
+		max-width: 86vw;
+		padding: 10px 16px;
+		border-radius: 14px;
+		background: var(--primary);
+		color: var(--on-primary);
+		font-weight: 600;
+	}
+
+	.reader-play {
+		display: grid;
+		place-items: center;
+		width: 48px;
+		height: 48px;
+		border-radius: 50%;
+		background: var(--primary);
+		color: var(--on-primary);
+	}
+
+	.reader-play:disabled {
+		opacity: 0.5;
+	}
+
+	.reader-player-text {
+		display: grid;
+		place-items: center;
+		min-width: 52px;
+		height: 44px;
+		padding: 0 12px;
+		border-radius: 99px;
+		font-size: 15px;
+		font-weight: 640;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.1;
+	}
+
+	.reader-player-text:hover {
+		background: var(--tint);
+	}
+
+	.reader-player-text small {
+		white-space: nowrap;
+		font-size: 12px;
+		font-weight: 560;
+		color: var(--muted);
+	}
+
+	/* Where nothing else is, when the bars are gone. */
+	.is-quiet .reader-player {
+		bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+	}
+
+	/* A page ends above it. The lines stay when it moves down. */
+	.is-pages.has-player {
+		--player: 80px;
+	}
+
+	.has-player .reader-page-number {
+		display: none;
+	}
+
+	.has-player .reader-tip,
+	.has-player .reader-back,
+	.has-player .reader-bookmark-notice {
+		bottom: 176px;
+	}
+
+	.reader-size.is-speed {
+		grid-template-columns: auto 1fr auto;
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	.reader-size.is-speed b {
+		min-width: 2.6em;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.reader-correction select {
+		width: 100%;
+		height: 48px;
+		padding: 0 12px;
+		border-radius: 12px;
+		background: var(--tint);
+		font: 16px var(--font-body);
+		color: var(--ink);
+	}
+
+	.reader-correction option {
+		background: var(--surface);
+		color: var(--ink);
+	}
+
+	.reader-sleep {
+		display: grid;
+		gap: 6px;
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--muted);
+	}
+
+	.reader-sleep .reader-choice button {
+		padding-inline: 4px;
+		font-size: 14px;
 	}
 
 	/* Corrections */
@@ -1570,7 +1719,7 @@
 		.reader-main-scroll[data-layout="pages"] {
 			--gap: 44px;
 			padding: calc(var(--bar) + 16px) 22px
-				calc(84px + env(safe-area-inset-bottom, 0px));
+				calc(84px + var(--player, 0px) + env(safe-area-inset-bottom, 0px));
 		}
 
 		.reader-chapter-end {
@@ -1583,8 +1732,15 @@
 
 		.reader-tip,
 		.reader-back,
-		.reader-bookmark-notice {
+		.reader-bookmark-notice,
+		.reader-shell:not(.is-quiet) .reader-player {
 			bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+		}
+
+		.has-player .reader-tip,
+		.has-player .reader-back,
+		.has-player .reader-bookmark-notice {
+			bottom: calc(172px + env(safe-area-inset-bottom, 0px));
 		}
 
 		.reader-shade {
@@ -1616,8 +1772,12 @@
 		.reader-selection {
 			flex-wrap: wrap;
 			justify-content: center;
-			width: max-content;
-			max-width: calc(100% - 16px);
+			width: min(400px, 100% - 16px);
+		}
+
+		.reader-selection .reader-colors button {
+			width: 60px;
+			height: 48px;
 		}
 
 		.reader-selection .reader-colors {
@@ -1634,14 +1794,34 @@
 			bottom: calc(18px + env(safe-area-inset-bottom, 0px));
 		}
 
-		.reader-selection button {
-			height: 48px;
-			padding: 0 18px;
-			font-size: 16px;
+		/* Above the player. */
+		.has-player .reader-selection {
+			bottom: calc(172px + env(safe-area-inset-bottom, 0px));
 		}
 
+		.has-player.is-quiet .reader-selection {
+			bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+		}
+
+		.reader-selection > button {
+			flex: 1 1 0;
+			flex-direction: column;
+			justify-content: center;
+			gap: 4px;
+			height: 56px;
+			padding: 0;
+			font-size: 14px;
+		}
+
+		/* The focus goes to the whole sheet, to leave the keyboard down. */
+		.reader-look:focus-visible {
+			outline: none;
+		}
+
+		/* On top of the keyboard, not behind it. */
 		.reader-look.is-corrections {
-			max-height: 84%;
+			bottom: var(--keyboard, 0px);
+			max-height: min(84%, 100% - var(--keyboard, 0px) - 12px);
 		}
 
 		.reader-examples {

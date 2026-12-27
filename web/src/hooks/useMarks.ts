@@ -9,7 +9,7 @@ export const COLORS: HighlightColor[] = ["amber", "moss", "sky", "rose"];
 const NOTED = "reader-mark-noted";
 
 /** From here to there in a block's text, as the browser counts it. */
-const rangeIn = (element: Element, from: number, to: number) => {
+export const rangeIn = (element: Element, from: number, to: number) => {
 	const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
 	const range = document.createRange();
 	let at = 0;
