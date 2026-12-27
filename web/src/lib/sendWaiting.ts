@@ -17,6 +17,29 @@ export type SendBookmark = {
 	remove: ReactMutation<typeof api.bookmarks.deleteBookmark>;
 };
 
+/**
+ * What an answer means for a row that may have changed since it was sent. Two of them
+ * can cross, from the reader and the library, or for two edits in a row. So its
+ * version is only taken together with what it says: a value with the version of
+ * another would never be put right.
+ */
+const settle = ({
+	isChangedSince,
+	isDirty,
+	known,
+	answered,
+}: {
+	isChangedSince: boolean;
+	isDirty: boolean;
+	known: number;
+	answered: number;
+}): "rebase" | "ignore" | "take" =>
+	isDirty && isChangedSince
+		? "rebase"
+		: !isDirty && answered <= known
+			? "ignore"
+			: "take";
+
 /** Refused when another device has saved a place that this one never saw. */
 export const sendPlace = async (
 	database: LibriumDatabase,
@@ -45,16 +68,28 @@ export const sendPlace = async (
 		.where("bookId")
 		.equals(bookId)
 		.modify((p) => {
-			// A newer local edit is causally after this accepted write, so
-			// rebase it onto the returned server version while keeping it dirty.
-			// Accepted or rejected, this response proves the client has now
-			// observed the returned server version. Rebase any newer local edit.
-			p.syncedServerTime = Math.max(p.syncedServerTime, result.serverTime);
-			// Only clear dirty if no newer local edit happened meanwhile. A
-			// rejection is a genuine foreign conflict (the server accepts
-			// same-device stale bases), so adopting the echo is correct.
-			if (p.editedAt <= editedAt) {
-				if (!result.accepted) {
+			const verdict = settle({
+				isChangedSince: p.editedAt > editedAt,
+				isDirty: p.dirty === 1,
+				known: p.syncedServerTime,
+				answered: result.serverTime,
+			});
+			if (verdict === "rebase") {
+				// A newer local edit is causally after this write. Accepted or
+				// rejected, this device has now seen the returned version.
+				p.syncedServerTime = Math.max(p.syncedServerTime, result.serverTime);
+			} else if (verdict === "take") {
+				// A rejection is a genuine foreign conflict (the server accepts
+				// same-device stale bases), so adopting the echo is correct.
+				if (result.accepted) {
+					// What was sent, which need not be what is here by now.
+					p.sectionIndex = result.lastSectionIndex ?? row.sectionIndex;
+					p.blockIndex = result.lastBlockIndex ?? row.blockIndex;
+					p.blockOffset = result.lastBlockOffset ?? row.blockOffset;
+					p.sectionFraction =
+						result.lastSectionFraction ?? row.sectionFraction;
+					p.bookFraction = result.lastBookFraction ?? row.bookFraction;
+				} else {
 					p.sectionIndex = result.lastSectionIndex;
 					p.blockIndex = result.lastBlockIndex ?? 0;
 					p.blockOffset = result.lastBlockOffset ?? 0;
@@ -62,6 +97,7 @@ export const sendPlace = async (
 					p.bookFraction = result.lastBookFraction;
 					p.editedAt = result.serverTime;
 				}
+				p.syncedServerTime = result.serverTime;
 				p.dirty = 0;
 			}
 		});
@@ -124,21 +160,29 @@ export const sendBookmark = async (
 			edit: row.renamedAt,
 		});
 		await live.modify((now) => {
-			if (renamed) {
+			// Deleted or renamed again meanwhile: the next pass sends it.
+			const isChangedSince = Boolean(
+				now.deletedAt || now.renameKey !== row.renameKey,
+			);
+			const verdict = settle({
+				isChangedSince,
+				isDirty: now.dirty === 1,
+				known: now.labelServerTime ?? 0,
+				answered: renamed?.serverTime ?? 0,
+			});
+			if (verdict === "rebase") {
 				now.labelServerTime = Math.max(
 					now.labelServerTime ?? 0,
-					renamed.serverTime,
+					renamed?.serverTime ?? 0,
 				);
+			} else if (verdict === "take") {
+				if (renamed) {
+					now.label = renamed.label;
+					now.labelServerTime = renamed.serverTime;
+				}
+				now.renameKey = undefined;
+				now.dirty = 0;
 			}
-			// Deleted or renamed again meanwhile: the next pass sends it.
-			if (now.deletedAt || now.renameKey !== row.renameKey) {
-				return;
-			}
-			if (renamed && !renamed.accepted) {
-				now.label = renamed.label;
-			}
-			now.renameKey = undefined;
-			now.dirty = 0;
 		});
 		return true;
 	}
@@ -199,28 +243,27 @@ export const sendLook = async (database: LibriumDatabase, send: SendLook) => {
 		.modify((live) => {
 			const dirty = new Set(live.dirtyFields);
 			for (const field of fields) {
-				// Versions only ever advance — a late response must never
-				// wind a field's synced version back below a newer one.
-				live.syncedServerTimes[field] = Math.max(
-					live.syncedServerTimes[field] ?? 0,
-					result.serverVersions[field],
-				);
-				// Causal guard: only the response for the newest edit of
-				// this field may settle it. Value equality is not enough —
-				// an old response for value X must not clear a newer
-				// re-edit back to X (the re-edit would then never push).
-				if (
-					(live.fieldEditedAt?.[field] ?? 0) > (row.fieldEditedAt?.[field] ?? 0)
-				) {
-					continue;
+				const known = live.syncedServerTimes[field] ?? 0;
+				const answered = result.serverVersions[field];
+				// Value equality is not enough to know a newer edit: an old
+				// response for value X must not clear a re-edit back to X.
+				const verdict = settle({
+					isChangedSince:
+						(live.fieldEditedAt?.[field] ?? 0) >
+						(row.fieldEditedAt?.[field] ?? 0),
+					isDirty: dirty.has(field),
+					known,
+					answered,
+				});
+				if (verdict === "rebase") {
+					live.syncedServerTimes[field] = Math.max(known, answered);
+				} else if (verdict === "take") {
+					// Accepted fields may come back normalized (clamped/whitelisted),
+					// and a rejected one lost to a genuine foreign write.
+					live[field] = result.settings[field] as never;
+					live.syncedServerTimes[field] = answered;
+					dirty.delete(field);
 				}
-				// With no newer local edit, the returned state is
-				// authoritative either way: accepted fields may come back
-				// normalized (clamped/whitelisted) and must be adopted, and
-				// a rejected field lost to a genuine foreign write (the
-				// server accepts same-device stale bases).
-				live[field] = result.settings[field] as never;
-				dirty.delete(field);
 			}
 			live.dirtyFields = [...dirty];
 		});
@@ -249,16 +292,21 @@ export const sendStatus = async (
 		.where("bookId")
 		.equals(bookId)
 		.modify((live) => {
-			live.syncedServerTime = Math.max(
-				live.syncedServerTime ?? 0,
-				result.serverTime,
-			);
-			// Only clear dirty if no newer local edit happened meanwhile.
-			if (live.editedAt <= row.editedAt) {
-				if (!result.accepted) {
-					live.status = result.status;
-					live.editedAt = result.serverTime;
-				}
+			const verdict = settle({
+				isChangedSince: live.editedAt > row.editedAt,
+				isDirty: live.dirty === 1,
+				known: live.syncedServerTime ?? 0,
+				answered: result.serverTime,
+			});
+			if (verdict === "rebase") {
+				live.syncedServerTime = Math.max(
+					live.syncedServerTime ?? 0,
+					result.serverTime,
+				);
+			} else if (verdict === "take") {
+				live.status = result.status;
+				live.editedAt = result.accepted ? live.editedAt : result.serverTime;
+				live.syncedServerTime = result.serverTime;
 				live.dirty = 0;
 			}
 		});
@@ -333,16 +381,24 @@ export const sendShelf = async (
 		edit: row.nameEditedAt,
 	});
 	await live.modify((now) => {
-		now.syncedServerTime = Math.max(
-			now.syncedServerTime ?? 0,
-			renamed.serverTime,
-		);
-		// Only clear dirty if no newer local edit happened meanwhile.
-		if (now.nameEditedAt <= row.nameEditedAt && !now.deletedAt) {
-			if (!renamed.accepted) {
-				now.name = renamed.name;
-				now.nameEditedAt = renamed.serverTime;
-			}
+		const verdict = settle({
+			isChangedSince:
+				now.nameEditedAt > row.nameEditedAt || Boolean(now.deletedAt),
+			isDirty: now.dirty === 1,
+			known: now.syncedServerTime ?? 0,
+			answered: renamed.serverTime,
+		});
+		if (verdict === "rebase") {
+			now.syncedServerTime = Math.max(
+				now.syncedServerTime ?? 0,
+				renamed.serverTime,
+			);
+		} else if (verdict === "take") {
+			now.name = renamed.name;
+			now.nameEditedAt = renamed.accepted
+				? now.nameEditedAt
+				: renamed.serverTime;
+			now.syncedServerTime = renamed.serverTime;
 			now.dirty = 0;
 		}
 	});
@@ -367,13 +423,21 @@ export const sendShelfBook = async (
 	const live = database.collectionBooks.where("clientKey").equals(clientKey);
 	const deviceId = getSyncDeviceInfo().id;
 	const editedAt = row.editedAt ?? row.createdAt;
-	const settle = (serverTime: number, isDeleted: boolean, convexId?: string) =>
+	const answer = (serverTime: number, isDeleted: boolean, convexId?: string) =>
 		live.modify((now) => {
 			now.convexId = convexId ?? now.convexId;
-			now.syncedServerTime = Math.max(now.syncedServerTime ?? 0, serverTime);
-			// Changed again during the round-trip: the next pass sends that.
-			if ((now.editedAt ?? now.createdAt) <= editedAt) {
+			const verdict = settle({
+				// Then the next pass sends that.
+				isChangedSince: (now.editedAt ?? now.createdAt) > editedAt,
+				isDirty: now.dirty === 1,
+				known: now.syncedServerTime ?? 0,
+				answered: serverTime,
+			});
+			if (verdict === "rebase") {
+				now.syncedServerTime = Math.max(now.syncedServerTime ?? 0, serverTime);
+			} else if (verdict === "take") {
 				now.deletedAt = isDeleted ? (now.deletedAt ?? Date.now()) : undefined;
+				now.syncedServerTime = serverTime;
 				now.dirty = 0;
 			}
 		});
@@ -388,7 +452,10 @@ export const sendShelfBook = async (
 			deviceId,
 			edit: editedAt,
 		});
-		await settle(removed?.serverTime ?? 0, removed?.deleted ?? true);
+		await answer(
+			removed?.serverTime ?? row.syncedServerTime ?? 0,
+			removed?.deleted ?? true,
+		);
 		return true;
 	}
 	const collection = await database.collections.get(row.collectionKey);
@@ -428,6 +495,6 @@ export const sendShelfBook = async (
 		});
 		return true;
 	}
-	await settle(added.serverTime, added.deleted, added.id as string);
+	await answer(added.serverTime, added.deleted, added.id as string);
 	return true;
 };
