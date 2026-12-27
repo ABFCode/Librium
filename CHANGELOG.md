@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.0 - 2026-12-27
 - **Books are read aloud.** The speaker in the reader's top bar starts at your place, or select some words and choose Listen. The sentence that is being read is marked, the page goes along, also into the next chapter, and your place is saved. Look elsewhere in the book and it is left alone until you choose "Go there".
   - The voices are those of your device, so it works offline and no text is sent anywhere. Some browsers also have online voices. One of those is only used if you pick it. The voice is chosen by the language of the text, and speed and voice are remembered on the device.
   - It can stop by itself after 15, 30 or 60 minutes or at the end of the chapter.
