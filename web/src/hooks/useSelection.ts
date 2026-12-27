@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useState } from "react";
 
 /** A part of a block, counted in its text as it is shown. */
 export type Picked = { block: number; from: number; to: number };
@@ -105,5 +105,10 @@ export const useSelection = (container: RefObject<HTMLElement | null>) => {
 			document.removeEventListener("scroll", look, { capture: true });
 		};
 	}, [container]);
-	return selected;
+	const clear = useCallback(() => {
+		getSelection()?.removeAllRanges();
+		// Not only when the browser tells of it.
+		setSelected(null);
+	}, []);
+	return { selected, clear };
 };

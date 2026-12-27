@@ -1,6 +1,7 @@
 import type { ReactMutation } from "convex/react";
+import type { Table } from "dexie";
 import type { api } from "../../convex/_generated/api";
-import type { LibriumDatabase, ReaderSettingField } from "./db";
+import type { LibriumDatabase, ReaderSettingField, SyncedRow } from "./db";
 import { getSyncDeviceInfo } from "./syncDevice";
 
 // What was changed on this device and the server doesn't know yet goes out from
@@ -498,35 +499,42 @@ export const sendShelfBook = async (
 	return true;
 };
 
-export type SendRule = ReactMutation<typeof api.textRules.save>;
-
-/** A correction that was made, changed or deleted. */
-export const sendRule = async (
-	database: LibriumDatabase,
+/** Something that one function saves as a whole, however it was changed. */
+const sendWhole = async <Row extends SyncedRow>(
+	table: Table<Row, string>,
 	clientKey: string,
-	send: SendRule,
+	// What an answer can say otherwise. By name: what isn't set is not in it.
+	fields: Exclude<keyof Row, keyof SyncedRow>[],
+	send: (
+		row: Row,
+		version: {
+			isDeleted: boolean;
+			createdAt: number;
+			baseServerTime: number;
+			deviceId: string;
+			edit: number;
+		},
+	) => Promise<
+		| ({ accepted: boolean; serverTime: number } & Partial<
+				Omit<Row, keyof SyncedRow>
+		  > & { deletedAt?: number })
+		| null
+	>,
 ) => {
-	const row = await database.textRules.get(clientKey);
+	const row = await table.get(clientKey);
 	if (!row?.dirty) {
 		return false;
 	}
-	const { bookId, series, find, replace, isLine, isOff, createdAt } = row;
-	const saved = await send({
-		clientKey,
-		bookId: bookId as never,
-		series,
-		find,
-		replace,
-		isLine,
-		isOff,
+	const saved = await send(row, {
 		isDeleted: Boolean(row.deletedAt),
-		createdAt,
+		createdAt: row.createdAt,
 		baseServerTime: row.syncedServerTime,
 		deviceId: getSyncDeviceInfo().id,
 		edit: row.editedAt,
 	});
-	const live = database.textRules.where("clientKey").equals(clientKey);
+	const live = table.where("clientKey").equals(clientKey);
 	if (!saved) {
+		// Its book is gone, and it went with it.
 		await live.delete();
 		return true;
 	}
@@ -541,13 +549,9 @@ export const sendRule = async (
 		if (verdict === "rebase") {
 			now.syncedServerTime = Math.max(now.syncedServerTime, saved.serverTime);
 		} else if (verdict === "take") {
-			// One by one: what isn't set is not in the answer.
-			now.bookId = saved.bookId;
-			now.series = saved.series;
-			now.find = saved.find;
-			now.replace = saved.replace;
-			now.isLine = saved.isLine;
-			now.isOff = saved.isOff;
+			for (const field of fields) {
+				now[field] = (saved as unknown as Row)[field];
+			}
 			now.deletedAt = saved.deletedAt;
 			now.syncedServerTime = saved.serverTime;
 			now.dirty = 0;
@@ -555,3 +559,59 @@ export const sendRule = async (
 	});
 	return true;
 };
+
+export type SendRule = ReactMutation<typeof api.textRules.save>;
+
+/** A correction that was made, changed or deleted. */
+export const sendRule = (
+	database: LibriumDatabase,
+	clientKey: string,
+	send: SendRule,
+) =>
+	sendWhole(
+		database.textRules,
+		clientKey,
+		["bookId", "series", "find", "replace", "isLine", "isOff"],
+		(row, version) =>
+			send({
+				...version,
+				clientKey,
+				bookId: row.bookId as never,
+				series: row.series,
+				find: row.find,
+				replace: row.replace,
+				isLine: row.isLine,
+				isOff: row.isOff,
+			}),
+	);
+
+export type SendHighlight = ReactMutation<typeof api.highlights.save>;
+
+/** Words that were marked, marked otherwise, or not any more. */
+export const sendHighlight = (
+	database: LibriumDatabase,
+	clientKey: string,
+	send: SendHighlight,
+) =>
+	sendWhole(
+		database.highlights,
+		clientKey,
+		["text", "color", "note", "isNoteNew"],
+		(row, version) =>
+			send({
+				...version,
+				clientKey,
+				bookId: row.bookId as never,
+				sectionIndex: row.sectionIndex,
+				fromBlock: row.fromBlock,
+				fromOffset: row.fromOffset,
+				toBlock: row.toBlock,
+				toOffset: row.toOffset,
+				text: row.text,
+				before: row.before,
+				after: row.after,
+				color: row.color,
+				note: row.note,
+				changesNote: row.isNoteNew,
+			}),
+	);

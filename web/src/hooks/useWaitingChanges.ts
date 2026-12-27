@@ -4,7 +4,12 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
-import { sendBookmark, sendLook, sendPlace } from "../lib/sendWaiting";
+import {
+	sendBookmark,
+	sendHighlight,
+	sendLook,
+	sendPlace,
+} from "../lib/sendWaiting";
 import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
@@ -18,7 +23,7 @@ type WaitingChangesArgs = {
 
 /**
  * Sends what the reader left behind when it was closed before the server knew it,
- * as after reading offline: places, bookmarks and how the reader looks. The reader
+ * as after reading offline: places, bookmarks, highlights and how the reader looks. The reader
  * itself does so for the book that is open.
  */
 export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
@@ -35,12 +40,16 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 	const bookmarks = useLiveQuery(() =>
 		syncDb.bookmarks.filter((row) => row.dirty === 1).toArray(),
 	);
+	const saveHighlight = useMutation(api.highlights.save);
+	const highlights = useLiveQuery(() =>
+		syncDb.highlights.filter((row) => row.dirty === 1).toArray(),
+	);
 	const look = useLiveQuery(() => syncDb.settings.get("reader"));
 	// The versions of places whose share of the text went out on its own.
 	const sentShares = useRef(new Set<string>());
 	useEffect(() => {
 		void signal; // reconnect/backoff trigger; durable rows are re-read below
-		if (!books || !entries || !places || !bookmarks) {
+		if (!books || !entries || !places || !bookmarks || !highlights) {
 			return;
 		}
 		const known = new Set(books.map((book) => book._id));
@@ -62,6 +71,7 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 			// The last one read last: the library lists them by when they arrived.
 			.sort((a, b) => a.editedAt - b.editedAt);
 		const marks = bookmarks.filter(({ bookId }) => known.has(bookId));
+		const words = highlights.filter(({ bookId }) => known.has(bookId));
 		// The server has the place, and not yet how much of the text that is.
 		const shares = entries.flatMap(
 			({ bookId, lastBookFraction, placeUpdatedAt: serverTime }) => {
@@ -77,7 +87,10 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 			},
 		);
 		const hasLook = Boolean(look?.dirtyFields.length);
-		if (!hasLook && shares.length + unsent.length + marks.length === 0) {
+		if (
+			!hasLook &&
+			shares.length + unsent.length + marks.length + words.length === 0
+		) {
 			return;
 		}
 		queue.schedule(async (heartbeat) => {
@@ -91,6 +104,11 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 					({ clientKey }) =>
 						() =>
 							sendBookmark(syncDb, clientKey, { create, rename, remove }),
+				),
+				...words.map(
+					({ clientKey }) =>
+						() =>
+							sendHighlight(syncDb, clientKey, saveHighlight),
 				),
 				...shares.map((share) => async () => {
 					const key = `${share.bookId}:${share.serverTime}`;
@@ -123,6 +141,7 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 		entries,
 		places,
 		bookmarks,
+		highlights,
 		look,
 		signal,
 		queue,
@@ -134,5 +153,6 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 		rename,
 		remove,
 		saveLook,
+		saveHighlight,
 	]);
 }

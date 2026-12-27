@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { highlightColor } from "./highlightColor";
 
 // Blobs live in Cloudflare R2 (raw EPUB + cover only — ROADMAP Phase 5).
 // Parsed content is derived data: devices re-parse the EPUB locally, so there
@@ -192,6 +193,39 @@ const userSettings = defineTable({
 	),
 	updatedAt: v.number(),
 }).index("by_user", ["userId"]);
+
+// Words that were marked in a book, and notes to them. See src/lib/highlights.ts.
+const highlights = defineTable({
+	userId: v.id("users"),
+	bookId: v.id("books"),
+	// Client-generated: a retried push changes one row.
+	clientKey: v.string(),
+	// The place, counted in the book's own words, and those words. By them it is
+	// found again when a newer parser cuts the book otherwise.
+	sectionIndex: v.number(),
+	fromBlock: v.number(),
+	fromOffset: v.number(),
+	toBlock: v.number(),
+	toOffset: v.number(),
+	text: v.string(),
+	// Some of what stands before and after them.
+	before: v.optional(v.string()),
+	after: v.optional(v.string()),
+	color: highlightColor,
+	note: v.optional(v.string()),
+	// The version in which the note was changed last.
+	noteUpdatedAt: v.optional(v.number()),
+	createdAt: v.number(),
+	// Server-issued version of all of it, and who wrote it.
+	updatedAt: v.number(),
+	deviceId: v.optional(v.string()),
+	edit: v.optional(v.number()),
+	// Tombstone, without the words.
+	deletedAt: v.optional(v.number()),
+})
+	.index("by_user_key", ["userId", "clientKey"])
+	.index("by_user_book", ["userId", "bookId"])
+	.index("by_book", ["bookId"]);
 
 // Corrections to how a book's text is shown, such as another name for someone in
 // a translated novel. The text itself never comes here. See src/lib/textRules.ts.
@@ -517,6 +551,7 @@ export default defineSchema({
 	userSettings,
 	bookmarks,
 	collections,
+	highlights,
 	textRules,
 	collectionBooks,
 });

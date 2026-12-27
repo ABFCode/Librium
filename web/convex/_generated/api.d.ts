@@ -26,6 +26,8 @@ import type * as deviceLog from "../deviceLog.js";
 import type * as deviceName from "../deviceName.js";
 import type * as email from "../email.js";
 import type * as emailTemplates from "../emailTemplates.js";
+import type * as highlightColor from "../highlightColor.js";
+import type * as highlights from "../highlights.js";
 import type * as http from "../http.js";
 import type * as maintenance from "../maintenance.js";
 import type * as metadata from "../metadata.js";
@@ -66,6 +68,8 @@ declare const fullApi: ApiFromModules<{
   deviceName: typeof deviceName;
   email: typeof email;
   emailTemplates: typeof emailTemplates;
+  highlightColor: typeof highlightColor;
+  highlights: typeof highlights;
   http: typeof http;
   maintenance: typeof maintenance;
   metadata: typeof metadata;

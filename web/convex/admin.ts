@@ -48,6 +48,11 @@ export const resetAllData = internalMutation({
 			await ctx.db.delete(collection._id);
 		}
 
+		const highlights = await ctx.db.query("highlights").collect();
+		for (const highlight of highlights) {
+			await ctx.db.delete(highlight._id);
+		}
+
 		const textRules = await ctx.db.query("textRules").collect();
 		for (const rule of textRules) {
 			await ctx.db.delete(rule._id);
@@ -276,6 +281,11 @@ export const eraseLibraryInternal = internalMutation({
 				db
 					.query("collections")
 					.withIndex("by_user", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("highlights")
+					.withIndex("by_user_book", (q) => q.eq("userId", userId))
 					.take(ERASE_ROWS),
 			() =>
 				db

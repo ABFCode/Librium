@@ -52,6 +52,20 @@ async function seedUser(
 			offset: 0,
 			createdAt: 1,
 		});
+		await ctx.db.insert("highlights", {
+			userId,
+			clientKey: `highlight-${tag}`,
+			bookId,
+			sectionIndex: 0,
+			fromBlock: 0,
+			fromOffset: 0,
+			toBlock: 0,
+			toOffset: 1,
+			text: "a",
+			color: "amber",
+			createdAt: 1,
+			updatedAt: 1,
+		});
 		await ctx.db.insert("textRules", {
 			userId,
 			clientKey: `rule-${tag}`,

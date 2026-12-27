@@ -2,12 +2,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { getViewerUserId, requireViewerUserId } from "./authHelpers";
-import {
-	cleanDeviceId,
-	isRepeat,
-	nextServerVersion,
-	rejectsStaleBase,
-} from "./syncVersion";
+import { cleanDeviceId, judge, nextServerVersion } from "./syncVersion";
 
 // Corrections to how books are shown. One function saves all of one, however it was
 // changed: made, edited, turned off or deleted. It can be sent again safely.
@@ -107,23 +102,14 @@ export const save = mutation({
 			await ctx.db.insert("textRules", rule);
 			return answer(true, rule);
 		}
-		const versions = {
+		const verdict = judge(existing, {
 			baseServerTime,
-			currentServerTime: existing.updatedAt,
-			currentWriterDeviceId: existing.deviceId,
-			requestDeviceId: deviceId,
-			currentEdit: existing.edit,
+			deviceId,
 			edit: args.edit,
-		};
-		if (isRepeat(versions)) {
-			return answer(true, existing);
-		}
-		if (
-			// A delete always beats an edit.
-			existing.deletedAt !== undefined ||
-			(!isDeleted && rejectsStaleBase(versions))
-		) {
-			return answer(false, existing);
+			isDeleted,
+		});
+		if (verdict !== "write") {
+			return answer(verdict === "repeat", existing);
 		}
 		const now = nextServerVersion(existing.updatedAt);
 		const { bookId, series, find, replace, isLine, isOff, edit } = args;

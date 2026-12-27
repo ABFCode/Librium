@@ -1,25 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import { chapterLine, closePanel, openPanel, searchFor } from "./reader";
 import { openNewBook, text } from "./readerFixture";
+import { select, selectionBar } from "./selection";
 
 // A correction changes what is shown all through a book, here and on other devices.
 
-/** Selects words in the text, as a mouse or a finger would. */
-const select = (page: Page, words: string) =>
-	text(page).evaluate((root, words) => {
-		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-		while (walker.nextNode()) {
-			const node = walker.currentNode as Text;
-			const at = node.data.indexOf(words);
-			if (at >= 0 && node.parentElement?.closest("[data-chunk-index]")) {
-				getSelection()?.setBaseAndExtent(node, at, node, at + words.length);
-				return;
-			}
-		}
-		throw new Error(`"${words}" isn't on the page`);
-	}, words);
-const bar = (page: Page) =>
-	page.getByRole("toolbar", { name: "Selected text" });
 const sheet = (page: Page) => page.getByRole("region", { name: "Corrections" });
 
 test("a wrong word is corrected in the whole book, and can be put back", async ({
@@ -30,7 +15,7 @@ test("a wrong word is corrected in the whole book, and can be put back", async (
 	const email = await openNewBook(page, "Wrong Words");
 	await expect(chapterLine(page)).toHaveAttribute("aria-valuetext", /Fixture/);
 	await select(page, "Steady prose");
-	await bar(page).getByRole("button", { name: "Correct" }).click();
+	await selectionBar(page).getByRole("button", { name: "Correct" }).click();
 	const form = sheet(page);
 	await expect(form.getByLabel("In the book")).toHaveValue("Steady prose");
 	await form.getByLabel("Show instead").fill("Restless verse");
@@ -57,7 +42,7 @@ test("a wrong word is corrected in the whole book, and can be put back", async (
 	);
 	// With the search open, selected words are looked for there.
 	await select(page, "Restless verse");
-	await bar(page).getByRole("button", { name: "Search" }).click();
+	await selectionBar(page).getByRole("button", { name: "Search" }).click();
 	await expect(page.getByLabel("Search the whole book")).toHaveValue(
 		"Restless verse",
 	);
@@ -82,7 +67,7 @@ test("a wrong word is corrected in the whole book, and can be put back", async (
 
 	// What is selected there is corrected already. That leads to the correction.
 	await select(second, "Restless verse");
-	await bar(second).getByRole("button", { name: "Correct" }).click();
+	await selectionBar(second).getByRole("button", { name: "Correct" }).click();
 	await expect(sheet(second).getByLabel("In the book")).toHaveValue(
 		"Steady prose",
 	);
@@ -101,7 +86,7 @@ test("a line is left out wherever it stands, until it is turned off", async ({
 		.locator("[data-chunk-index]", { hasText: line })
 		.innerText();
 	await select(page, whole);
-	await bar(page).getByRole("button", { name: "Correct" }).click();
+	await selectionBar(page).getByRole("button", { name: "Correct" }).click();
 	await sheet(page).getByRole("button", { name: "Leave out the line" }).click();
 	await expect(sheet(page).getByRole("status")).toContainText("In 1 place");
 	await sheet(page)

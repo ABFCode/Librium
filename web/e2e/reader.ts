@@ -6,12 +6,16 @@ export const chapterLine = (page: Page) =>
 
 export const openPanel = async (
 	page: Page,
-	tab: "Chapters" | "Search" | "Bookmarks",
+	tab: "Chapters" | "Search" | "Bookmarks" | "Highlights",
 ) => {
 	if (!(await page.locator(".reader-panel").count())) {
 		await page.locator('button[data-tooltip="Chapters"]').click();
 	}
-	await page.getByRole("tab", { name: tab }).click();
+	const isSaved = tab === "Bookmarks" || tab === "Highlights";
+	await page.getByRole("tab", { name: isSaved ? "Saved" : tab }).click();
+	if (isSaved) {
+		await page.getByRole("button", { name: tab, exact: true }).click();
+	}
 };
 
 export const closePanel = (page: Page) =>

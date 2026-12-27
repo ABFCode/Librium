@@ -15,6 +15,7 @@ export const loadServer = () =>
 			"books",
 			"bookmarks",
 			"collections",
+			"highlights",
 			"textRules",
 			"userBooks",
 			"userSettings",
@@ -37,6 +38,9 @@ const DOES: Record<string, number> = {
 	deleteShelf: 1.5,
 	addToShelf: 6,
 	takeFromShelf: 4,
+	highlight: 5,
+	noteHighlight: 4,
+	deleteHighlight: 2,
 	correct: 3,
 	changeCorrection: 3,
 	deleteCorrection: 1.5,
@@ -198,8 +202,12 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 			const same = all.filter((one) => one.value === shown);
 			// "Reading" can have been set by several, and nothing by nobody. Then only
 			// the own ones are sure.
-			const isSure = same.length === 1 && shown !== "null" && shown !== "false";
-			if (isUnique(key) || isSure) {
+			const isSure =
+				same.length === 1 &&
+				shown !== "null" &&
+				shown !== "false" &&
+				shown !== "undefined";
+			if ((isUnique(key) && shown !== "undefined") || isSure) {
 				learn(same.at(-1));
 			}
 			const made = { key, value, device, knew };
@@ -227,6 +235,8 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 		const deletedShelves = new Set<string>();
 		const corrections = new Map<string, { book: string; user: string }>();
 		const deletedCorrections = new Set<string>();
+		const highlights = new Map<string, { book: string; at: number }>();
+		const deletedHighlights = new Set<string>();
 		const deletedBooks = new Set<string>();
 		// Where the only file of a book is.
 		const uploads = new Map<string, Device>();
@@ -251,6 +261,14 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 				if (set.has(clientKey)) {
 					problem ??= new Broken(
 						`bookmark ${clientKey} came back on ${device.name}, where it was deleted`,
+					);
+				}
+			}
+			for (const { clientKey, deletedAt } of shown.reader?.highlights
+				.highlights ?? []) {
+				if (!deletedAt && set.has(clientKey)) {
+					problem ??= new Broken(
+						`highlight ${clientKey} came back on ${device.name}, where it was deleted`,
 					);
 				}
 			}
@@ -594,6 +612,63 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					}
 					break;
 				}
+				case "highlight": {
+					if (!reader) {
+						return;
+					}
+					const at = ++count;
+					const key = await reader.highlights.addHighlight({
+						bookId,
+						sectionIndex: at,
+						fromBlock: 1,
+						fromOffset: 2,
+						toBlock: 3,
+						toOffset: 4,
+						text: `words ${at}`,
+						color: "amber",
+						note: a < 0.5 ? `note ${at}` : undefined,
+					});
+					say(`${key} ${at}`);
+					highlights.set(key, { book: bookId, at });
+					change(
+						device,
+						`note ${key}`,
+						a < 0.5 ? `note ${at}` : "undefined",
+						undefined,
+					);
+					break;
+				}
+				case "noteHighlight":
+				case "deleteHighlight": {
+					const one = at(
+						reader?.highlights.highlights?.filter(
+							({ deletedAt }) => !deletedAt,
+						),
+						a,
+					);
+					if (!one || !reader) {
+						return;
+					}
+					const { clientKey: key } = one;
+					if (does === "deleteHighlight") {
+						say(key);
+						deletedHighlights.add(key);
+						await reader.highlights.changeHighlight(key, "delete");
+						await clock.pass(0);
+						gone(device).add(key);
+					} else {
+						// Another color, and the note new or gone.
+						const note = b < 0.8 ? `note ${++count}` : undefined;
+						say(`${key} ${note}`);
+						change(device, `note ${key}`, `${note}`, `${one.note}`);
+						await reader.highlights.changeHighlight(key, {
+							note,
+							isNoteNew: true,
+							color: b < 0.5 ? "rose" : "moss",
+						});
+					}
+					break;
+				}
 				case "correct": {
 					if (!reader) {
 						return;
@@ -660,7 +735,7 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 				}
 			}
 			if (
-				!/^(read|mark|.*Mark|.*Shelf|set.*|correct|.*Correction|deleteBook)$/.test(
+				!/^(read|mark|.*Mark|.*Shelf|set.*|.*[hH]ighlight|correct|.*Correction|deleteBook)$/.test(
 					does,
 				)
 			) {
@@ -706,6 +781,7 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 				...here.collectionBooks.filter((row) => row.dirty),
 				...here.settings.filter((row) => row.dirtyFields.length > 0),
 				...here.textRules.filter((row) => row.dirty),
+				...here.highlights.filter((row) => row.dirty),
 			];
 		};
 		const checkSent = async () => {
@@ -779,11 +855,50 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 									`${mark.clientKey} ${mark.sectionIndex} ${mark.label}`,
 							)
 							.sort(),
+						highlights: (reader?.highlights.highlights ?? [])
+							.filter(({ deletedAt }) => !deletedAt)
+							.map(({ clientKey, sectionIndex, text, color, note }) => ({
+								clientKey,
+								sectionIndex,
+								text,
+								color,
+								note: `${note}`,
+							}))
+							.sort((x, y) => (x.clientKey < y.clientKey ? -1 : 1)),
 					};
 				});
 				alike(`book ${book}`, seen);
 				checkLast(`place ${book}`, seen[0].place);
 				checkLast(`look ${user}`, seen[0].look);
+				for (const [key, one] of highlights) {
+					const found = seen[0].highlights.find(
+						({ clientKey }) => clientKey === key,
+					);
+					const should = one.book === book && !deletedHighlights.has(key);
+					if (Boolean(found) !== should) {
+						throw new Broken(
+							`highlight ${key} is ${should ? "missing" : "there"} in ${book}`,
+						);
+					}
+					if (found) {
+						// Two that were written at the same time are one below the other.
+						const notes = found.note.split("\n\n");
+						const right = notes.some((note) => {
+							try {
+								checkLast(`note ${key}`, note);
+								return true;
+							} catch {
+								return false;
+							}
+						});
+						if (!right) {
+							checkLast(`note ${key}`, found.note);
+						}
+						if (found.text !== `words ${one.at}`) {
+							throw new Broken(`highlight ${key} has "${found.text}"`);
+						}
+					}
+				}
 				const there = new Set(seen[0].marks.map((mark) => mark.split(" ")[0]));
 				for (const [key, mark] of marks) {
 					const should =
