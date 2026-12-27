@@ -1,5 +1,6 @@
 // What is drawn for a book, and the pictures kept on this device.
 import { type BlockPayload, blockToText } from "../blockText";
+import { cleanerFor } from "../bookCleaner";
 import { chapterAt } from "../chapters";
 import {
 	chaptersOf,
@@ -75,8 +76,10 @@ const textOf = (blocks: BlockPayload[]) =>
 		.filter(Boolean);
 
 const blocksOf = async (bookId: string, sectionIndex: number) =>
-	((await db.sections.get([bookId, sectionIndex]))?.blocks ??
-		[]) as BlockPayload[];
+	(await cleanerFor(bookId)).blocks(
+		((await db.sections.get([bookId, sectionIndex]))?.blocks ??
+			[]) as BlockPayload[],
+	);
 
 /** The first page's worth of paragraphs, or the last. */
 const atMost = (paragraphs: string[], room: number, isEnd = false) => {
@@ -181,7 +184,8 @@ export const spreadOf = async (
 	const open =
 		chapters[chapterAt(chapters, place.sectionIndex, place.blockIndex)];
 	const chapter =
-		open?.title || `Chapter ${(place.sectionIndex + 1).toLocaleString()}`;
+		(await cleanerFor(bookId)).text(open?.title ?? "") ||
+		`Chapter ${(place.sectionIndex + 1).toLocaleString()}`;
 	const own = hasOwnWords ? await ownPages(bookId, place, open) : null;
 	return { title, chapter, starts: "right", ...(own ?? standIn) };
 };

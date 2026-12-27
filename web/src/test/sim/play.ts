@@ -11,9 +11,14 @@ const modules = import.meta.glob("../../../convex/**/*.{js,ts}");
 /** Once, before time is made up: the server would load them as it needs them. */
 export const loadServer = () =>
 	Promise.all(
-		["books", "bookmarks", "collections", "userBooks", "userSettings"].map(
-			(name) => modules[`../../../convex/${name}.ts`](),
-		),
+		[
+			"books",
+			"bookmarks",
+			"collections",
+			"textRules",
+			"userBooks",
+			"userSettings",
+		].map((name) => modules[`../../../convex/${name}.ts`]()),
 	);
 
 export type Step = { device: number; does: string; a: number; b: number };
@@ -32,6 +37,9 @@ const DOES: Record<string, number> = {
 	deleteShelf: 1.5,
 	addToShelf: 6,
 	takeFromShelf: 4,
+	correct: 3,
+	changeCorrection: 3,
+	deleteCorrection: 1.5,
 	deleteBook: 0.3,
 	goToLibrary: 9,
 	goToBook: 12,
@@ -217,6 +225,8 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 		const deletedMarks = new Set<string>();
 		const shelves = new Map<string, string>();
 		const deletedShelves = new Set<string>();
+		const corrections = new Map<string, { book: string; user: string }>();
+		const deletedCorrections = new Set<string>();
 		const deletedBooks = new Set<string>();
 		// Where the only file of a book is.
 		const uploads = new Map<string, Device>();
@@ -241,6 +251,14 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 				if (set.has(clientKey)) {
 					problem ??= new Broken(
 						`bookmark ${clientKey} came back on ${device.name}, where it was deleted`,
+					);
+				}
+			}
+			const { corrections } = shown.library ?? shown.reader ?? {};
+			for (const { clientKey, deletedAt } of corrections?.rules ?? []) {
+				if (!deletedAt && set.has(clientKey)) {
+					problem ??= new Broken(
+						`correction ${clientKey} came back on ${device.name}, where it was deleted`,
 					);
 				}
 			}
@@ -576,6 +594,54 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					}
 					break;
 				}
+				case "correct": {
+					if (!reader) {
+						return;
+					}
+					const replace = `word ${++count}`;
+					const key = await reader.corrections.addRule({
+						bookId,
+						// Half of them for a series, which outlive their book.
+						series: a < 0.5 ? "Saga" : undefined,
+						find: "word",
+						replace,
+						isLine: false,
+					});
+					say(`${key} ${replace}`);
+					corrections.set(key, { book: a < 0.5 ? "" : bookId, user });
+					change(device, `correction ${key}`, replace, undefined);
+					break;
+				}
+				case "changeCorrection":
+				case "deleteCorrection": {
+					const { rules, changeRule } = (library ?? reader)?.corrections ?? {};
+					const rule = at(
+						rules?.filter(({ deletedAt }) => !deletedAt),
+						a,
+					);
+					if (!rule || !changeRule) {
+						return;
+					}
+					const { clientKey: key } = rule;
+					if (does === "deleteCorrection") {
+						say(key);
+						deletedCorrections.add(key);
+						await changeRule(key, "delete");
+						await clock.pass(0);
+						gone(device).add(key);
+					} else {
+						const replace = `word ${++count}`;
+						const next = {
+							replace,
+							isOff: b < 0.5 ? undefined : true,
+							series: rule.series && (b < 0.3 ? "Saga" : "Other"),
+						};
+						say(`${key} ${JSON.stringify(next)}`);
+						change(device, `correction ${key}`, replace, rule.replace);
+						await changeRule(key, next);
+					}
+					break;
+				}
 				case "deleteBook": {
 					const book = bookOf(device, a);
 					// The button is there, but it does nothing without a connection.
@@ -593,7 +659,11 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					break;
 				}
 			}
-			if (!/^(read|mark|.*Mark|.*Shelf|set.*|deleteBook)$/.test(does)) {
+			if (
+				!/^(read|mark|.*Mark|.*Shelf|set.*|correct|.*Correction|deleteBook)$/.test(
+					does,
+				)
+			) {
 				say(bookId);
 			}
 			// The page takes a moment to show what was done. Or the next thing happens
@@ -635,6 +705,7 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 				...here.collections.filter((row) => row.dirty),
 				...here.collectionBooks.filter((row) => row.dirty),
 				...here.settings.filter((row) => row.dirtyFields.length > 0),
+				...here.textRules.filter((row) => row.dirty),
 			];
 		};
 		const checkSent = async () => {
@@ -747,6 +818,13 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					members: own.map((book) =>
 						[...(library?.shelves.membershipsByBook.get(book) ?? [])].sort(),
 					),
+					corrections: (library?.corrections.rules ?? [])
+						.filter(({ deletedAt }) => !deletedAt)
+						.map(
+							({ clientKey, replace, isOff, series, bookId }) =>
+								`${clientKey} ${replace} | ${isOff} ${series} ${bookId}`,
+						)
+						.sort(),
 				};
 			});
 			alike("library", seen);
@@ -776,6 +854,28 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					checkLast(`name ${key}`, names.get(key));
 				}
 			}
+			const corrected = new Map(
+				seen[0].corrections.map((rule) => {
+					const [key, ...replace] = rule.split(" | ")[0].split(" ");
+					return [key, replace.join(" ")];
+				}),
+			);
+			for (const [key, { book, user: owner }] of corrections) {
+				const should =
+					owner === user &&
+					!deletedCorrections.has(key) &&
+					(!book || own.includes(book));
+				// One for a series can come too late, after its book was deleted.
+				const canMiss = !book && own.length < books[user].length;
+				if (corrected.has(key) !== should && !(should && canMiss)) {
+					throw new Broken(
+						`correction ${key} is ${should ? "missing" : "there"}`,
+					);
+				}
+				if (corrected.has(key)) {
+					checkLast(`correction ${key}`, corrected.get(key));
+				}
+			}
 			for (const [book, device] of uploads) {
 				const isThere = (await device.pages[0].app.uploads()).includes(book);
 				if (own.includes(book) && !isThere) {
@@ -802,7 +902,9 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 								: "bookId" in row
 									? row.bookId
 									: undefined;
-						if (book && !own.includes(book)) {
+						const isForSeries =
+							typeof row !== "string" && "find" in row && row.series;
+						if (book && !own.includes(book) && !isForSeries) {
 							throw new Broken(`${device.name} has ${table} of book ${book}`);
 						}
 					}

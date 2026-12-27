@@ -51,6 +51,9 @@ type ReaderLookProps = {
 	fontSize: number;
 	layout: ReaderLayout;
 	onLayout: (layout: ReaderLayout) => void;
+	// How many there are for this book.
+	corrections: number;
+	onCorrections: () => void;
 	onClose: () => void;
 };
 
@@ -60,6 +63,8 @@ export const ReaderLook = ({
 	fontSize,
 	layout,
 	onLayout,
+	corrections,
+	onCorrections,
 	onClose,
 }: ReaderLookProps) => {
 	const setSize = (size: number) =>
@@ -180,6 +185,15 @@ export const ReaderLook = ({
 						onChange={settings.setParagraphs}
 					/>
 				</div>
+				<button
+					type="button"
+					className="reader-look-more"
+					onClick={onCorrections}
+				>
+					Corrections to the text
+					<small>{corrections || ""}</small>
+					<Icon name="chevron-right" size={18} />
+				</button>
 			</section>
 		</>
 	);

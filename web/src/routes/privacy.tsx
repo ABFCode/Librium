@@ -35,7 +35,8 @@ function PrivacyPage() {
 					<p>
 						<strong>Library:</strong> your book files and covers, book details,
 						reading progress and the kind of device it came from, bookmarks,
-						collections, and settings. No other user can see any of it.
+						corrections you make to a book's text, collections, and settings. No
+						other user can see any of it.
 					</p>
 					<p>
 						<strong>Sign-ins:</strong> for each device you sign in on, the

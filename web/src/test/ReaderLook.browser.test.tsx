@@ -21,12 +21,15 @@ const show = async (fontSize = 16) => {
 	const given = settings();
 	const onLayout = vi.fn();
 	const onClose = vi.fn();
+	const onCorrections = vi.fn();
 	const screen = await render(
 		<ReaderLook
 			settings={given}
 			fontSize={fontSize}
 			layout="scroll"
 			onLayout={onLayout}
+			corrections={2}
+			onCorrections={onCorrections}
 			onClose={onClose}
 		/>,
 	);

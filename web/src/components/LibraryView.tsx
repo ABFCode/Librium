@@ -16,6 +16,7 @@ import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useShelfReconcile } from "../hooks/useShelfReconcile";
 import { useStatusSync } from "../hooks/useStatusSync";
+import { useTextRules } from "../hooks/useTextRules";
 import { useWaitingChanges } from "../hooks/useWaitingChanges";
 import { authClient } from "../lib/auth-client";
 import { addShares } from "../lib/bookText";
@@ -160,6 +161,8 @@ export function Library() {
 	);
 	const progressEntries = useLastAnswer("progress", remoteEntries);
 	useWaitingChanges({ books: remoteBooks, entries: remoteEntries });
+	// So that they are here before a book is opened, and also without a connection.
+	useTextRules({ canQuery });
 
 	// Which books have their content cached on this device (parserVersion set
 	// = full local parse; metadata-only shelf rows have it empty).

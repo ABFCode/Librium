@@ -35,6 +35,7 @@ import type * as r2 from "../r2.js";
 import type * as seed from "../seed.js";
 import type * as speed from "../speed.js";
 import type * as syncVersion from "../syncVersion.js";
+import type * as textRules from "../textRules.js";
 import type * as usage from "../usage.js";
 import type * as userBooks from "../userBooks.js";
 import type * as userSettings from "../userSettings.js";
@@ -74,6 +75,7 @@ declare const fullApi: ApiFromModules<{
   seed: typeof seed;
   speed: typeof speed;
   syncVersion: typeof syncVersion;
+  textRules: typeof textRules;
   usage: typeof usage;
   userBooks: typeof userBooks;
   userSettings: typeof userSettings;

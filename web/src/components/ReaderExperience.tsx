@@ -17,9 +17,12 @@ import { useBookSearch } from "../hooks/useBookSearch";
 import { useBookSeed } from "../hooks/useBookSeed";
 import { useChapterImages } from "../hooks/useChapterImages";
 import { useProgressSync } from "../hooks/useProgressSync";
+import { type Selected, useSelection } from "../hooks/useSelection";
+import { useTextRules } from "../hooks/useTextRules";
 import { useUserSettings } from "../hooks/useUserSettings";
 import { readBlankLines } from "../lib/blankLines";
 import type { BlockPayload } from "../lib/blockText";
+import { seriesBy } from "../lib/bookCleaner";
 import { addShares, countChapters, readingTime } from "../lib/bookText";
 import { chapterOpening } from "../lib/chapterOpening";
 import {
@@ -59,10 +62,12 @@ import {
 import type { ReaderStart } from "../lib/readerStart";
 import type { SearchMatch } from "../lib/searchScan";
 import { type PageCounts, pagesAround, sheetAt, sheetsOf } from "../lib/sheets";
+import { isAbout, isFor, makeCleaner, ownWords } from "../lib/textRules";
 import { Icon } from "./Icon";
 import { ReaderBlocks } from "./ReaderBlocks";
 import { RequireAuth } from "./RequireAuth";
 import { BookmarkList } from "./reader/BookmarkList";
+import { type Correcting, Corrections } from "./reader/Corrections";
 import { type ReaderLayout, ReaderLook } from "./reader/ReaderLook";
 import {
 	ChapterList,
@@ -71,6 +76,7 @@ import {
 	SearchList,
 	shortTitle,
 } from "./reader/ReaderPanel";
+import { SelectionBar } from "./reader/SelectionBar";
 
 // Paragraph-shaped, for a chapter or a book on its way.
 const ParagraphSkeleton = () => (
@@ -165,7 +171,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	}, [canQuery, remoteBook, bookId, navigate]);
 
 	// The text always comes from this device. See useBookSeed for how it gets here.
-	const chapters = useLiveQuery(
+	const ownChapters = useLiveQuery(
 		() => chaptersOf(bookId),
 		[bookId],
 		start?.chapters,
@@ -178,6 +184,42 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const words = useLiveQuery(
 		async () => (await db.contents.get(bookId))?.words,
 		[bookId],
+	);
+	// Corrections, such as a name that was translated wrong. They change what is
+	// shown and nothing else: all places count in the book's own text.
+	const { rules, addRule, changeRule } = useTextRules({ canQuery });
+	const series = localBook?.series?.trim() || undefined;
+	const allRules = rules ?? start?.rules ?? [];
+	const seriesOf = useLiveQuery(
+		() => seriesBy(allRules.map((rule) => rule.bookId)),
+		[allRules.map((rule) => rule.bookId).join()],
+	);
+	const ownRules = allRules.filter(
+		(rule) => !rule.deletedAt && isFor(rule, { bookId, series }, seriesOf),
+	);
+	const rulesKey = JSON.stringify(
+		ownRules.map(({ find, replace, isLine, isOff, createdAt }) => [
+			find,
+			replace,
+			isLine,
+			isOff,
+			createdAt,
+		]),
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only when one of them says something else
+	const cleaner = useMemo(
+		() => makeCleaner(ownRules.filter((rule) => !rule.isOff)),
+		[rulesKey, bookId, series],
+	);
+	const chapters = useMemo(
+		() =>
+			cleaner.isIdle
+				? ownChapters
+				: ownChapters?.map((chapter) => ({
+						...chapter,
+						title: cleaner.text(chapter.title),
+					})),
+		[ownChapters, cleaner],
 	);
 	const bookTitle = localBook?.title ?? remoteBook?.title ?? "";
 	const sections = useMemo(
@@ -254,8 +296,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const [isSpread, setIsSpread] = useState(false);
 	const isPhone = useMedia(PHONE_READER_MEDIA);
 	const [panel, setPanel] = useState<PanelTab | null>(null);
+	const [correcting, setCorrecting] = useState<Correcting | null>(null);
 	const [areBarsHidden, setAreBarsHidden] = useState(false);
-	const isQuiet = areBarsHidden && !panel && !isLookOpen;
+	const isQuiet = areBarsHidden && !panel && !isLookOpen && !correcting;
 
 	// ── The chapter ────────────────────────────────────────────────────────
 	const startChapter = start?.chapters[start.index];
@@ -288,12 +331,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	goal.current = active ?? goal.current;
 	const shownIndex =
 		sections?.findIndex((section) => section._id === shownId) ?? -1;
-	const blocks = text?.blocks ?? NO_BLOCKS;
+	const shownTitle = sections?.[shownIndex]?.title;
+	const ownBlocks = text?.blocks ?? NO_BLOCKS;
+	const blocks = useMemo(() => cleaner.blocks(ownBlocks), [ownBlocks, cleaner]);
 	const hasText = blocks.length > 0;
 	const lines = useMemo(() => readBlankLines(blocks), [blocks]);
+	const ownLines = useMemo(() => readBlankLines(ownBlocks), [ownBlocks]);
 	const { from, to, opening, sheets, shown, own } = useMemo(() => {
 		const chapter: Partial<Chapter> = text?.chapter ?? {};
-		const { title = "", from = 0, to = blocks.length, front = 0 } = chapter;
+		const { from = 0, to = blocks.length, front = 0 } = chapter;
+		const title = shownTitle ?? chapter.title ?? "";
 		const own = blocks.slice(from, to);
 		const top = Math.max(from, front);
 		const {
@@ -317,12 +364,14 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					.flatMap((block) => block.inlines ?? [])
 					.flatMap(({ kind, src }) => (kind === "image" && src ? [src] : [])),
 			},
-			sheets: sheetsOf(blocks, { from, to, whole: end }, lines.hasPause),
+			// By the book's own text. A sheet that begins elsewhere after a correction
+			// would not have the place that someone is at.
+			sheets: sheetsOf(ownBlocks, { from, to, whole: end }, ownLines.hasPause),
 			shown: [...blocks.keys()].filter(
 				(i) => !lines.blank.has(i) && (i < start || i >= end),
 			),
 		};
-	}, [text, blocks, lines]);
+	}, [text, shownTitle, blocks, lines, ownBlocks, ownLines]);
 	const around = sheetAt(sheets, drawn.id === shownId ? drawn.block : from);
 	const { up, down } = drawn.id === shownId ? drawn : { up: 0, down: 0 };
 	const firstSheet = Math.max(0, around - up);
@@ -1288,6 +1337,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			if (event.key === "Escape") {
 				setPanel(null);
 				setIsLookOpen(false);
+				setCorrecting(null);
 				return;
 			}
 			if (
@@ -1345,10 +1395,10 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// So that the space bar and the arrow keys scroll it, without a click first.
 	useEffect(() => {
-		if (isScrollerThere && !panel) {
+		if (isScrollerThere && !panel && !correcting) {
 			scroller.current?.focus({ preventScroll: true });
 		}
-	}, [isScrollerThere, panel]);
+	}, [isScrollerThere, panel, correcting]);
 
 	// ── Search ─────────────────────────────────────────────────────────────
 	const [query, setQuery] = useState("");
@@ -1365,6 +1415,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const { hits, isSearching } = useBookSearch({
 		bookId,
 		chapters,
+		cleaner,
 		isOpen: panel === "search",
 		query,
 		place: furthest,
@@ -1454,9 +1505,48 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 	};
 
+	// ── Selected words ─────────────────────────────────────────────────────
+	const selected = useSelection(columns);
+	/** Corrects the words that are selected, as they are in the book itself. */
+	const correctSelected = ({
+		text: words,
+		blocks: picked,
+		isWhole,
+	}: Selected) => {
+		const [one] = picked;
+		// The name at the top of the chapter is none of its blocks.
+		const title = ownChapters?.[shownIndex]?.title ?? "";
+		const inTitle = one ? -1 : (shownTitle ?? "").indexOf(words);
+		const own =
+			(one
+				? ownBlocks[one.block] && ownWords(ownBlocks[one.block], cleaner, one)
+				: inTitle >= 0 &&
+					ownWords(
+						{ kind: "heading", inlines: [{ kind: "text", text: title }] },
+						cleaner,
+						{
+							from: inTitle,
+							to: inTitle + words.length,
+						},
+					)) || undefined;
+		// A table's cells are not looked at one by one.
+		const find = own?.text.trim() || words;
+		const known = ownRules.find((rule) => !rule.isLine && isAbout(rule, find));
+		getSelection()?.removeAllRanges();
+		setPanel(null);
+		setIsLookOpen(false);
+		setCorrecting({
+			view: "form",
+			rule: known,
+			find: known?.find ?? find,
+			canBeLine: isWhole,
+		});
+	};
+
 	// ── The bars ───────────────────────────────────────────────────────────
 	const openPanel = (tab: PanelTab) => {
 		setIsLookOpen(false);
+		setCorrecting(null);
 		setPanel((current) => (current === tab ? null : tab));
 	};
 	const pickChapter = (index: number) => {
@@ -1639,6 +1729,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 							aria-expanded={isLookOpen}
 							onClick={() => {
 								setPanel(null);
+								setCorrecting(null);
 								setIsLookOpen((isOpen) => !isOpen);
 							}}
 						>
@@ -1934,6 +2025,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 						) : (
 							<BookmarkList
 								bookId={bookId}
+								cleaner={cleaner}
 								bookmarks={bookmarks}
 								titleOf={titleOf}
 								isBusy={isBookmarkBusy}
@@ -1976,8 +2068,55 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 								// Storage unavailable: it lasts until the page closes.
 							}
 						}}
+						corrections={ownRules.length}
+						onCorrections={() => {
+							setIsLookOpen(false);
+							setCorrecting({ view: "list" });
+						}}
 						onClose={() => setIsLookOpen(false)}
 					/>
+				) : null}
+				{correcting && ownChapters ? (
+					<Corrections
+						correcting={correcting}
+						rules={ownRules}
+						series={series}
+						bookId={bookId}
+						chapters={ownChapters}
+						until={furthest}
+						hasFocus={!isPhone}
+						onView={setCorrecting}
+						onAdd={(draft) => void addRule(draft)}
+						onChange={(key, change) => void changeRule(key, change)}
+						onDone={(message) => {
+							setCorrecting(null);
+							setNotice({ id: Date.now(), message, isError: false });
+						}}
+					/>
+				) : null}
+				{selected &&
+				!correcting &&
+				isLoaded &&
+				selected.text.length <= 300 &&
+				selected.blocks.length <= 1 ? (
+					<SelectionBar selected={selected}>
+						<button
+							type="button"
+							onClick={() => {
+								setQuery(selected.text);
+								getSelection()?.removeAllRanges();
+								setIsLookOpen(false);
+								setPanel("search");
+							}}
+						>
+							<Icon name="search" size={18} />
+							Search
+						</button>
+						<button type="button" onClick={() => correctSelected(selected)}>
+							<Icon name="pencil" size={18} />
+							Correct
+						</button>
+					</SelectionBar>
 				) : null}
 			</div>
 		</RequireAuth>

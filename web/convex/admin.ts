@@ -48,6 +48,11 @@ export const resetAllData = internalMutation({
 			await ctx.db.delete(collection._id);
 		}
 
+		const textRules = await ctx.db.query("textRules").collect();
+		for (const rule of textRules) {
+			await ctx.db.delete(rule._id);
+		}
+
 		const books = await ctx.db.query("books").collect();
 		for (const book of books) {
 			// Legacy pre-R2 rows stored the cover in Convex storage.
@@ -271,6 +276,11 @@ export const eraseLibraryInternal = internalMutation({
 				db
 					.query("collections")
 					.withIndex("by_user", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("textRules")
+					.withIndex("by_user_key", (q) => q.eq("userId", userId))
 					.take(ERASE_ROWS),
 			() =>
 				db

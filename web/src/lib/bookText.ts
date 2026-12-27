@@ -2,6 +2,7 @@ import { type BlockPayload, blockToText } from "./blockText";
 import type { Chapter } from "./chapters";
 import { db } from "./db";
 import { shareRead } from "./progress";
+import type { Cleaner } from "./textRules";
 
 // A Chinese or Japanese sign, or a Korean syllable, is read about twice as fast
 // as a word.
@@ -20,12 +21,16 @@ export const readingTime = (words: number) => {
 	return minutes < 100 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 };
 
-/** The text of every section, some at a time. Stops when onPart says false. */
+/**
+ * The text of every section, some at a time, as it is shown if there is a cleaner.
+ * Stops when onPart says false.
+ */
 export const readBook = async (
 	bookId: string,
 	chapters: Chapter[],
 	size: number,
 	onPart: (texts: string[][]) => boolean,
+	cleaner?: Cleaner,
 ) => {
 	const all = [...new Set(chapters.map(({ orderIndex }) => orderIndex))];
 	for (let from = 0; from < all.length; from += size) {
@@ -35,11 +40,10 @@ export const readBook = async (
 				.map((orderIndex): [string, number] => [bookId, orderIndex]),
 		);
 		const goOn = onPart(
-			sections.map((section) =>
-				(section?.blocks ?? []).map((block) =>
-					blockToText(block as BlockPayload),
-				),
-			),
+			sections.map((section) => {
+				const blocks = (section?.blocks ?? []) as BlockPayload[];
+				return (cleaner?.blocks(blocks) ?? blocks).map(blockToText);
+			}),
 		);
 		if (!goOn) {
 			return false;

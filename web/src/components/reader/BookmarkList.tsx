@@ -2,10 +2,12 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
 import { type BlockPayload, blockToText } from "../../lib/blockText";
 import { db, type LocalBookmark } from "../../lib/db";
+import type { Cleaner } from "../../lib/textRules";
 import { Icon } from "../Icon";
 
 type BookmarkListProps = {
 	bookId: string;
+	cleaner: Cleaner;
 	// Undefined while they are looked up.
 	bookmarks: LocalBookmark[] | undefined;
 	titleOf: (section: number, block: number) => string | undefined;
@@ -17,7 +19,11 @@ type BookmarkListProps = {
 };
 
 /** The first words at each bookmark, by its key. */
-const useFirstWords = (bookId: string, bookmarks?: LocalBookmark[]) =>
+const useFirstWords = (
+	bookId: string,
+	cleaner: Cleaner,
+	bookmarks?: LocalBookmark[],
+) =>
 	useLiveQuery(async () => {
 		const chapters = [...new Set(bookmarks?.map((b) => b.sectionIndex))];
 		const rows = await db.sections.bulkGet(
@@ -26,17 +32,23 @@ const useFirstWords = (bookId: string, bookmarks?: LocalBookmark[]) =>
 		return new Map(
 			bookmarks?.map((bookmark) => {
 				const blocks = rows[chapters.indexOf(bookmark.sectionIndex)]?.blocks;
-				const text = (blocks ?? [])
-					.slice(bookmark.blockIndex, bookmark.blockIndex + 3)
-					.map((block) => blockToText(block as BlockPayload).trim())
+				const text = cleaner
+					.blocks(
+						(blocks ?? []).slice(
+							bookmark.blockIndex,
+							bookmark.blockIndex + 3,
+						) as BlockPayload[],
+					)
+					.map((block) => blockToText(block).trim())
 					.find(Boolean);
 				return [bookmark.clientKey, text?.slice(0, 160)] as const;
 			}),
 		);
-	}, [bookId, bookmarks]);
+	}, [bookId, bookmarks, cleaner]);
 
 export const BookmarkList = ({
 	bookId,
+	cleaner,
 	bookmarks,
 	titleOf,
 	isBusy,
@@ -44,7 +56,7 @@ export const BookmarkList = ({
 	onRename,
 	onRemove,
 }: BookmarkListProps) => {
-	const words = useFirstWords(bookId, bookmarks);
+	const words = useFirstWords(bookId, cleaner, bookmarks);
 	const [editing, setEditing] = useState<string | null>(null);
 	const [draft, setDraft] = useState("");
 	const input = useRef<HTMLInputElement>(null);

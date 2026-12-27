@@ -9,6 +9,7 @@ import {
 	keepChapters,
 	type LocalBook,
 	type LocalProgress,
+	type LocalTextRule,
 } from "./db";
 
 /** Everything for the first look at a book, so that it opens in one go. */
@@ -17,6 +18,7 @@ export type ReaderStart = {
 	book: LocalBook | undefined;
 	chapters: Chapter[];
 	progress: LocalProgress | null;
+	rules: LocalTextRule[];
 	// Which of the chapters, and the place in it.
 	index: number;
 	place: Pick<LocalProgress, "blockIndex" | "sectionFraction">;
@@ -57,10 +59,11 @@ export const readerStart = async (
 	bookId: string,
 ): Promise<ReaderStart | null> => {
 	try {
-		const [book, chapters, progress, remote] = await Promise.all([
+		const [book, chapters, progress, rules, remote] = await Promise.all([
 			db.books.get(bookId),
 			chaptersOf(bookId),
 			db.progress.get(bookId),
+			db.textRules.toArray(),
 			askServer(bookId),
 		]);
 		if (chapters.length === 0) {
@@ -90,6 +93,7 @@ export const readerStart = async (
 			book,
 			chapters,
 			progress: progress ?? null,
+			rules,
 			index,
 			place: saved < 0 ? { blockIndex: 0 } : { blockIndex, sectionFraction },
 			blocks: (blocks ?? []) as BlockPayload[],
