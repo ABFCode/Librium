@@ -56,6 +56,7 @@ export default defineConfig({
 					exclude: [
 						"src/test/**/*.browser.test.{ts,tsx}",
 						"src/test/**/*.convex.test.{ts,tsx}",
+						"src/test/**/*.sim.test.{ts,tsx}",
 					],
 					environment: "node",
 				},
@@ -68,6 +69,15 @@ export default defineConfig({
 					testTimeout: 10_000,
 					include: ["src/test/**/*.convex.test.{ts,tsx}"],
 					environment: "edge-runtime",
+					server: { deps: { inline: ["convex-test"] } },
+				},
+			},
+			{
+				// Whole devices and a server in made-up time. See src/test/sim.
+				test: {
+					name: "sim",
+					include: ["src/test/**/*.sim.test.{ts,tsx}"],
+					environment: "node",
 					server: { deps: { inline: ["convex-test"] } },
 				},
 			},

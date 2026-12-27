@@ -56,6 +56,9 @@ jobs:
       - name: Sync property tests (convex-test)
         run: pnpm test:convex
 
+      - name: Syncing between simulated devices
+        run: pnpm test:sim
+
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
