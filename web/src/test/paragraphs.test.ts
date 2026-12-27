@@ -36,9 +36,26 @@ describe("inParagraphs", () => {
 				inParagraphs(paragraph(text("<chapter> Rain (3)"), text(" <rain>"))),
 			),
 		).toEqual(["Rain (3) <rain>"]);
-		// A skill, or whatever else stands in such signs, is part of the text.
-		const skill = paragraph(text("<Chapter of Rain> was cast."));
-		expect(words(inParagraphs(skill))).toEqual(["<Chapter of Rain> was cast."]);
+		expect(words(inParagraphs(paragraph(text("<episode> Rain?"))))).toEqual([
+			"Rain?",
+		]);
+	});
+
+	it("keeps a skill, or whatever else stands in such signs", () => {
+		for (const line of [
+			"<Chapter of Rain> was cast.",
+			"<Episode> was the name of the skill.",
+		]) {
+			expect(words(inParagraphs(paragraph(text(line))))).toEqual([line]);
+		}
+		const within = paragraph(
+			text("He opened "),
+			{ ...text("<Chapter> of Ash"), emph: true },
+			text(" again"),
+		);
+		expect(words(inParagraphs(within))).toEqual([
+			"He opened <Chapter> of Ash again",
+		]);
 	});
 
 	it("keeps styles, pictures and blank lines", () => {

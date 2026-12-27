@@ -241,6 +241,51 @@ describe("chapters of a book", () => {
 		expect(readBytes(unlistedBook(), 99).titles).toEqual(now.titles);
 	});
 
+	it("stay as they were when the contents list divided the book", () => {
+		// Titles that a converter ran into the text, which are found now.
+		const run = "One Two Three Four Five Six Seven Eight Nine Ten".split(" ");
+		const text = run.flatMap((n) => [
+			`<p>CHAPTER ${n.toUpperCase()} It was a cold morning, and nobody in the ${n} houses was up.</p>`,
+			...Array.from(
+				{ length: 60 },
+				(_, k) =>
+					`<p>${n} ${k}, ${"and it went on for a while ".repeat(9)}.</p>`,
+			),
+		]);
+		const third = Math.ceil(text.length / 3);
+		const bytes = listedBook(
+			{
+				cover,
+				a: text.slice(0, third).join(""),
+				b: text.slice(third, 2 * third).join(""),
+				c: text.slice(2 * third).join(""),
+			},
+			[
+				["Cover", "cover.xhtml"],
+				["Text", "a.xhtml"],
+			],
+		);
+		expect(readBytes(bytes).titles).toHaveLength(run.length);
+		expect(readBytes(bytes, 2).titles).toEqual(["Cover", "Text"]);
+	});
+
+	it("stay as they were when a drawn cover had words", () => {
+		const plain = (n: string) => `<p>${`The text of ${n}. `.repeat(400)}</p>`;
+		const bytes = listedBook(
+			{
+				cover: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><title>The cover</title><image xlink:href="dot.png"/></svg>`,
+				a: plain("one"),
+				b: plain("two"),
+				c: plain("three"),
+			},
+			[["Start", "cover.xhtml"]],
+		);
+		expect(readBytes(bytes).titles).toHaveLength(3);
+		const before = readBytes(bytes, 4);
+		expect(before.titles).toHaveLength(4);
+		expect(before.texts[1]).toMatch(/^The text of one/);
+	});
+
 	it("shows a picture that stands in a drawing", () => {
 		const { payload } = read(
 			{

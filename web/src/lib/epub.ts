@@ -113,24 +113,31 @@ function buildSections(book: Book, known?: number): Section[] {
 			start: at && { spineIndex: at.spineIndex, blockIndex: at.blockIndex },
 		};
 	});
+	const found = book.chapters();
 	const byFile = () =>
-		withoutBareCover(
-			book,
-			book.chapters({ granularity: "spine", titleSource: "heading" }),
-		);
-	const chapters = book.chapters();
-	if (chapters.length === 1 && book.spine.length > 2) {
-		// Nothing in it names a chapter. Its files are at least of a size to read.
-		return byFile();
-	}
+		book.chapters({ granularity: "spine", titleSource: "heading" });
 	const hrefs = new Set(listed.map((entry) => entry.href));
-	const named = chapters.filter((chapter) => hrefs.has(chapter.href));
-	if (named.length < chapters.length / 2) {
-		const found = withoutBareCover(book, chapters);
-		const before = known && known !== found.length ? byFile() : found;
-		return before.length === known ? before : found;
+	const named = found.filter((chapter) => hrefs.has(chapter.href));
+	const usual =
+		found.length === 1 && book.spine.length > 2
+			? // Nothing in it names a chapter. Its files are at least of a size to read.
+				withoutBareCover(book, byFile())
+			: named.length < found.length / 2
+				? withoutBareCover(book, found)
+				: byList(book, listed);
+	if (!known || usual.length === known) {
+		return usual;
 	}
+	// The other ways, one of which it went before. A drawn cover once had words.
+	const files = byFile();
+	const others = [withoutBareCover(book, files), files, found];
+	return (
+		others.find((sections) => sections.length === known) ??
+		(listed.length === known ? byList(book, listed) : usual)
+	);
+}
 
+function byList(book: Book, listed: Section[]): Section[] {
 	const starts = listed
 		.flatMap((entry) => entry.start ?? [])
 		.sort(comparePositions);
