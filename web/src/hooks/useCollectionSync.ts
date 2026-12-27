@@ -1,9 +1,9 @@
 import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
-import { db, type LocalCollection } from "../lib/db";
+import { db, type LocalCollection, type LocalCollectionBook } from "../lib/db";
 import { useKeptTable } from "../lib/keep";
-import { getSyncDeviceInfo } from "../lib/syncDevice";
+import { sendShelf, sendShelfBook } from "../lib/sendWaiting";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
 
@@ -22,7 +22,10 @@ import { useSyncWakeSignal } from "./useSyncWakeSignal";
 // convexId, then pushes the memberships against it. Device B's merge adopts
 // C by clientKey and resolves the memberships' collectionId back to C's
 // clientKey. If B had deleted C meanwhile, the server add returns null
-// (tombstoned collection) and A's merge purges its local rows.
+// (tombstoned collection) and A drops the membership.
+//
+// The merges write only what changes something: each write wakes them again, in
+// every tab.
 
 type UseCollectionSyncArgs = {
 	canQuery: boolean;
@@ -66,25 +69,26 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 			const byClientKey = new Map(
 				localCollections.map((l) => [l.clientKey, l]),
 			);
-			const remoteIds = new Set<string>();
 			for (const r of remoteCollections) {
-				remoteIds.add(r._id as string);
 				const local =
 					byConvexId.get(r._id as string) ?? byClientKey.get(r.clientKey);
 				try {
 					if (r.deletedAt) {
-						// Remote tombstone: drop the local collection and any local
-						// membership rows still pointing at it.
-						const key = local?.clientKey ?? r.clientKey;
-						await syncDb.collections.delete(key);
-						await syncDb.collectionBooks
-							.where("collectionKey")
-							.equals(key)
-							.delete();
+						// Deleted on the server, and its books with it. The row stays
+						// here as deleted: another tab that hasn't heard of it would
+						// bring back a missing one.
+						if (local && (!local.deletedAt || local.dirty)) {
+							await syncDb.collections.update(local.clientKey, {
+								deletedAt: r.deletedAt,
+								dirty: 0,
+								convexId: r._id as string,
+							});
+						}
 						continue;
 					}
 					if (!local) {
-						await syncDb.collections.put({
+						// Fails if another tab was faster, and may have changed it since.
+						await syncDb.collections.add({
 							clientKey: r.clientKey,
 							name: r.name,
 							createdAt: r.createdAt,
@@ -96,16 +100,24 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 						continue;
 					}
 					if (!local.convexId) {
-						// Our offline create landed — record the id. Re-read the live
-						// row: a rename/delete committed after this pass's snapshot
-						// leaves dirty set, and must survive.
+						// Our create landed — record the id. A rename made since it was
+						// sent is based on what it was created with, not on names that
+						// others gave it. Without one, the server's name is the newest.
 						await syncDb.collections
 							.where("clientKey")
 							.equals(local.clientKey)
 							.modify((row) => {
+								if (row.convexId) {
+									return;
+								}
+								const isRenamed =
+									row.nameEditedAt > (row.createSent ?? row.createdAt);
 								row.convexId = r._id as string;
-								row.syncedServerTime = r.nameUpdatedAt ?? r.updatedAt;
-								if (!row.deletedAt && row.nameEditedAt <= local.nameEditedAt) {
+								row.syncedServerTime = isRenamed
+									? (r.createdServerTime ?? 0)
+									: (r.nameUpdatedAt ?? r.updatedAt);
+								if (!isRenamed && !row.deletedAt) {
+									row.name = r.name;
 									row.dirty = 0;
 								}
 							});
@@ -139,30 +151,6 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 					// IndexedDB hiccup — retried on the next merge.
 				}
 			}
-			for (const l of localCollections) {
-				try {
-					if (l.convexId && !remoteIds.has(l.convexId)) {
-						await syncDb.collections.delete(l.clientKey);
-						await syncDb.collectionBooks
-							.where("collectionKey")
-							.equals(l.clientKey)
-							.delete();
-					} else if (!l.convexId && l.deletedAt) {
-						const landed = remoteCollections.some(
-							(r) => r.clientKey === l.clientKey,
-						);
-						if (!landed) {
-							await syncDb.collections.delete(l.clientKey);
-							await syncDb.collectionBooks
-								.where("collectionKey")
-								.equals(l.clientKey)
-								.delete();
-						}
-					}
-				} catch {
-					// Retried on the next merge.
-				}
-			}
 		})();
 	}, [remoteCollections, localCollections]);
 
@@ -181,27 +169,43 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 					c.convexId ? [[c.convexId, c.clientKey] as const] : [],
 				),
 			);
-			const byConvexId = new Map(
-				localMemberships.flatMap((l) =>
-					l.convexId ? [[l.convexId, l] as const] : [],
-				),
-			);
+			const byConvexId = new Map<string, LocalCollectionBook>();
+			for (const l of localMemberships) {
+				const twin = l.convexId ? byConvexId.get(l.convexId) : undefined;
+				if (twin) {
+					// Put there by two devices at once, and kept twice by an earlier
+					// version. Only one of them would hear of a removal.
+					await syncDb.collectionBooks
+						.delete((l.dirty ? twin : l).clientKey)
+						.catch(() => {});
+				}
+				if (l.convexId && (!twin || l.dirty)) {
+					byConvexId.set(l.convexId, l);
+				}
+			}
 			const byClientKey = new Map(
 				localMemberships.map((l) => [l.clientKey, l]),
 			);
-			const remoteIds = new Set<string>();
+			// Not acknowledged yet. The server has one row for a book on a shelf, by
+			// whoever was first, and that is this one as well.
+			const byPlace = new Map(
+				localMemberships.flatMap((l) =>
+					l.convexId ? [] : [[`${l.collectionKey} ${l.bookId}`, l] as const],
+				),
+			);
 			for (const r of remoteMemberships) {
-				remoteIds.add(r._id as string);
+				const collectionKey = collectionKeyByConvexId.get(
+					r.collectionId as string,
+				);
 				const local =
-					byConvexId.get(r._id as string) ?? byClientKey.get(r.clientKey);
+					byConvexId.get(r._id as string) ??
+					byClientKey.get(r.clientKey) ??
+					byPlace.get(`${collectionKey} ${r.bookId}`);
 				try {
 					if (r.deletedAt) {
 						if (!local) {
-							const collectionKey = collectionKeyByConvexId.get(
-								r.collectionId as string,
-							);
 							if (collectionKey) {
-								await syncDb.collectionBooks.put({
+								await syncDb.collectionBooks.add({
 									clientKey: r.clientKey,
 									collectionKey,
 									bookId: r.bookId as string,
@@ -213,7 +217,10 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 									convexId: r._id as string,
 								});
 							}
-						} else if (!local.dirty) {
+						} else if (
+							!local.dirty &&
+							(!local.deletedAt || r.updatedAt > (local.syncedServerTime ?? 0))
+						) {
 							await syncDb.collectionBooks
 								.where("clientKey")
 								.equals(local.clientKey)
@@ -229,14 +236,11 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 						continue;
 					}
 					if (!local) {
-						const collectionKey = collectionKeyByConvexId.get(
-							r.collectionId as string,
-						);
 						if (!collectionKey) {
 							// The collection row hasn't merged yet — next pass catches it.
 							continue;
 						}
-						await syncDb.collectionBooks.put({
+						await syncDb.collectionBooks.add({
 							clientKey: r.clientKey,
 							collectionKey,
 							bookId: r.bookId as string,
@@ -255,6 +259,9 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 							.where("clientKey")
 							.equals(local.clientKey)
 							.modify((row) => {
+								if (row.convexId) {
+									return;
+								}
 								row.convexId = r._id as string;
 								row.syncedServerTime = Math.max(
 									row.syncedServerTime ?? 0,
@@ -289,22 +296,6 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 					// Retried on the next merge.
 				}
 			}
-			for (const l of localMemberships) {
-				try {
-					if (l.convexId && !remoteIds.has(l.convexId)) {
-						await syncDb.collectionBooks.delete(l.clientKey);
-					} else if (!l.convexId && l.deletedAt && l.dirty) {
-						const landed = remoteMemberships.some(
-							(r) => r.clientKey === l.clientKey,
-						);
-						if (!landed) {
-							await syncDb.collectionBooks.delete(l.clientKey);
-						}
-					}
-				} catch {
-					// Retried on the next merge.
-				}
-			}
 		})();
 	}, [remoteMemberships, localMemberships, localCollections]);
 
@@ -316,7 +307,6 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 	// and the queue abandons a pass wedged on a never-settling mutation. A
 	// rejection is always a genuine foreign conflict (the server accepts
 	// same-device stale bases), so adopting the echo is correct.
-	const syncDevice = useMemo(() => getSyncDeviceInfo(), []);
 	const pushQueue = useSyncPushQueue(retrySync);
 	useEffect(() => {
 		void syncWakeSignal; // reconnect/backoff trigger; durable rows are re-read below
@@ -334,199 +324,43 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 			return;
 		}
 		const pushPass = async (heartbeat: () => boolean) => {
-			const dirtyCollections = await syncDb.collections
-				.filter((l) => l.dirty === 1)
-				.toArray();
-			const dirtyMemberships = await syncDb.collectionBooks
-				.filter((l) => l.dirty === 1)
-				.toArray();
-			// convexIds recorded during this run, so memberships of a
-			// just-created collection can push in the same pass.
-			const freshConvexIds = new Map<string, string>();
-			for (const l of dirtyCollections) {
-				// An abandoned pass must not replay its stale snapshot against
-				// the fresh generation's pushes.
-				if (!heartbeat()) {
-					return;
-				}
-				try {
-					if (l.deletedAt) {
-						if (l.convexId) {
-							await deleteRemote({ collectionId: l.convexId as never });
-							await syncDb.collections.delete(l.clientKey);
-							await syncDb.collectionBooks
-								.where("collectionKey")
-								.equals(l.clientKey)
-								.delete();
-						}
-						// No convexId: unacknowledged create — merge settles it.
-						continue;
+			const each = async (
+				keys: string[],
+				send: (clientKey: string) => Promise<boolean>,
+			) => {
+				for (const clientKey of keys) {
+					// An abandoned pass must not replay its stale snapshot against
+					// the fresh generation's pushes.
+					if (!heartbeat()) {
+						return;
 					}
-					if (!l.convexId) {
-						const created = await createRemote({
-							name: l.name,
-							clientKey: l.clientKey,
-							createdAt: l.createdAt,
-						});
-						// An idempotent-match returns the existing row without renaming;
-						// follow up when a rename happened after the create.
-						let acceptedServerTime = created.serverTime;
-						let rejectedName: string | undefined;
-						if (l.nameEditedAt > l.createdAt) {
-							const renamed = await renameRemote({
-								collectionId: created.id as never,
-								name: l.name,
-								baseServerTime: created.serverTime,
-								deviceId: syncDevice.id,
-							});
-							if (renamed) {
-								acceptedServerTime = renamed.serverTime;
-								if (!renamed.accepted) {
-									rejectedName = renamed.name;
-								}
-							}
-						}
-						freshConvexIds.set(l.clientKey, created.id as unknown as string);
-						await syncDb.collections
-							.where("clientKey")
-							.equals(l.clientKey)
-							.modify((row) => {
-								row.convexId = created.id as unknown as string;
-								row.syncedServerTime = Math.max(
-									row.syncedServerTime ?? 0,
-									acceptedServerTime,
-								);
-								if (row.nameEditedAt <= l.nameEditedAt && !row.deletedAt) {
-									if (rejectedName !== undefined) {
-										row.name = rejectedName;
-										row.nameEditedAt = acceptedServerTime;
-									}
-									row.dirty = 0;
-								}
-							});
-						settleSync();
-						continue;
-					}
-					const editedAt = l.nameEditedAt;
-					const renamed = await renameRemote({
-						collectionId: l.convexId as never,
-						name: l.name,
-						baseServerTime: l.syncedServerTime ?? 0,
-						deviceId: syncDevice.id,
-					});
-					await syncDb.collections
-						.where("clientKey")
-						.equals(l.clientKey)
-						.modify((row) => {
-							if (!renamed) {
-								return;
-							}
-							row.syncedServerTime = Math.max(
-								row.syncedServerTime ?? 0,
-								renamed.serverTime,
-							);
-							// Only clear dirty if no newer local edit happened meanwhile.
-							if (row.nameEditedAt <= editedAt && !row.deletedAt) {
-								if (!renamed.accepted) {
-									row.name = renamed.name;
-									row.nameEditedAt = renamed.serverTime;
-								}
-								row.dirty = 0;
-							}
-						});
-					settleSync();
-				} catch (err) {
-					// Offline or transient — retried on the next change/reconnect.
-					retrySync(err);
-				}
-			}
-			const collectionsByKey = new Map(
-				(await syncDb.collections.toArray()).map((c) => [c.clientKey, c]),
-			);
-			for (const l of dirtyMemberships) {
-				// An abandoned pass must not replay its stale snapshot against
-				// the fresh generation's pushes.
-				if (!heartbeat()) {
-					return;
-				}
-				const sentEditedAt = l.editedAt ?? l.createdAt;
-				try {
-					if (l.deletedAt) {
-						if (l.convexId) {
-							const removed = await removeRemote({
-								membershipId: l.convexId as never,
-								baseServerTime: l.syncedServerTime ?? 0,
-								deviceId: syncDevice.id,
-							});
-							const outcome = removed ?? {
-								serverTime: l.syncedServerTime ?? 0,
-								deleted: true,
-							};
-							await syncDb.collectionBooks
-								.where("clientKey")
-								.equals(l.clientKey)
-								.modify((row) => {
-									row.syncedServerTime = Math.max(
-										row.syncedServerTime ?? 0,
-										outcome.serverTime,
-									);
-									if ((row.editedAt ?? row.createdAt) <= sentEditedAt) {
-										row.deletedAt = outcome.deleted
-											? (row.deletedAt ?? Date.now())
-											: undefined;
-										row.dirty = 0;
-									}
-								});
+					try {
+						if (await send(clientKey)) {
 							settleSync();
 						}
-						continue;
+					} catch (err) {
+						// Offline or transient — retried on the next change/reconnect.
+						retrySync(err);
 					}
-					const collectionConvexId =
-						freshConvexIds.get(l.collectionKey) ??
-						collectionsByKey.get(l.collectionKey)?.convexId;
-					if (!collectionConvexId) {
-						// Collection create not acknowledged yet — see ordering note in
-						// the header comment; retried next pass.
-						continue;
-					}
-					const added = await addRemote({
-						collectionId: collectionConvexId as never,
-						bookId: l.bookId as never,
-						clientKey: l.clientKey,
-						createdAt: l.createdAt,
-						baseServerTime: l.syncedServerTime ?? 0,
-						deviceId: syncDevice.id,
-					});
-					if (added === null) {
-						// Collection was deleted elsewhere while this add was queued.
-						await syncDb.collectionBooks.delete(l.clientKey);
-						continue;
-					}
-					// Re-read the live row: a remove committed during the addRemote
-					// round-trip set deletedAt+dirty; clearing dirty here would strand
-					// the tombstone (never pushed, hidden locally, alive on the server).
-					await syncDb.collectionBooks
-						.where("clientKey")
-						.equals(l.clientKey)
-						.modify((row) => {
-							row.convexId = added.id as unknown as string;
-							row.syncedServerTime = Math.max(
-								row.syncedServerTime ?? 0,
-								added.serverTime,
-							);
-							if ((row.editedAt ?? row.createdAt) <= sentEditedAt) {
-								row.deletedAt = added.deleted
-									? (row.deletedAt ?? Date.now())
-									: undefined;
-								row.dirty = 0;
-							}
-						});
-					settleSync();
-				} catch (err) {
-					// Offline or transient — retried on the next change/reconnect.
-					retrySync(err);
 				}
-			}
+			};
+			await each(
+				await syncDb.collections.filter((l) => l.dirty === 1).primaryKeys(),
+				(clientKey) =>
+					sendShelf(syncDb, clientKey, {
+						create: createRemote,
+						rename: renameRemote,
+						remove: deleteRemote,
+					}),
+			);
+			await each(
+				await syncDb.collectionBooks.filter((l) => l.dirty === 1).primaryKeys(),
+				(clientKey) =>
+					sendShelfBook(syncDb, clientKey, {
+						add: addRemote,
+						remove: removeRemote,
+					}),
+			);
 		};
 		pushQueue.schedule(pushPass);
 	}, [
@@ -538,7 +372,6 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 		deleteRemote,
 		addRemote,
 		removeRemote,
-		syncDevice,
 		syncWakeSignal,
 		retrySync,
 		settleSync,
