@@ -427,6 +427,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// ── The place in it ────────────────────────────────────────────────────
 	const scroller = useRef<HTMLDivElement>(null);
+	const canShowText = effectiveProgress !== undefined || !sectionId;
+	// Only once it is on the page. While the sign-in is being checked, which on a bad
+	// connection takes seconds, nothing of this is, and what listens to it would
+	// have found nothing to listen to.
+	const [view, setView] = useState<HTMLDivElement | null>(null);
+	const isScrollerThere = canShowText && view !== null;
+	const takeView = useCallback((element: HTMLDivElement | null) => {
+		scroller.current = element;
+		setView(element);
+	}, []);
 	const columns = useRef<HTMLDivElement>(null);
 	const lastPage = useRef<HTMLElement>(null);
 	// What the text is held at when its lines change, and what is saved.
@@ -865,7 +875,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const placedSection = useRef<string | null>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: also when the text is another, or more of it is drawn
 	useLayoutEffect(() => {
-		if (!scroller.current || !sectionId || !isLoaded || !hasText) {
+		if (!isScrollerThere || !sectionId || !isLoaded || !hasText) {
 			return;
 		}
 		const jump = pendingJump.current;
@@ -894,6 +904,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 					: { blockIndex: from, fraction: 0 },
 		});
 	}, [
+		isScrollerThere,
 		sectionId,
 		isLoaded,
 		hasText,
@@ -910,7 +921,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		if (isLoaded && hasText && placedSection.current === sectionId) {
 			latestSave.current();
 		}
-	}, [isLoaded, hasText, sectionId, around]);
+	}, [isScrollerThere, isLoaded, hasText, sectionId, around]);
 
 	// New lines, the same place.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: these change the lines
@@ -1006,7 +1017,6 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		};
 	}, [readBy, bookId]);
 
-	const isScrollerThere = effectiveProgress !== undefined || !sectionId;
 	// A typeface that arrives late changes them, too. Safari doesn't say when, so
 	// this looks for itself.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: from the start again for each text and typeface
@@ -1370,7 +1380,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	useEffect(() => {
 		markText(scroller.current, isLoaded ? found : null);
 		return () => markText(null, null);
-	}, [found, isLoaded, text, firstSheet, lastSheet]);
+	}, [found, isLoaded, text, firstSheet, lastSheet, isScrollerThere]);
 
 	// ── Bookmarks ──────────────────────────────────────────────────────────
 	const { bookmarks, createBookmark, renameBookmark, deleteBookmark } =
@@ -1648,7 +1658,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 							className="reader-busy"
 						/>
 					) : null}
-					{!isScrollerThere ? (
+					{!canShowText ? (
 						<div
 							role="status"
 							aria-label="Finding your place"
@@ -1662,7 +1672,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 						// biome-ignore lint/a11y/noStaticElementInteractions: a tap is a shortcut to the bars, which keyboards reach by themselves
 						// biome-ignore lint/a11y/useKeyWithClickEvents: see above
 						<div
-							ref={scroller}
+							ref={takeView}
 							tabIndex={-1}
 							data-layout={layout}
 							onPointerDown={onPointerDown}

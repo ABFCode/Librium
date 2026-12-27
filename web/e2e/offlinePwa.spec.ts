@@ -177,6 +177,37 @@ for (const [name, isBlocked] of [
 		});
 		expect(syncSignedIn).toBe(false);
 
+		// What is read meanwhile is kept on the device, by scrolling alone.
+		await reader.evaluate((node) => {
+			node.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+			node.scrollTo(0, 900);
+		});
+		const kept = () =>
+			strandedPage.evaluate(async () => {
+				const user = localStorage.getItem("librium:activeLocalUser") ?? "";
+				const request = indexedDB.open(
+					`librium:user:${encodeURIComponent(user)}`,
+				);
+				const db = await new Promise<IDBDatabase>((resolve) => {
+					request.onsuccess = () => resolve(request.result);
+				});
+				const all = db.transaction("progress").objectStore("progress").getAll();
+				const rows = await new Promise<{ blockIndex: number }[]>((resolve) => {
+					all.onsuccess = () => resolve(all.result);
+				});
+				db.close();
+				return rows[0]?.blockIndex ?? 0;
+			});
+		await expect.poll(kept).toBeGreaterThan(3);
+		// And found again, still without a connection.
+		await strandedPage.reload();
+		await expect(reader).toContainText("Chapter one, paragraph 2", {
+			timeout: 20_000,
+		});
+		await expect
+			.poll(() => reader.evaluate((node) => node.scrollTop))
+			.toBeGreaterThan(500);
+
 		// The connection recovers without an `online` or focus event. Sync must
 		// sign itself back in, without rebuilding the open book.
 		await reader.evaluate((node) => node.setAttribute("data-same-node", ""));

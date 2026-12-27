@@ -86,8 +86,7 @@ export const sendPlace = async (
 					p.sectionIndex = result.lastSectionIndex ?? row.sectionIndex;
 					p.blockIndex = result.lastBlockIndex ?? row.blockIndex;
 					p.blockOffset = result.lastBlockOffset ?? row.blockOffset;
-					p.sectionFraction =
-						result.lastSectionFraction ?? row.sectionFraction;
+					p.sectionFraction = result.lastSectionFraction ?? row.sectionFraction;
 					p.bookFraction = result.lastBookFraction ?? row.bookFraction;
 				} else {
 					p.sectionIndex = result.lastSectionIndex;
