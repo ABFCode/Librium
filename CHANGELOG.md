@@ -9,6 +9,7 @@
 - **Shelves behave when two devices are at it.** One deleted while it was still being saved came back. A book put on a shelf by two devices at once stayed there on one of them after it was taken off.
 - **How the reader looks is sent by the Library too,** when the app was closed before that. And a second account on the same device no longer starts with the look of the first.
 - **Two open tabs agree about deleted bookmarks,** also when one of them slept. Before, one brought back what the other had removed until both had heard of it.
+- **A tab that has lost its connection leaves new books alone.** It went on with its old list of books, in which one that another tab had just added is missing, and could delete it from the device before it was backed up.
 - **A change to a book that was deleted meanwhile is dropped** instead of being sent for ever.
 - **A lost answer no longer undoes a newer choice.** A device that got no answer sends its change again. The server took that for a new one, and turned away what another device had changed since. Now it knows a repeated change, also one from a slower tab of the same device.
 - **Deploy note:** Convex deploys **before** the web client (new optional fields and arguments: `edit`, `edits` and what they are stored in).

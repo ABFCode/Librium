@@ -26,6 +26,7 @@ export function bookIdentityPatch(existing: LocalBook): Partial<LocalBook> {
 		seriesIndex: existing.seriesIndex,
 		description: existing.description,
 		sourceUrl: existing.sourceUrl,
+		detailsVersion: existing.detailsVersion,
 		...(existing.coverBlob
 			? {
 					coverBlob: existing.coverBlob,

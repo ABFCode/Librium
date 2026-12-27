@@ -1,5 +1,5 @@
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { api } from "../../convex/_generated/api";
 import {
 	db,
@@ -12,6 +12,8 @@ import {
 // covers the moment between a fresh import's local write and the reactive
 // remote list catching up.
 const PURGE_GRACE_MS = 60_000;
+// The list has to be newer than the book by this. It can have been on its way.
+const NEWER_MS = 2_000;
 
 const bookIdsIn = async ({
 	progress,
@@ -46,6 +48,13 @@ export function useShelfReconcile({
 }: ShelfReconcileArgs) {
 	const libraryDb = db;
 	const [round, setRound] = useState(0);
+	// When this list came. A tab whose connection has died goes on with an old one,
+	// in which a book that another tab has just added is missing. The device may have
+	// its only copy.
+	const list = useRef({ remoteBooks, since: Date.now() });
+	if (list.current.remoteBooks !== remoteBooks) {
+		list.current = { remoteBooks, since: Date.now() };
+	}
 	useEffect(() => {
 		void round; // once more when the grace period of a missing book is over
 		if (!remoteBooks || localBooks === undefined) {
@@ -57,8 +66,11 @@ export function useShelfReconcile({
 		// blindly overwriting it (React can't abort the IIFE), and the insert
 		// below re-reads inside a transaction as a second guard.
 		let cancelled = false;
+		const { since } = list.current;
+		const isGone = (local: LocalBook) =>
+			!remoteIds.has(local.bookId) && since > local.addedAt + NEWER_MS;
 		const graces = localBooks
-			.filter((local) => !remoteIds.has(local.bookId))
+			.filter(isGone)
 			.map((local) => PURGE_GRACE_MS - (Date.now() - local.addedAt))
 			.filter((ms) => ms >= 0);
 		const timer =
@@ -73,10 +85,7 @@ export function useShelfReconcile({
 				if (cancelled) {
 					return;
 				}
-				if (
-					!remoteIds.has(local.bookId) &&
-					Date.now() - local.addedAt > PURGE_GRACE_MS
-				) {
+				if (isGone(local) && Date.now() - local.addedAt > PURGE_GRACE_MS) {
 					try {
 						await deleteLocalBook(local.bookId, libraryDb);
 					} catch {
@@ -128,6 +137,7 @@ export function useShelfReconcile({
 								// parser version applies only once blocks exist.
 								parserVersion: "",
 								addedAt: Date.now(),
+								detailsVersion: remote.updatedAt,
 							});
 						});
 						continue;
@@ -135,6 +145,11 @@ export function useShelfReconcile({
 					// Server-authoritative metadata: mirror drifted fields into the
 					// local row (edits land here from this device or any other).
 					const patch: Partial<LocalBook> = {};
+					// Another tab with a newer list was here. Two of them would undo
+					// each other's changes for as long as one has the old list.
+					if (remote.updatedAt < (local.detailsVersion ?? 0)) {
+						continue;
+					}
 					if (local.title !== remote.title) {
 						patch.title = remote.title;
 					}
@@ -165,6 +180,7 @@ export function useShelfReconcile({
 						patch.coverVersion = undefined;
 					}
 					if (Object.keys(patch).length > 0) {
+						patch.detailsVersion = remote.updatedAt;
 						await libraryDb.books.update(id, patch);
 					}
 				} catch {

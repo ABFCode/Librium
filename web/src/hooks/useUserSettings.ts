@@ -67,7 +67,9 @@ const lastLook = (): Partial<UserSettingsState> => {
 	try {
 		const saved: unknown = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}");
 		// Someone else's, if two share this device, would become this one's own.
-		if ((saved as { user?: unknown })?.user !== activeLocalUserId()) {
+		// From before that was written down it is most likely this one's.
+		const { user } = (saved ?? {}) as { user?: unknown };
+		if (user !== undefined && user !== activeLocalUserId()) {
 			return {};
 		}
 		return Object.fromEntries(

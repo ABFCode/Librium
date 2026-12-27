@@ -74,6 +74,9 @@ const isUnheardOf = (row: {
 	convexId?: string;
 	createSent?: number;
 }) => Boolean(row.deletedAt && !row.convexId && !row.createSent);
+/** The same for shelves, whose rows from an earlier version don't say. */
+const isSurelyUnheardOf = (row: Parameters<typeof isUnheardOf>[0]) =>
+	isUnheardOf(row) && row.createSent === 0;
 
 /**
  * A bookmark that was made, renamed or removed. One that was changed again in the
@@ -280,9 +283,9 @@ export const sendShelf = async (
 	}
 	const live = database.collections.where("clientKey").equals(clientKey);
 	const deviceId = getSyncDeviceInfo().id;
-	if (row.deletedAt && !row.convexId && !row.createSent) {
+	if (isSurelyUnheardOf(row)) {
 		// Its books go by themselves, for the same reason.
-		await live.filter(isUnheardOf).delete();
+		await live.filter(isSurelyUnheardOf).delete();
 		return false;
 	}
 	if (row.deletedAt && row.convexId) {
@@ -295,8 +298,8 @@ export const sendShelf = async (
 	let { convexId, createSent } = row;
 	let base = row.syncedServerTime ?? 0;
 	if (!convexId) {
-		if (createSent === undefined) {
-			createSent = row.nameEditedAt;
+		if (!createSent) {
+			createSent = createSent === 0 ? row.nameEditedAt : row.createdAt;
 			if (!(await live.modify({ createSent }))) {
 				return false;
 			}
@@ -374,8 +377,8 @@ export const sendShelfBook = async (
 				now.dirty = 0;
 			}
 		});
-	if (row.deletedAt && !row.convexId && !row.createSent) {
-		await live.filter(isUnheardOf).delete();
+	if (isSurelyUnheardOf(row)) {
+		await live.filter(isSurelyUnheardOf).delete();
 		return false;
 	}
 	if (row.deletedAt && row.convexId) {
@@ -389,7 +392,11 @@ export const sendShelfBook = async (
 		return true;
 	}
 	const collection = await database.collections.get(row.collectionKey);
-	if (!collection?.convexId) {
+	if (!collection) {
+		await live.delete();
+		return false;
+	}
+	if (!collection.convexId) {
 		// Its collection was not acknowledged yet.
 		return false;
 	}

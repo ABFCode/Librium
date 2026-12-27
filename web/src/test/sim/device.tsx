@@ -125,6 +125,31 @@ export const start = (
 				listener();
 			}
 		},
+		/** What an import leaves here, before its file is on the server. */
+		importBook: async (bookId: string, title: string) => {
+			await db.books.put({
+				bookId,
+				title,
+				sectionCount: 1,
+				parserVersion: "sim",
+				addedAt: Date.now(),
+			});
+			await db.pendingUploads.put({
+				bookId,
+				fileName: title,
+				blob: new Blob(),
+				updatedAt: Date.now(),
+			});
+		},
+		/** A row as another version of the app left it. */
+		leave: (table: "collections" | "collectionBooks", row: object) =>
+			db.table(table).put(structuredClone(row)),
+		titles: async () =>
+			(await db.books.toArray()).map(({ bookId, title }) => ({
+				bookId,
+				title,
+			})),
+		uploads: () => db.pendingUploads.toCollection().primaryKeys(),
 		/** Everything of the account that is stored here. */
 		stored: async () => ({
 			progress: await db.progress.toArray(),

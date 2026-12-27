@@ -2,6 +2,7 @@
 import type { Script } from "node:vm";
 import { convexTest } from "convex-test";
 import { api, internal } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import schema from "../../../convex/schema";
 import type { Shown } from "./device";
 import { Broken, Clock, Device, type Page, randomFrom, Server } from "./world";
@@ -40,7 +41,11 @@ const DOES: Record<string, number> = {
 	speaks: 5,
 	close: 7,
 	open: 12,
-	openTab: 1.5,
+	openTab: 3,
+	tabSilent: 2,
+	tabSpeaks: 2,
+	retitle: 1.5,
+	importBook: 1,
 	hide: 2,
 	show: 4,
 	switchUser: 1,
@@ -213,6 +218,8 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 		const shelves = new Map<string, string>();
 		const deletedShelves = new Set<string>();
 		const deletedBooks = new Set<string>();
+		// Where the only file of a book is.
+		const uploads = new Map<string, Device>();
 		// Bookmarks and shelves that a device deleted must not come back on it.
 		const goneOn = new Map<string, Set<string>>();
 		const gone = (device: Device) => {
@@ -332,6 +339,109 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					device.user = USERS[(USERS.indexOf(user) + 1) % USERS.length];
 					open(device, null);
 					break;
+				// What an earlier version could leave: sent, no answer, then changed.
+				case "shelfFromBefore": {
+					const then = clock.now - 100_000;
+					const what = ["renamed", "deleted", "emptied"][Math.floor(a * 3)];
+					const key = `before-${what}`;
+					const book = books[user][0];
+					say(what);
+					const { id, serverTime } = await as[user].mutation(
+						api.collections.createCollection,
+						{ name: "Old", clientKey: key, createdAt: then },
+					);
+					shelves.set(key, user);
+					change(device, `name ${key}`, "Old", undefined);
+					const row = {
+						clientKey: key,
+						name: "Old",
+						createdAt: then,
+						nameEditedAt: then,
+						syncedServerTime: 0,
+						dirty: 1,
+					};
+					if (what === "renamed") {
+						Object.assign(row, { name: "New", nameEditedAt: then + 50 });
+						change(device, `name ${key}`, "New", "Old");
+					} else if (what === "deleted") {
+						Object.assign(row, { deletedAt: then + 50 });
+						deletedShelves.add(key);
+					} else {
+						await as[user].mutation(api.collections.addBookMembership, {
+							collectionId: id,
+							bookId: book as Id<"books">,
+							clientKey: "before",
+							createdAt: then,
+							baseServerTime: 0,
+						});
+						change(device, `member ${key} ${book}`, "true", "false");
+						change(device, `member ${key} ${book}`, "false", "true");
+						Object.assign(row, {
+							convexId: id,
+							dirty: 0,
+							syncedServerTime: serverTime,
+						});
+						await page.app.leave("collectionBooks", {
+							clientKey: "before",
+							collectionKey: key,
+							bookId: book,
+							createdAt: then,
+							editedAt: then + 50,
+							deletedAt: then + 50,
+							syncedServerTime: 0,
+							dirty: 1,
+						});
+					}
+					await page.app.leave("collections", row);
+					break;
+				}
+				case "tabSilent":
+					page.line.down();
+					break;
+				case "tabSpeaks":
+					device.connect();
+					break;
+				case "retitle":
+				case "importBook": {
+					// Done by another part of the app, which only tells the server.
+					const book = bookOf(device, a);
+					const title = `title ${++count}`;
+					if (!page.line.isSignedIn || !book) {
+						return;
+					}
+					say(`${does === "retitle" ? book : ""} ${title}`);
+					const made = await server.alone(async () => {
+						const id = await backend.run(async (ctx) => {
+							const known = await ctx.db.get(book as Id<"books">);
+							const now = Date.now();
+							if (!known) {
+								return null;
+							}
+							if (does === "retitle") {
+								await ctx.db.patch(known._id, { title, updatedAt: now });
+								return null;
+							}
+							return await ctx.db.insert("books", {
+								ownerId: known.ownerId,
+								title,
+								sectionCount: 100_000,
+								createdAt: now,
+								updatedAt: now,
+							});
+						});
+						for (const line of server.lines) {
+							await line.tell();
+						}
+						return id;
+					});
+					if (made) {
+						await clock.pass(100 + b * 1000);
+						await page.app.importBook(made, title);
+						books[user].push(made);
+						uploads.set(made, device);
+					}
+					break;
+				}
 				case "read": {
 					// The reader saves nothing before it knows the last place.
 					if (!reader || reader.place.effectiveProgress === undefined) {
@@ -506,7 +616,56 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 		}
 
 		// ── In the end ─────────────────────────────────────────────────────────
-		log.push(`${stamp()}-- everyone is online, in the library`);
+		const unsentOn = async (device: Device) => {
+			const entries = (await as[device.user].query(
+				api.userBooks.listByUser,
+				{},
+			)) as { bookId: string; placeUpdatedAt: number }[];
+			const here = await device.pages[0].app.stored();
+			return [
+				...here.progress.filter(
+					(row) =>
+						row.dirty &&
+						// Unless another device was faster. The reader settles that.
+						(entries.find(({ bookId }) => bookId === row.bookId)
+							?.placeUpdatedAt ?? 0) <= row.syncedServerTime,
+				),
+				...here.bookmarks.filter((row) => row.dirty),
+				...here.bookStatus.filter((row) => row.dirty),
+				...here.collections.filter((row) => row.dirty),
+				...here.collectionBooks.filter((row) => row.dirty),
+				...here.settings.filter((row) => row.dirtyFields.length > 0),
+			];
+		};
+		const checkSent = async () => {
+			for (const device of devices.filter(({ pages }) => pages.length > 0)) {
+				const [left] = await unsentOn(device);
+				if (left) {
+					throw new Broken(`${device.name} never sent ${JSON.stringify(left)}`);
+				}
+			}
+			const before = server.done.size;
+			await clock.pass(90_000);
+			if (server.done.size !== before) {
+				throw new Broken("changes are sent although nothing happens");
+			}
+		};
+		log.push(`${stamp()}-- everything is connected, and stays open`);
+		for (const device of devices) {
+			device.setSilent(false);
+			device.setOnline(true);
+			device.connect();
+			for (const page of device.pages) {
+				device.setVisible(page, true);
+				page.app.go({ user: device.user, page: null });
+			}
+		}
+		await clock.pass(240_000);
+		if (problem) {
+			throw problem;
+		}
+		await checkSent();
+		log.push(`${stamp()}-- everyone starts again, in the library`);
 		for (const user of USERS) {
 			for (const device of devices) {
 				for (const page of [...device.pages]) {
@@ -521,35 +680,11 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 			if (problem) {
 				throw problem;
 			}
-			// The library alone sends everything, unless another device was faster.
-			const entries = (await as[user].query(api.userBooks.listByUser, {})) as {
-				bookId: string;
-				placeUpdatedAt: number;
-			}[];
-			for (const device of devices) {
-				const here = await device.pages[0].app.stored();
-				const left = [
-					...here.progress.filter(
-						(row) =>
-							row.dirty &&
-							(entries.find(({ bookId }) => bookId === row.bookId)
-								?.placeUpdatedAt ?? 0) <= row.syncedServerTime,
-					),
-					...here.bookmarks.filter((row) => row.dirty),
-					...here.bookStatus.filter((row) => row.dirty),
-					...here.collections.filter((row) => row.dirty),
-					...here.collectionBooks.filter((row) => row.dirty),
-					...here.settings.filter((row) => row.dirtyFields.length > 0),
-				];
-				if (left.length > 0) {
-					throw new Broken(
-						`${device.name} never sent ${JSON.stringify(left[0])}`,
-					);
-				}
-			}
+			await checkSent();
 			// A delete can get lost with the page that asked for it.
 			const listed = (await as[user].query(api.books.listByOwner, {})) as {
 				_id: string;
+				title: string;
 			}[];
 			const own = books[user].filter((id) =>
 				listed.some(({ _id }) => _id === id),
@@ -639,6 +774,21 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 				}
 				if (should) {
 					checkLast(`name ${key}`, names.get(key));
+				}
+			}
+			for (const [book, device] of uploads) {
+				const isThere = (await device.pages[0].app.uploads()).includes(book);
+				if (own.includes(book) && !isThere) {
+					throw new Broken(`the only file of book ${book} is gone`);
+				}
+			}
+			for (const device of devices) {
+				for (const { bookId, title } of await device.pages[0].app.titles()) {
+					const { title: wanted } =
+						listed.find(({ _id }) => _id === bookId) ?? {};
+					if (wanted !== undefined && title !== wanted) {
+						throw new Broken(`${device.name} calls "${wanted}" "${title}"`);
+					}
 				}
 			}
 			// Nothing is left of a deleted book, and nothing of the other account.
