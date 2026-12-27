@@ -39,6 +39,7 @@ export const sendPlace = async (
 		baseServerTime: row.syncedServerTime,
 		deviceId: device.id,
 		deviceKind: device.kind,
+		edit: editedAt,
 	});
 	await database.progress
 		.where("bookId")
@@ -117,6 +118,7 @@ export const sendBookmark = async (
 			label: row.label,
 			baseServerTime: row.labelServerTime ?? 0,
 			deviceId: getSyncDeviceInfo().id,
+			edit: row.renamedAt,
 		});
 		await live.modify((now) => {
 			if (renamed) {
@@ -185,6 +187,7 @@ export const sendLook = async (database: LibriumDatabase, send: SendLook) => {
 	const result = await send({
 		...pick((field) => row[field]),
 		baseVersions: pick((field) => row.syncedServerTimes[field] ?? 0),
+		edits: pick((field) => row.fieldEditedAt?.[field] ?? 0),
 		deviceId: getSyncDeviceInfo().id,
 	});
 	await database.settings
@@ -237,6 +240,7 @@ export const sendStatus = async (
 		status: row.status,
 		baseServerTime: row.syncedServerTime,
 		deviceId: getSyncDeviceInfo().id,
+		edit: row.editedAt,
 	});
 	await database.bookStatus
 		.where("bookId")
@@ -323,6 +327,7 @@ export const sendShelf = async (
 		name: row.name,
 		baseServerTime: base,
 		deviceId,
+		edit: row.nameEditedAt,
 	});
 	await live.modify((now) => {
 		now.syncedServerTime = Math.max(
@@ -378,6 +383,7 @@ export const sendShelfBook = async (
 			membershipId: row.convexId as never,
 			baseServerTime: row.syncedServerTime ?? 0,
 			deviceId,
+			edit: editedAt,
 		});
 		await settle(removed?.serverTime ?? 0, removed?.deleted ?? true);
 		return true;
@@ -397,6 +403,7 @@ export const sendShelfBook = async (
 		createdAt: row.createdAt,
 		baseServerTime: row.syncedServerTime ?? 0,
 		deviceId,
+		edit: editedAt,
 	});
 	if (added === null) {
 		// The collection was deleted elsewhere while this was waiting.

@@ -219,13 +219,15 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 							}
 						} else if (
 							!local.dirty &&
-							(!local.deletedAt || r.updatedAt > (local.syncedServerTime ?? 0))
+							r.updatedAt > (local.syncedServerTime ?? 0)
 						) {
 							await syncDb.collectionBooks
 								.where("clientKey")
 								.equals(local.clientKey)
 								.modify((row) => {
-									if (row.dirty) return;
+									if (row.dirty || r.updatedAt <= (row.syncedServerTime ?? 0)) {
+										return;
+									}
 									row.convexId = r._id as string;
 									row.syncedServerTime = r.updatedAt;
 									row.editedAt = r.updatedAt;

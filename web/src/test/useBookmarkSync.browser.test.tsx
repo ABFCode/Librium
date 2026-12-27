@@ -326,6 +326,7 @@ describe("useBookmarkSync renames", () => {
 			label: "New",
 			baseServerTime: 0,
 			deviceId: expect.any(String),
+			edit: expect.any(Number),
 		});
 		expect(mocks.createBookmark).not.toHaveBeenCalled();
 		expect(mocks.deleteBookmark).not.toHaveBeenCalled();

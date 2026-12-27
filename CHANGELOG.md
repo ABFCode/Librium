@@ -10,7 +10,8 @@
 - **How the reader looks is sent by the Library too,** when the app was closed before that. And a second account on the same device no longer starts with the look of the first.
 - **Two open tabs agree about deleted bookmarks,** also when one of them slept. Before, one brought back what the other had removed until both had heard of it.
 - **A change to a book that was deleted meanwhile is dropped** instead of being sent for ever.
-- **Deploy note:** web only. Convex has nothing to deploy.
+- **A lost answer no longer undoes a newer choice.** A device that got no answer sends its change again. The server took that for a new one, and turned away what another device had changed since. Now it knows a repeated change, also one from a slower tab of the same device.
+- **Deploy note:** Convex deploys **before** the web client (new optional fields and arguments: `edit`, `edits` and what they are stored in).
 
 ## 0.25.1 - 2026-12-26
 - **The percentage goes by the length of the text.** It counted every entry of a book's contents as equally long, a dedication like a novel, and was off by 8 points in a typical book and by up to 70. Now it is within 2 points in 95 of 100 books. It is saved with your place, so your other devices show the same one, also when they don't have the book. Places from before get theirs when you open the Library on a device that has the book.

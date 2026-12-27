@@ -45,3 +45,26 @@ export const rejectsStaleBase = (args: {
 		args.currentWriterDeviceId !== args.requestDeviceId
 	);
 };
+
+/**
+ * The same change again, or an older one of the same device: its answer was lost, or
+ * another tab was faster. Nothing is written then. A new version for it would turn
+ * away what others have changed since, knowing the first one.
+ *
+ * edit is the device's own count of its changes to this record. It is only ever
+ * compared with that of the same device. Clients from before it send none.
+ */
+export const isRepeat = (args: {
+	baseServerTime: number | undefined;
+	currentServerTime: number;
+	currentWriterDeviceId: string | undefined;
+	requestDeviceId: string | undefined;
+	currentEdit: number | undefined;
+	edit: number | undefined;
+}): boolean =>
+	observedServerVersion(args.baseServerTime) < args.currentServerTime &&
+	args.requestDeviceId !== undefined &&
+	args.requestDeviceId === args.currentWriterDeviceId &&
+	args.edit !== undefined &&
+	args.currentEdit !== undefined &&
+	args.edit <= args.currentEdit;

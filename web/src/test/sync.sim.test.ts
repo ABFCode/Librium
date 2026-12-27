@@ -65,6 +65,14 @@ const STORIES: Story[] = [
 		[0, "takeFromShelf"],
 	],
 	[
+		"a status sent again without need doesn't turn away a newer one",
+		21_891,
+		[0, "setStatus", 0.6, 0.16],
+		[0, "wait", 0.69],
+		[1, "setStatus", 0.23, 0.73],
+		[1, "setStatus", 0.5, 0.65],
+	],
+	[
 		"two tabs agree about a deleted bookmark",
 		1,
 		[0, "goToBook"],

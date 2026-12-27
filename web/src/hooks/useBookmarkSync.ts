@@ -224,7 +224,12 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 					.where("clientKey")
 					.equals(clientKey)
 					.filter((row) => !row.deletedAt)
-					.modify({ label, renameKey: crypto.randomUUID(), dirty: 1 });
+					.modify((row) => {
+						row.label = label;
+						row.renameKey = crypto.randomUUID();
+						row.renamedAt = Math.max(Date.now(), (row.renamedAt ?? 0) + 1);
+						row.dirty = 1;
+					});
 				return changed > 0;
 			} catch {
 				// IndexedDB unavailable.

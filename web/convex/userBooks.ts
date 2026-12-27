@@ -9,6 +9,7 @@ import {
 } from "./authHelpers";
 import {
 	cleanDeviceId,
+	isRepeat,
 	nextServerVersion,
 	observedServerVersion,
 	rejectsStaleBase,
@@ -231,6 +232,7 @@ export const updateProgress = mutation({
 		baseServerTime: v.optional(v.number()),
 		deviceId: v.optional(v.string()),
 		deviceKind: v.optional(deviceKindValidator),
+		edit: v.optional(v.number()),
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
@@ -248,18 +250,19 @@ export const updateProgress = mutation({
 		// current value, in which case the "stale" base is just this device's
 		// own lost acknowledgement (see rejectsStaleBase). Wall clocks are
 		// irrelevant either way.
-		if (
-			existing &&
-			rejectsStaleBase({
-				baseServerTime: args.baseServerTime,
-				currentServerTime,
-				currentWriterDeviceId: existing.progressDeviceId,
-				requestDeviceId: cleanDeviceId(args.deviceId),
-			})
-		) {
+		const versions = {
+			baseServerTime: args.baseServerTime,
+			currentServerTime,
+			currentWriterDeviceId: existing?.progressDeviceId,
+			requestDeviceId: cleanDeviceId(args.deviceId),
+			currentEdit: existing?.progressEdit,
+			edit: args.edit,
+		};
+		const isKnown = isRepeat(versions);
+		if (existing && (isKnown || rejectsStaleBase(versions))) {
 			return {
 				id: existing._id,
-				accepted: false,
+				accepted: isKnown,
 				serverTime: currentServerTime,
 				lastSectionIndex: existing.lastSectionIndex ?? 0,
 				lastBlockIndex: existing.lastBlockIndex,
@@ -314,6 +317,7 @@ export const updateProgress = mutation({
 			progressUpdatedAt: now,
 			progressDeviceId: cleanDeviceId(args.deviceId),
 			progressDeviceKind: args.deviceKind,
+			progressEdit: args.edit,
 		};
 
 		await countReader(ctx, userId);
@@ -531,6 +535,8 @@ export const restoreProgress = mutation({
 			progressUpdatedAt: now,
 			progressDeviceId: cleanDeviceId(args.deviceId),
 			progressDeviceKind: args.deviceKind,
+			// Not one of its own places, so none of its edits are older.
+			progressEdit: undefined,
 		});
 		return {
 			accepted: true,
@@ -559,6 +565,7 @@ export const updateStatus = mutation({
 		// otherwise-current offline status change stale.
 		baseServerTime: v.optional(v.number()),
 		deviceId: v.optional(v.string()),
+		edit: v.optional(v.number()),
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
@@ -573,19 +580,27 @@ export const updateStatus = mutation({
 		const currentServerTime =
 			existing?.statusUpdatedAt ??
 			(existing?.statusEditedAt !== undefined ? existing.updatedAt : 0);
+		const versions = {
+			baseServerTime: args.baseServerTime,
+			currentServerTime,
+			currentWriterDeviceId: existing?.statusDeviceId,
+			requestDeviceId: cleanDeviceId(args.deviceId),
+			currentEdit: existing?.statusEdit,
+			edit: args.edit,
+		};
+		if (existing && isRepeat(versions)) {
+			return {
+				id: existing._id,
+				accepted: true,
+				serverTime: currentServerTime,
+				status: existing.status ?? null,
+			};
+		}
 		// Reject a write based on older server state authored by another device
 		// (same-device staleness is a lost acknowledgement — accepted; see
 		// rejectsStaleBase). Bump updatedAt so the subscription re-emits and
 		// the losing device promptly re-adopts.
-		if (
-			existing &&
-			rejectsStaleBase({
-				baseServerTime: args.baseServerTime,
-				currentServerTime,
-				currentWriterDeviceId: existing.statusDeviceId,
-				requestDeviceId: cleanDeviceId(args.deviceId),
-			})
-		) {
+		if (existing && rejectsStaleBase(versions)) {
 			await ctx.db.patch(existing._id, {
 				updatedAt: nextServerVersion(existing.updatedAt),
 			});
@@ -608,6 +623,7 @@ export const updateStatus = mutation({
 			status: args.status ?? undefined,
 			statusUpdatedAt: now,
 			statusDeviceId: cleanDeviceId(args.deviceId),
+			statusEdit: args.edit,
 			updatedAt: now,
 		};
 
