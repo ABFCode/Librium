@@ -397,8 +397,9 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 
 	const membershipsByBook = useMemo(() => {
 		const map = new Map<string, Set<string>>();
+		const live = new Set(collections?.map(({ clientKey }) => clientKey));
 		for (const m of localMemberships ?? []) {
-			if (m.deletedAt) {
+			if (m.deletedAt || !live.has(m.collectionKey)) {
 				continue;
 			}
 			let set = map.get(m.bookId);
@@ -409,7 +410,7 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 			set.add(m.collectionKey);
 		}
 		return map;
-	}, [localMemberships]);
+	}, [localMemberships, collections]);
 
 	const createCollection = useCallback(async (name: string) => {
 		const clientKey = crypto.randomUUID();

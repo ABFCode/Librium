@@ -12,7 +12,8 @@ import {
 // covers the moment between a fresh import's local write and the reactive
 // remote list catching up.
 const PURGE_GRACE_MS = 60_000;
-// The list has to be newer than the book by this. It can have been on its way.
+// When the only file of a book is on this device, the list has to be newer than it
+// by this. It can have been on its way.
 const NEWER_MS = 2_000;
 
 const bookIdsIn = async ({
@@ -51,7 +52,8 @@ export function useShelfReconcile({
 	// When this list came. A tab whose connection has died goes on with an old one,
 	// in which a book that another tab has just added is missing. The device may have
 	// its only copy.
-	const list = useRef({ remoteBooks, since: Date.now() });
+	// One that is here from the start can be from before, too.
+	const list = useRef({ remoteBooks, since: 0 });
 	if (list.current.remoteBooks !== remoteBooks) {
 		list.current = { remoteBooks, since: Date.now() };
 	}
@@ -68,7 +70,7 @@ export function useShelfReconcile({
 		let cancelled = false;
 		const { since } = list.current;
 		const isGone = (local: LocalBook) =>
-			!remoteIds.has(local.bookId) && since > local.addedAt + NEWER_MS;
+			!remoteIds.has(local.bookId) && since > local.addedAt;
 		const graces = localBooks
 			.filter(isGone)
 			.map((local) => PURGE_GRACE_MS - (Date.now() - local.addedAt))
@@ -87,6 +89,12 @@ export function useShelfReconcile({
 				}
 				if (isGone(local) && Date.now() - local.addedAt > PURGE_GRACE_MS) {
 					try {
+						if (
+							since <= local.addedAt + NEWER_MS &&
+							(await libraryDb.pendingUploads.get(local.bookId))
+						) {
+							continue;
+						}
 						await deleteLocalBook(local.bookId, libraryDb);
 					} catch {
 						// Retried on the next reconcile.
