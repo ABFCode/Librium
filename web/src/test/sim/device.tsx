@@ -9,6 +9,7 @@ import { useCollectionSync } from "../../hooks/useCollectionSync";
 import { useProgressSync } from "../../hooks/useProgressSync";
 import { useShelfReconcile } from "../../hooks/useShelfReconcile";
 import { useStatusSync } from "../../hooks/useStatusSync";
+import { useTextRules } from "../../hooks/useTextRules";
 import { useUserSettings } from "../../hooks/useUserSettings";
 import { useWaitingChanges } from "../../hooks/useWaitingChanges";
 import { activateUserDatabase, db } from "../../lib/db";
@@ -30,6 +31,7 @@ const useLibrary = () => {
 	return {
 		status: useStatusSync({ canQuery }),
 		shelves: useCollectionSync({ canQuery }),
+		corrections: useTextRules({ canQuery }),
 	};
 };
 const useReader = (bookId: string) => {
@@ -38,6 +40,7 @@ const useReader = (bookId: string) => {
 		place: useProgressSync({ bookId, canQuery }),
 		marks: useBookmarkSync({ bookId, canQuery }),
 		settings: useUserSettings(),
+		corrections: useTextRules({ canQuery }),
 	};
 };
 
@@ -158,6 +161,7 @@ export const start = (
 			collections: await db.collections.toArray(),
 			collectionBooks: await db.collectionBooks.toArray(),
 			settings: await db.settings.toArray(),
+			textRules: await db.textRules.toArray(),
 			books: (await db.books.toArray()).map(({ bookId }) => bookId),
 		}),
 	};

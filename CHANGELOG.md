@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Correct a wrong name once, and it is right everywhere.** Translated novels often have two spellings for one person, or a line of advertising in every chapter. Select the words in the reader and choose Correct: Librium says in how many places they are, shows some of them, and then shows the right words all through the book or its whole series. A line can be left out wherever it stands.
+  - It also changes chapter names, the search, the bookmarks and the open book in the Library, on all your devices and offline. The book's file stays as it is, and so do your places and the percentage.
+  - Names with capitals are taken exactly, other words with or without. Only whole words count: "Seo" is found in "Seo's" and "Seo-ssi", not in "Seo-yeon". All of a book's corrections are under "Text and page", where each can be changed, turned off or deleted.
+- **Search for selected words.** The bar that appears when you select something in the reader has that, too.
 - **Pictures inside drawings are shown.** Many books put their cover page, and light novels their illustrations, in a drawing around the picture. Librium left those out. Of 951 books 331 have more pictures now, most of them the cover page.
 - **Words in angle brackets are back.** "The only <person> there" lost its person in some translated novels, and so did the names of skills. What a translator noted before a title, as in "<chapter> Rain", is left out.
 - **More books have chapters.** Where a book's contents list is of no use, its chapters are found in the text in more cases, also those with only a name.
@@ -14,7 +18,7 @@
 - **A tab that has lost its connection leaves new books alone.** It went on with its old list of books, in which one that another tab had just added is missing, and could delete it from the device before it was backed up.
 - **A change to a book that was deleted meanwhile is dropped** instead of being sent for ever.
 - **A lost answer no longer undoes a newer choice.** A device that got no answer sends its change again. The server took that for a new one, and turned away what another device had changed since. Now it knows a repeated change, also one from a slower tab of the same device.
-- **Deploy note:** Convex deploys **before** the web client (new optional fields and arguments: `edit`, `edits` and what they are stored in).
+- **Deploy note:** Convex deploys **before** the web client (new optional fields and arguments: `edit`, `edits` and what they are stored in, a new table `textRules`).
 
 ## 0.25.1 - 2026-12-26
 - **The percentage goes by the length of the text.** It counted every entry of a book's contents as equally long, a dedication like a novel, and was off by 8 points in a typical book and by up to 70. Now it is within 2 points in 95 of 100 books. It is saved with your place, so your other devices show the same one, also when they don't have the book. Places from before get theirs when you open the Library on a device that has the book.

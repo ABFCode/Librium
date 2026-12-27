@@ -6,10 +6,13 @@ import {
 	type SectionText,
 	searchBook,
 } from "../lib/searchScan";
+import type { Cleaner } from "../lib/textRules";
 
 type UseBookSearchArgs = {
 	bookId: string;
+	// Others when the book was read again or is corrected otherwise.
 	chapters: Chapter[] | undefined;
+	cleaner: Cleaner;
 	// Whether someone is about to search.
 	isOpen: boolean;
 	query: string;
@@ -21,6 +24,7 @@ type UseBookSearchArgs = {
 export const useBookSearch = ({
 	bookId,
 	chapters,
+	cleaner,
 	isOpen,
 	query,
 	place,
@@ -38,19 +42,25 @@ export const useBookSearch = ({
 			return;
 		}
 		const text: SectionText[] = [];
-		const reading = readBook(bookId, chapters, 100, (parts) => {
-			for (const texts of parts) {
-				text.push({ texts, lower: texts.map((t) => t.toLowerCase()) });
-			}
-			// Not when the book has been read again meanwhile.
-			return !book.current || book.current.chapters === chapters;
-		});
+		const reading = readBook(
+			bookId,
+			chapters,
+			100,
+			(parts) => {
+				for (const texts of parts) {
+					text.push({ texts, lower: texts.map((t) => t.toLowerCase()) });
+				}
+				// Not when the book has been read again meanwhile.
+				return !book.current || book.current.chapters === chapters;
+			},
+			cleaner,
+		);
 		book.current = { chapters, text: reading.then(() => text) };
 		// Without it nothing is found. The next time the panel opens it is tried again.
 		reading.catch(() => {
 			book.current = null;
 		});
-	}, [isOpen, bookId, chapters]);
+	}, [isOpen, bookId, chapters, cleaner]);
 	const wanted = query.trim();
 	const { sectionIndex, blockIndex } = place;
 

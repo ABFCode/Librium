@@ -46,6 +46,8 @@ export type BlockPayload = {
 	// From the book's own styles. See bookStyles.ts.
 	pause?: true;
 	align?: "center" | "right";
+	// Left out by a correction, never stored. See textRules.ts.
+	isHidden?: true;
 };
 
 export function inlineToText(inline: InlinePayload) {

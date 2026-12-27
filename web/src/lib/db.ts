@@ -168,6 +168,28 @@ export type LocalCollectionBook = {
 	createSent?: 0 | 1;
 };
 
+/** A correction to the text of a book or a series. See lib/textRules.ts. */
+export type LocalTextRule = {
+	// Client-generated, and what the server knows it by as well.
+	clientKey: string;
+	// Where it was made. It holds there, and in the other books of the series.
+	bookId: string;
+	series?: string;
+	find: string;
+	// Nothing: the words are left out.
+	replace: string;
+	// The whole line is left out wherever it stands.
+	isLine: boolean;
+	isOff?: boolean;
+	createdAt: number;
+	// Device-local edit order (same convention as progress).
+	editedAt: number;
+	deletedAt?: number;
+	dirty: 0 | 1;
+	// Server version of what was merged here last. 0: it knows nothing of it yet.
+	syncedServerTime: number;
+};
+
 export type LocalPendingUpload = {
 	bookId: string;
 	fileName: string;
@@ -245,6 +267,7 @@ class LibriumDB extends Dexie {
 	settings!: Table<LocalReaderSettings, string>;
 	bookPictures!: Table<LocalBookPicture, [string, string, string]>;
 	contents!: Table<LocalContents, string>;
+	textRules!: Table<LocalTextRule, string>;
 	// What the server said last. Only ever shown, see lib/keep.ts.
 	answers!: Table<{ key: string; value: unknown }, string>;
 
@@ -280,6 +303,9 @@ class LibriumDB extends Dexie {
 		});
 		this.version(9).stores({
 			answers: "key",
+		});
+		this.version(10).stores({
+			textRules: "clientKey, bookId",
 		});
 	}
 }
@@ -594,6 +620,7 @@ export async function deleteLocalBook(
 			targetDb.pendingUploads,
 			targetDb.bookPictures,
 			targetDb.contents,
+			targetDb.textRules,
 		],
 		async () => {
 			await targetDb.books.delete(bookId);
@@ -606,6 +633,12 @@ export async function deleteLocalBook(
 			await targetDb.pendingUploads.delete(bookId);
 			await targetDb.bookPictures.where("bookId").equals(bookId).delete();
 			await targetDb.contents.delete(bookId);
+			// Those for a series hold in its other books.
+			await targetDb.textRules
+				.where("bookId")
+				.equals(bookId)
+				.filter((rule) => !rule.series)
+				.delete();
 		},
 	);
 }

@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
+import { cleanerFor } from "../lib/bookCleaner";
 import { blockAtShare, chapterAt } from "../lib/chapters";
 import { db } from "../lib/db";
 import {
@@ -72,10 +73,11 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 			const block =
 				place.blockIndex ?? blockAtShare(chapters, sectionIndex, share);
 			const index = chapterAt(chapters, sectionIndex, block);
+			const { text: correct } = await cleanerFor(bookId);
 			if (index >= 0) {
 				sawChapter(bookId, {
 					sectionIndex,
-					title: chapters[index].title,
+					title: correct(chapters[index].title),
 					left: chapters.length - index - 1,
 					total: chapters.length,
 				});
@@ -87,7 +89,7 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 					const left = Math.max(0, total - sectionIndex - 1);
 					sawChapter(bookId, {
 						sectionIndex,
-						title: section.title,
+						title: correct(section.title),
 						left,
 						total,
 					});

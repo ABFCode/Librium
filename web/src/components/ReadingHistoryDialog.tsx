@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../convex/_generated/api";
+import { cleanerFor } from "../lib/bookCleaner";
 import { addShares } from "../lib/bookText";
 import { chapterAt } from "../lib/chapters";
 import { chaptersOf, db } from "../lib/db";
@@ -52,7 +53,13 @@ export function ReadingHistoryDialog({
 		canQuery ? { bookId: bookId as never } : "skip",
 	);
 	const restoreProgress = useMutation(api.userBooks.restoreProgress);
-	const chapters = useLiveQuery(() => chaptersOf(bookId, historyDb), [bookId]);
+	const chapters = useLiveQuery(async () => {
+		const { text } = await cleanerFor(bookId, historyDb);
+		return (await chaptersOf(bookId, historyDb)).map((chapter) => ({
+			...chapter,
+			title: text(chapter.title),
+		}));
+	}, [bookId]);
 	const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 	const [restoringId, setRestoringId] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{

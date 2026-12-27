@@ -193,6 +193,30 @@ const userSettings = defineTable({
 	updatedAt: v.number(),
 }).index("by_user", ["userId"]);
 
+// Corrections to how a book's text is shown, such as another name for someone in
+// a translated novel. The text itself never comes here. See src/lib/textRules.ts.
+const textRules = defineTable({
+	userId: v.id("users"),
+	// Client-generated: a retried push changes one row.
+	clientKey: v.string(),
+	// Where it was made, and the series it holds in as well.
+	bookId: v.id("books"),
+	series: v.optional(v.string()),
+	find: v.string(),
+	replace: v.string(),
+	isLine: v.boolean(),
+	isOff: v.optional(v.boolean()),
+	createdAt: v.number(),
+	// Server-issued version of all of it, and who wrote it.
+	updatedAt: v.number(),
+	deviceId: v.optional(v.string()),
+	edit: v.optional(v.number()),
+	// Tombstone, without the words.
+	deletedAt: v.optional(v.number()),
+})
+	.index("by_user_key", ["userId", "clientKey"])
+	.index("by_book", ["bookId"]);
+
 // User-named book groups (many-to-many via collectionBooks). Same offline
 // sync plane as bookmarks: client-generated clientKey for idempotent offline
 // creates, deletedAt tombstones so deletes propagate across devices.
@@ -493,5 +517,6 @@ export default defineSchema({
 	userSettings,
 	bookmarks,
 	collections,
+	textRules,
 	collectionBooks,
 });

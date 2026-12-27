@@ -505,6 +505,16 @@ export const deleteBookData = internalMutation({
 		for (const membership of memberships) {
 			await ctx.db.delete(membership._id);
 		}
+		// Those for a series hold in its other books.
+		const rules = await ctx.db
+			.query("textRules")
+			.withIndex("by_book", (q) => q.eq("bookId", args.bookId))
+			.collect();
+		for (const rule of rules) {
+			if (!rule.series) {
+				await ctx.db.delete(rule._id);
+			}
+		}
 		await ctx.db.delete(args.bookId);
 		await changeUsage(ctx, viewerId, book, null);
 		return { epubKey: book.epubKey, coverKey: book.coverKey };

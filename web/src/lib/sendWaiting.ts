@@ -497,3 +497,61 @@ export const sendShelfBook = async (
 	await answer(added.serverTime, added.deleted, added.id as string);
 	return true;
 };
+
+export type SendRule = ReactMutation<typeof api.textRules.save>;
+
+/** A correction that was made, changed or deleted. */
+export const sendRule = async (
+	database: LibriumDatabase,
+	clientKey: string,
+	send: SendRule,
+) => {
+	const row = await database.textRules.get(clientKey);
+	if (!row?.dirty) {
+		return false;
+	}
+	const { bookId, series, find, replace, isLine, isOff, createdAt } = row;
+	const saved = await send({
+		clientKey,
+		bookId: bookId as never,
+		series,
+		find,
+		replace,
+		isLine,
+		isOff,
+		isDeleted: Boolean(row.deletedAt),
+		createdAt,
+		baseServerTime: row.syncedServerTime,
+		deviceId: getSyncDeviceInfo().id,
+		edit: row.editedAt,
+	});
+	const live = database.textRules.where("clientKey").equals(clientKey);
+	if (!saved) {
+		await live.delete();
+		return true;
+	}
+	await live.modify((now) => {
+		const verdict = settle({
+			// Changed again meanwhile: the next pass sends that. Not after a delete.
+			isChangedSince: now.editedAt > row.editedAt && !saved.deletedAt,
+			isDirty: now.dirty === 1,
+			known: now.syncedServerTime,
+			answered: saved.serverTime,
+		});
+		if (verdict === "rebase") {
+			now.syncedServerTime = Math.max(now.syncedServerTime, saved.serverTime);
+		} else if (verdict === "take") {
+			// One by one: what isn't set is not in the answer.
+			now.bookId = saved.bookId;
+			now.series = saved.series;
+			now.find = saved.find;
+			now.replace = saved.replace;
+			now.isLine = saved.isLine;
+			now.isOff = saved.isOff;
+			now.deletedAt = saved.deletedAt;
+			now.syncedServerTime = saved.serverTime;
+			now.dirty = 0;
+		}
+	});
+	return true;
+};

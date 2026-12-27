@@ -21,6 +21,7 @@ const bookIdsIn = async ({
 	bookStatus,
 	bookmarks,
 	collectionBooks,
+	textRules,
 }: LibriumDatabase) =>
 	new Set(
 		(
@@ -29,6 +30,11 @@ const bookIdsIn = async ({
 				bookStatus.toCollection().primaryKeys(),
 				bookmarks.orderBy("bookId").uniqueKeys(),
 				collectionBooks.orderBy("bookId").uniqueKeys(),
+				// Those for a series outlive the book they were made in.
+				textRules
+					.filter((rule) => !rule.series)
+					.toArray()
+					.then((rules) => rules.map(({ bookId }) => bookId)),
 			])
 		).flat() as string[],
 	);

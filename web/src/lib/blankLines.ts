@@ -23,6 +23,10 @@ export const readBlankLines = (blocks: BlockPayload[]) => {
 	let shown = 0;
 	let run = 0;
 	for (const [i, block] of blocks.entries()) {
+		if (block.isHidden) {
+			blank.add(i);
+			continue;
+		}
 		if (isBlank(block)) {
 			blank.add(i);
 			run += isTall(block) ? 1 : 0;

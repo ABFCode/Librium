@@ -52,6 +52,16 @@ async function seedUser(
 			offset: 0,
 			createdAt: 1,
 		});
+		await ctx.db.insert("textRules", {
+			userId,
+			clientKey: `rule-${tag}`,
+			bookId,
+			find: "a",
+			replace: "b",
+			isLine: false,
+			createdAt: 1,
+			updatedAt: 1,
+		});
 		const collectionId = await ctx.db.insert("collections", {
 			userId,
 			name: `Shelf of ${tag}`,
