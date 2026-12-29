@@ -283,7 +283,12 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		chapters,
 	});
 
-	const { effectiveProgress: saved, saveProgress } = useProgressSync({
+	const {
+		effectiveProgress: saved,
+		saveProgress,
+		hasAnswer,
+		isAsking,
+	} = useProgressSync({
 		bookId,
 		canQuery,
 		initial: start?.progress,
@@ -720,7 +725,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		if (
 			effectiveProgress?.source === "remote" &&
 			effectiveProgress.chapter !== activeIndex &&
-			sectionId === followedSection.current
+			(sectionId === followedSection.current ||
+				sections?.[effectiveProgress.chapter]?._id === followedSection.current)
 		) {
 			return;
 		}
@@ -740,17 +746,24 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	/** At once if that was a while ago, and always when things are quiet again. */
 	const saveSoon = useCallback(() => {
 		const saveNow = () => {
+			saveTimer.current = undefined;
 			savedAt.current = Date.now();
 			latestSave.current();
 		};
 		window.clearTimeout(saveTimer.current);
-		saveTimer.current = window.setTimeout(saveNow, 300);
 		if (Date.now() - savedAt.current >= 800) {
 			saveNow();
 		}
+		saveTimer.current = window.setTimeout(saveNow, 300);
 	}, []);
 	useEffect(() => {
-		const saveNow = () => latestSave.current();
+		// Only what is still waiting. The page can be older than a place that came from
+		// another device since, and must not be put over it.
+		const saveNow = () => {
+			if (saveTimer.current !== undefined) {
+				latestSave.current();
+			}
+		};
 		const saveHidden = () => {
 			if (document.visibilityState === "hidden") {
 				saveNow();
@@ -790,6 +803,11 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				setCameFrom(null);
 			}
 			setFound(null);
+			if (isAsking) {
+				// Reading on isn't leaving: a newer place from another device is still
+				// gone to. Whoever looks something up is left there.
+				followedSection.current = isLookup ? null : target._id;
+			}
 			const { from = 0, to = Number.POSITIVE_INFINITY } = target;
 			const blockIndex = jump.isEnd ? to - 1 : from;
 			const full = { place: { blockIndex, fraction: 0 }, ...jump, isLookup };
@@ -802,7 +820,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			pendingJump.current = full;
 			setSectionId(target._id);
 		},
-		[sections, orderIndex, sectionId, isLoaded, goWithin, saveSoon],
+		[sections, orderIndex, sectionId, isLoaded, isAsking, goWithin, saveSoon],
 	);
 	/** The same for a place as it is saved. */
 	const goToPlace = useCallback(
@@ -967,6 +985,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		}
 		const target = sections?.[effectiveProgress.chapter];
 		if (target && target._id !== sectionId) {
+			// Someone may be on the way to the next chapter's start.
+			pendingJump.current = null;
 			followedSection.current = target._id;
 			setSectionId(target._id);
 		}
@@ -1015,6 +1035,35 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		activeIndex,
 		goWithin,
 	]);
+
+	// The server's first answer. A newer place in this same chapter is gone to, too.
+	const isSettled = useRef(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: once, by what is true when the answer is there
+	useEffect(() => {
+		if (!hasAnswer || isSettled.current) {
+			return;
+		}
+		isSettled.current = true;
+		if (
+			effectiveProgress?.source === "remote" &&
+			effectiveProgress.chapter === activeIndex &&
+			sectionId === followedSection.current
+		) {
+			if (placedSection.current !== sectionId) {
+				// Its text isn't there yet. Then this place, not the chapter's start.
+				pendingJump.current = null;
+				return;
+			}
+			hasMoved.current = false;
+			goWithin({
+				place: {
+					blockIndex: effectiveProgress.blockIndex,
+					fraction: effectiveProgress.blockOffset,
+					sectionFraction: effectiveProgress.sectionFraction,
+				},
+			});
+		}
+	}, [hasAnswer]);
 
 	// Also without a scroll, or a chapter that was only opened would be forgotten.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: also when another part of it is drawn
@@ -1224,6 +1273,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				}, 140);
 				return;
 			}
+			if (
+				!isTouched.current &&
+				!hasMoved.current &&
+				lengthOf(columns.current) !== counted.current
+			) {
+				// Nobody scrolled. The lines have changed, as when the typeface comes, and
+				// the browser moved along with them.
+				keepPlace();
+				return;
+			}
 			showLine(container);
 			if (Math.abs(offset - putAt.current) > 2) {
 				hasMoved.current = true;
@@ -1279,7 +1338,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				window.removeEventListener(input, onTouched);
 			}
 		};
-	}, [isScrollerThere, isPhone, hold, saveSoon, showLine, showPage, grow]);
+	}, [
+		isScrollerThere,
+		isPhone,
+		hold,
+		keepPlace,
+		saveSoon,
+		showLine,
+		showPage,
+		grow,
+	]);
 
 	useEffect(() => {
 		const container = scroller.current;
@@ -1763,6 +1831,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		hasText &&
 		isLoaded &&
 		// Not before the saved place was looked at.
+		!isAsking &&
 		effectiveProgress !== undefined;
 	const readAloudFrom = (blockIndex: number, offset: number) => {
 		setIsAway(false);
@@ -2171,7 +2240,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				: "var(--font-body)";
 
 	return (
-		<RequireAuth>
+		<RequireAuth hasOwnCopy={Boolean(chapters?.length && effectiveProgress)}>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the bars also come when the keyboard reaches them */}
 			<div
 				className={`reader-shell is-${layout} ${isQuiet ? "is-quiet" : ""} ${panel ? "has-panel" : ""} ${isLookOpen ? "has-look" : ""} ${isReadAloud ? "has-player" : ""}`}

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Your books are there at once.** On a device where you are signed in, the Library and an open book no longer wait for the server to confirm the sign-in. They come from the device, and the sign-in is checked behind them. If the session has ended, the sign-in page follows as before.
+- **A book goes on to the newer place within a chapter.** When a book opened on a slow connection and another device was further in the same chapter, it stayed where it was, and reading on saved the older place over the newer one. Now it goes there as soon as the server answers.
+- **A book left open no longer puts back an old place.** When a book was open on the computer and you read on in the same chapter on the phone, leaving the computer's tab saved its older place over the newer one. Now only what was read there is saved.
+- **A reload keeps the exact place in a book.** The browser's old scroll position could be put over it, and a typeface that arrived late could move it by a few lines. The text now also starts in the right typeface.
 - **Back to a long Library much faster.** With 430 books on a slowed-down phone, coming back from a book after scrolling down took over 2 seconds, most of it frozen. Now it takes about a third of a second. Only the books that are needed are drawn at first, and the page is no longer styled twice. The phone's back button still leads to the exact place.
 - **The Library starts faster.** Covers get their address when they are shown, not hundreds of them at once.
 - **No freeze where the open book can't be drawn.** To find out whether a device is quick enough, Librium stopped the page until the graphics chip was done, for up to half a second on one that isn't, every time the page was opened. Now it stops for a few hundredths.
