@@ -908,7 +908,10 @@ export function Library() {
 					: statusLabel(shelf as ReadingStatus);
 
 	return (
-		<RequireAuth fallback={<LibraryPlaceholder />}>
+		<RequireAuth
+			fallback={<LibraryPlaceholder />}
+			hasOwnCopy={Boolean(books?.length)}
+		>
 			{confirmRequest ? (
 				<ConfirmDialog
 					title={confirmRequest.title}

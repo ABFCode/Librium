@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from "react";
 
+// How long to wait for auth to resolve before falling back to local content.
+// navigator.onLine is not a reliable offline signal (it stays true whenever a
+// network interface is up — including against localhost), so the trigger is
+// "auth still unresolved after the grace window", which is what offline
+// actually looks like: the Convex websocket retrying forever.
+export const AUTH_GRACE_MS = 2500;
+
 /** What keeps the live connection from starting, or null while all is well. */
 export type Trouble = "offline" | "signIn" | "socket" | "server";
 

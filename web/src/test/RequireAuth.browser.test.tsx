@@ -20,11 +20,13 @@ vi.mock("../lib/auth-client", () => ({
 }));
 
 const WAS_AUTHENTICATED_KEY = "librium:wasAuthenticated";
+const ACTIVE_USER_KEY = "librium:activeLocalUser";
 
 describe("RequireAuth", () => {
 	beforeEach(() => {
 		navigate.mockReset();
 		localStorage.removeItem(WAS_AUTHENTICATED_KEY);
+		localStorage.removeItem(ACTIVE_USER_KEY);
 		sessionState = { data: null, error: null };
 		authState = { isAuthenticated: false, isLoading: false };
 	});
@@ -93,6 +95,41 @@ describe("RequireAuth", () => {
 		expect(screen.container.textContent).toContain("Secret");
 		expect(navigate).not.toHaveBeenCalled();
 		expect(localStorage.getItem(WAS_AUTHENTICATED_KEY)).toBe("true");
+	});
+
+	describe("while the sign-in is being checked", () => {
+		const shown = async ({
+			hasOwnCopy = true,
+			wasAuthenticated = true,
+			hasAccount = true,
+		}) => {
+			authState = { isAuthenticated: false, isLoading: true };
+			if (wasAuthenticated) {
+				localStorage.setItem(WAS_AUTHENTICATED_KEY, "true");
+			}
+			if (hasAccount) {
+				localStorage.setItem(ACTIVE_USER_KEY, "user");
+			}
+			const screen = await render(
+				<RequireAuth fallback={<div>Wait</div>} hasOwnCopy={hasOwnCopy}>
+					<div>Secret</div>
+				</RequireAuth>,
+			);
+			return screen.container.textContent;
+		};
+
+		it("shows at once what this device has", async () => {
+			expect(await shown({})).toBe("Secret");
+			expect(navigate).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			["nothing is on this device", { hasOwnCopy: false }],
+			["nobody was signed in here", { wasAuthenticated: false }],
+			["the account was signed out", { hasAccount: false }],
+		])("waits when %s", async (_name, state) => {
+			expect(await shown(state)).toBe("Wait");
+		});
 	});
 
 	it("redirects a known account once the server confirms the sign-out", async () => {

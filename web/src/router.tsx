@@ -6,7 +6,10 @@ import { routeTree } from "./routeTree.gen";
 export const router = createRouter({
 	routeTree,
 
-	scrollRestoration: true,
+	// The reader finds its own place, and by the text. The pixels of last time would
+	// be another place as soon as the lines are different.
+	scrollRestoration: ({ location }) =>
+		!location.pathname.startsWith("/reader/"),
 	// A page's code is there before the click is over.
 	defaultPreload: "intent",
 	defaultPreloadStaleTime: 0,

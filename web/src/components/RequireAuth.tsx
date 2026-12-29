@@ -2,18 +2,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { useConvexAuth } from "convex/react";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "../lib/auth-client";
+import { AUTH_GRACE_MS } from "../lib/connection";
+import { activeLocalUserId } from "../lib/db";
 
 // Remembers that this device was signed in, so local-first content can render
 // while offline (Convex cannot confirm auth without a connection). Cleared on
 // a confirmed online sign-out.
 const WAS_AUTHENTICATED_KEY = "librium:wasAuthenticated";
-
-// How long to wait for auth to resolve before falling back to local content.
-// navigator.onLine is not a reliable offline signal (it stays true whenever a
-// network interface is up — including against localhost), so the trigger is
-// "auth still unresolved after the grace window", which is what offline
-// actually looks like: the Convex websocket retrying forever.
-const AUTH_GRACE_MS = 2500;
 
 // A failed session check is otherwise only repeated on tab focus or an
 // `online` event, and bad Wi-Fi fires neither when it recovers.
@@ -23,9 +18,16 @@ type RequireAuthProps = {
 	children: React.ReactNode;
 	// Shown while the sign-in is checked, shaped like the page to come.
 	fallback?: React.ReactNode;
+	// The page has something from this device to show. Whoever was signed in here
+	// sees it at once, and the sign-in is checked behind it.
+	hasOwnCopy?: boolean;
 };
 
-export const RequireAuth = ({ children, fallback }: RequireAuthProps) => {
+export const RequireAuth = ({
+	children,
+	fallback,
+	hasOwnCopy = false,
+}: RequireAuthProps) => {
 	const navigate = useNavigate();
 	const { isAuthenticated, isLoading } = useConvexAuth();
 	const {
@@ -75,7 +77,9 @@ export const RequireAuth = ({ children, fallback }: RequireAuthProps) => {
 	const keepLocalAccess =
 		wasAuthenticated &&
 		(isOffline ||
-			(isLoading ? authWaitExpired : Boolean(sessionError || session)));
+			(isLoading
+				? authWaitExpired || (hasOwnCopy && activeLocalUserId() !== null)
+				: Boolean(sessionError || session)));
 
 	useEffect(() => {
 		if (isAuthenticated) {

@@ -63,7 +63,7 @@ const valuesOf = (row: LocalReaderSettings): UserSettingsState => ({
 // The look the reader had last. The real settings come from a database, a moment
 // too late for the first frame, and the text would jump to its size.
 const LOOK_KEY = "librium:reader-look";
-const lastLook = (): Partial<UserSettingsState> => {
+export const lastLook = (): Partial<UserSettingsState> => {
 	try {
 		const saved: unknown = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}");
 		// Someone else's, if two share this device, would become this one's own.

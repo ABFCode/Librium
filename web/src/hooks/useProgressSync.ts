@@ -1,9 +1,11 @@
 import { useMutation, useQuery } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
+import { AUTH_GRACE_MS } from "../lib/connection";
 import { db, type LocalProgress } from "../lib/db";
 import { sendPlace } from "../lib/sendWaiting";
+import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
 
@@ -83,6 +85,28 @@ export function useProgressSync({
 		};
 	}, [remote, bookId]);
 
+	// A book opens at the place this device knows, before the server has said whether
+	// another device is further. What is read here in the meantime gives way to that,
+	// as it would on the server. Later, whoever reads is left where they are.
+	const openedAt = useRef(Date.now());
+	const [isPatient, setIsPatient] = useState(() => navigator.onLine);
+	useEffect(() => {
+		const timer = window.setTimeout(() => setIsPatient(false), AUTH_GRACE_MS);
+		return () => window.clearTimeout(timer);
+	}, []);
+	const hasAnswer = canQuery && remote !== undefined;
+	const isAsking = isPatient && !hasAnswer;
+	const isOvertaken =
+		isPatient &&
+		local?.dirty === 1 &&
+		local.editedAt >= openedAt.current &&
+		remoteRecord !== null &&
+		remoteRecord.syncedServerTime > local.syncedServerTime &&
+		remote?.progressDeviceId !== getSyncDeviceInfo().id;
+
+	// Once there is a place on the page, it isn't taken away to ask for another.
+	const hasGiven = useRef(false);
+
 	// The merged view the reader should restore from. Computed in memory so the
 	// reader never waits on an IndexedDB round-trip after a remote merge.
 	const effectiveProgress: EffectiveProgress | null | undefined =
@@ -90,15 +114,16 @@ export function useProgressSync({
 			if (local === undefined) {
 				return undefined;
 			}
-			if (canQuery && remote === undefined) {
+			if (canQuery && remote === undefined && !hasGiven.current) {
 				// Online with the remote copy still loading — brief wait, mirrors the
-				// pre-existing "Restoring" gate. Offline (canQuery false) skips this.
+				// pre-existing "Restoring" gate. Offline (canQuery false) skips this,
+				// and so does a book that opened before the sign-in was confirmed.
 				return undefined;
 			}
 			let pick: "local" | "remote" | null;
 			if (!local) {
 				pick = remoteRecord ? "remote" : null;
-			} else if (local.dirty) {
+			} else if (local.dirty && !isOvertaken) {
 				pick = "local";
 			} else if (
 				remoteRecord &&
@@ -123,7 +148,10 @@ export function useProgressSync({
 				bookFraction: rec.bookFraction,
 				source: pick,
 			};
-		}, [local, remoteRecord, remote, canQuery]);
+		}, [local, remoteRecord, remote, canQuery, isOvertaken]);
+	useEffect(() => {
+		hasGiven.current ||= Boolean(effectiveProgress);
+	}, [effectiveProgress]);
 
 	// Persist adopted remote state so it survives going offline.
 	useEffect(() => {
@@ -132,7 +160,8 @@ export function useProgressSync({
 		}
 		if (
 			local &&
-			(local.dirty || remoteRecord.syncedServerTime <= local.syncedServerTime)
+			((local.dirty && !isOvertaken) ||
+				remoteRecord.syncedServerTime <= local.syncedServerTime)
 		) {
 			return;
 		}
@@ -140,7 +169,7 @@ export function useProgressSync({
 			.transaction("rw", syncDb.progress, async () => {
 				const live = await syncDb.progress.get(bookId);
 				if (
-					live?.dirty ||
+					(live?.dirty && !isOvertaken) ||
 					(live && remoteRecord.syncedServerTime <= live.syncedServerTime)
 				) {
 					return;
@@ -148,7 +177,7 @@ export function useProgressSync({
 				await syncDb.progress.put(remoteRecord);
 			})
 			.catch(() => {});
-	}, [remoteRecord, local, bookId]);
+	}, [remoteRecord, local, bookId, isOvertaken]);
 
 	// Push dirty local edits to the server (fires on edit, on reconnect, and
 	// after a stall abandonment via the queue's wake). An abandoned push that
@@ -158,7 +187,7 @@ export function useProgressSync({
 	const pushQueue = useSyncPushQueue(retrySync);
 	useEffect(() => {
 		void syncWakeSignal; // reconnect/backoff trigger; durable row is re-read below
-		if (!canQuery || !local?.dirty) {
+		if (!canQuery || !local?.dirty || isAsking || isOvertaken) {
 			return;
 		}
 		const pushPass = async () => {
@@ -174,6 +203,8 @@ export function useProgressSync({
 		pushQueue.schedule(pushPass);
 	}, [
 		canQuery,
+		isAsking,
+		isOvertaken,
 		local,
 		bookId,
 		updateProgress,
@@ -215,28 +246,31 @@ export function useProgressSync({
 			bookFraction?: number;
 		}) => {
 			try {
-				const existing = await syncDb.progress.get(bookId);
-				const sectionFraction = args.sectionFraction ?? 0;
-				if (
-					existing &&
-					existing.syncedServerTime > 0 &&
-					existing.sectionIndex === args.sectionIndex &&
-					existing.blockIndex === args.blockIndex &&
-					existing.blockOffset === args.blockOffset &&
-					(existing.sectionFraction ?? 0) === sectionFraction
-				) {
-					return;
-				}
-				await syncDb.progress.put({
-					bookId,
-					sectionIndex: args.sectionIndex,
-					blockIndex: args.blockIndex,
-					blockOffset: args.blockOffset,
-					sectionFraction,
-					bookFraction: args.bookFraction,
-					editedAt: Math.max(Date.now(), (existing?.editedAt ?? 0) + 1),
-					dirty: 1,
-					syncedServerTime: existing?.syncedServerTime ?? 0,
+				// In one go: a newer place that comes in between must not be put back.
+				await syncDb.transaction("rw", syncDb.progress, async () => {
+					const existing = await syncDb.progress.get(bookId);
+					const sectionFraction = args.sectionFraction ?? 0;
+					if (
+						existing &&
+						existing.syncedServerTime > 0 &&
+						existing.sectionIndex === args.sectionIndex &&
+						existing.blockIndex === args.blockIndex &&
+						existing.blockOffset === args.blockOffset &&
+						(existing.sectionFraction ?? 0) === sectionFraction
+					) {
+						return;
+					}
+					await syncDb.progress.put({
+						bookId,
+						sectionIndex: args.sectionIndex,
+						blockIndex: args.blockIndex,
+						blockOffset: args.blockOffset,
+						sectionFraction,
+						bookFraction: args.bookFraction,
+						editedAt: Math.max(Date.now(), (existing?.editedAt ?? 0) + 1),
+						dirty: 1,
+						syncedServerTime: existing?.syncedServerTime ?? 0,
+					});
 				});
 			} catch {
 				// IndexedDB unavailable — nothing durable to write.
@@ -245,5 +279,12 @@ export function useProgressSync({
 		[bookId],
 	);
 
-	return { effectiveProgress, saveProgress };
+	return {
+		effectiveProgress,
+		saveProgress,
+		// Whether the server has said which place it knows, if any.
+		hasAnswer,
+		// Whether that is still waited for.
+		isAsking,
+	};
 }

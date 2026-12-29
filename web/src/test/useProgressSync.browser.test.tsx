@@ -2,22 +2,178 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "vitest-browser-react";
 import { useProgressSync } from "../hooks/useProgressSync";
 import { activateUserDatabase, db, forgetActiveUserDatabase } from "../lib/db";
+import { getSyncDeviceInfo } from "../lib/syncDevice";
 
 const mocks = vi.hoisted(() => ({
 	updateProgress: vi.fn(),
+	remote: null as object | null | undefined,
 }));
 
 vi.mock("convex/react", () => ({
-	useQuery: () => null,
+	useQuery: (_query: unknown, args: unknown) =>
+		args === "skip" ? undefined : mocks.remote,
 	useMutation: () => mocks.updateProgress,
 }));
 
 beforeEach(async () => {
 	await db.progress.clear();
 	mocks.updateProgress.mockReset();
+	mocks.remote = null;
 	Object.defineProperty(window.navigator, "onLine", {
 		configurable: true,
 		value: true,
+	});
+});
+
+describe("useProgressSync before the server has answered", () => {
+	const row = {
+		sectionIndex: 1,
+		blockIndex: 4,
+		blockOffset: 0,
+		editedAt: 1,
+		dirty: 0 as const,
+		syncedServerTime: 5,
+	};
+	const started = (canQuery: boolean) =>
+		renderHook(
+			(props?: { canQuery: boolean }) =>
+				useProgressSync({
+					bookId: "book_early",
+					canQuery: props?.canQuery ?? canQuery,
+				}),
+			{ initialProps: { canQuery } },
+		);
+
+	it("keeps a place that is shown until there is a newer one", async () => {
+		await db.progress.put({ bookId: "book_early", ...row });
+		mocks.remote = undefined;
+		const { result, rerender } = await started(false);
+		await expect
+			.poll(() => result.current.effectiveProgress?.blockIndex)
+			.toBe(4);
+		expect(result.current.hasAnswer).toBe(false);
+
+		await rerender({ canQuery: true });
+		expect(result.current.effectiveProgress?.blockIndex).toBe(4);
+		expect(result.current.hasAnswer).toBe(false);
+
+		mocks.remote = {
+			lastSectionIndex: 1,
+			lastBlockIndex: 9,
+			progressUpdatedAt: 8,
+		};
+		await rerender({ canQuery: true });
+		expect(result.current.effectiveProgress).toMatchObject({
+			blockIndex: 9,
+			source: "remote",
+		});
+		expect(result.current.hasAnswer).toBe(true);
+	});
+
+	// Another device is at block 9 when the server answers.
+	const answeredAfter = async (
+		before: Partial<typeof row> | null,
+		remote: object,
+	) => {
+		if (before) {
+			await db.progress.put({ bookId: "book_early", ...row, ...before });
+		}
+		mocks.updateProgress.mockResolvedValue({ accepted: true, serverTime: 20 });
+		mocks.remote = undefined;
+		const { result, rerender } = await started(false);
+		await expect
+			.poll(() => result.current.effectiveProgress?.blockIndex)
+			.toBe(4);
+		return async (read: number | null) => {
+			if (read !== null) {
+				await result.current.saveProgress({
+					sectionIndex: 1,
+					blockIndex: read,
+					blockOffset: 0,
+				});
+				// Kept at once, or it would be lost with the page.
+				expect(await db.progress.get("book_early")).toMatchObject({
+					blockIndex: read,
+					dirty: 1,
+				});
+				await expect
+					.poll(() => result.current.effectiveProgress?.blockIndex)
+					.toBe(read);
+			}
+			await rerender({ canQuery: true });
+			// Not before it is known what the server has.
+			expect(mocks.updateProgress).not.toHaveBeenCalled();
+			mocks.remote = {
+				lastSectionIndex: 1,
+				lastBlockIndex: 9,
+				progressUpdatedAt: 8,
+				...remote,
+			};
+			await rerender({ canQuery: true });
+			return result;
+		};
+	};
+
+	it("lets a newer place win over what was read meanwhile", async () => {
+		const result = await (
+			await answeredAfter({}, { progressDeviceId: "other" })
+		)(6);
+		expect(result.current.effectiveProgress).toMatchObject({
+			blockIndex: 9,
+			source: "remote",
+		});
+		await expect
+			.poll(() => db.progress.get("book_early"))
+			.toMatchObject({ blockIndex: 9, dirty: 0, syncedServerTime: 8 });
+		expect(mocks.updateProgress).not.toHaveBeenCalled();
+	});
+
+	it("sends what was read meanwhile when nobody else was further", async () => {
+		const result = await (
+			await answeredAfter({}, { lastBlockIndex: 4, progressUpdatedAt: 5 })
+		)(6);
+		expect(result.current.effectiveProgress?.blockIndex).toBe(6);
+		await expect.poll(() => mocks.updateProgress.mock.calls.length).toBe(1);
+	});
+
+	it("knows its own answer that got lost", async () => {
+		const result = await (
+			await answeredAfter({}, { progressDeviceId: getSyncDeviceInfo().id })
+		)(6);
+		expect(result.current.effectiveProgress?.blockIndex).toBe(6);
+		await expect.poll(() => mocks.updateProgress.mock.calls.length).toBe(1);
+	});
+
+	it("leaves what was read before this visit to the server", async () => {
+		const result = await (
+			await answeredAfter({ dirty: 1 as never }, { progressDeviceId: "other" })
+		)(null);
+		expect(result.current.effectiveProgress?.blockIndex).toBe(4);
+		await expect.poll(() => mocks.updateProgress.mock.calls.length).toBe(1);
+	});
+
+	it.each([
+		["with a place", true],
+		["without one", false],
+	])(
+		"waits for it when signed in from the start, %s",
+		async (_name, isKnown) => {
+			if (isKnown) {
+				await db.progress.put({ bookId: "book_early", ...row });
+			}
+			mocks.remote = undefined;
+			const { result } = await started(true);
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			expect(result.current.effectiveProgress).toBeUndefined();
+		},
+	);
+
+	it("does not take a book without a place here for one at its start", async () => {
+		mocks.remote = undefined;
+		const { result, rerender } = await started(false);
+		await expect.poll(() => result.current.effectiveProgress).toBeNull();
+		await rerender({ canQuery: true });
+		expect(result.current.effectiveProgress).toBeUndefined();
 	});
 });
 
