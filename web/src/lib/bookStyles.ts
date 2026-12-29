@@ -1,4 +1,4 @@
-import type { Block, Book } from "@abfcode/spine";
+import type { Block, StoredBook } from "./spineBook";
 
 // Two things are worth reading from a book's own stylesheets. Its type and colours
 // are the reader's to choose, but the room above a paragraph is often the only
@@ -37,13 +37,13 @@ const styleOf = (declarations: string): Style => {
 const MOST_CSS = 500_000;
 
 /** What each class says. A rule for something inside a class is left out. */
-const readClasses = (book: Book) => {
+const readClasses = (book: StoredBook) => {
 	const classes = new Map<string, Style>();
-	for (const name of book.entryNames()) {
+	for (const name of book.fileNames()) {
 		if (!/\.css$/i.test(name)) {
 			continue;
 		}
-		const css = (book.openTextResource(name) ?? "")
+		const css = (book.source(name) ?? "")
 			.replace(/url\(\s*["']?data:[^)]*\)?/gi, "")
 			.replace(/\/\*[\s\S]*?\*\//g, "")
 			.slice(0, MOST_CSS);
@@ -83,7 +83,7 @@ const MOST = 0.15;
 export type Layout = { pause?: true; align?: "center" | "right" };
 
 /** How a block stands on the page, given the one before it. */
-export const bookLayout = (book: Book) => {
+export const bookLayout = (book: StoredBook) => {
 	const classes = readClasses(book);
 	const known = new Map<string, Style>();
 	const plain: Style = {};
@@ -107,7 +107,7 @@ export const bookLayout = (book: Book) => {
 		Math.max(find(before).bottom ?? 0, find(block).top ?? 0);
 
 	const rooms: number[] = [];
-	for (let page = 0; page < book.spine.length; page++) {
+	for (let page = 0; page < book.pageCount; page++) {
 		const blocks = book.blocks(page);
 		for (let i = 1; i < blocks.length; i++) {
 			if (hasWords(blocks[i - 1]) && hasWords(blocks[i])) {

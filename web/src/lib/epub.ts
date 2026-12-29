@@ -1,16 +1,20 @@
 // Turns an EPUB, as read by @abfcode/spine, into what Librium stores: the
 // chapters with their blocks, the pictures, the cover and the details.
 
-import type { Block, Book, Inline, Position, TocItem } from "@abfcode/spine";
-import {
-	comparePositions,
-	isExternalHref,
-	isSpineError,
-	parse,
-} from "@abfcode/spine";
+import { isSpineError } from "@abfcode/spine";
 import { bookLayout } from "./bookStyles";
+import { NO_READABLE_TEXT_MESSAGE } from "./noText";
 import { inParagraphs, withoutMarkup } from "./paragraphs";
 import { findParts, type Part } from "./parts";
+import {
+	type Block,
+	comparePositions,
+	type Inline,
+	isExternalHref,
+	type Position,
+	readBook,
+	type StoredBook,
+} from "./spineBook";
 
 export interface SectionPayload {
 	title: string;
@@ -26,9 +30,6 @@ export interface SectionPayload {
 	// The chapters within it, when it is far too long for one.
 	parts?: Part[];
 }
-
-/** A link within the book knows the chapter and the block it leads to. */
-type StoredInline = Inline & { to?: [section: number, block: number] };
 
 export interface SectionBlocksPayload {
 	sectionOrderIndex: number;
@@ -87,15 +88,6 @@ const shortened = (title: string) => {
 		: clean;
 };
 
-const flatten = (
-	items: TocItem[],
-	depth = 0,
-): { title: string; depth: number; href: string }[] =>
-	items.flatMap((item) => [
-		{ title: item.label, depth, href: item.href },
-		...flatten(item.children, depth + 1),
-	]);
-
 /**
  * The chapters of a book, which together hold all of its text.
  *
@@ -105,23 +97,18 @@ const flatten = (
  * known is how many the book had when its places were first saved: they stay as
  * they were then, and what is found now are chapters within them.
  */
-function buildSections(book: Book, known?: number): Section[] {
-	const listed: Section[] = flatten(book.toc).map((entry) => {
-		const at = entry.href ? book.resolveAnchor(entry.href) : undefined;
-		return {
-			...entry,
-			start: at && { spineIndex: at.spineIndex, blockIndex: at.blockIndex },
-		};
-	});
+function buildSections(book: StoredBook, known?: number): Section[] {
+	const listed: Section[] = book.list.map((entry) => ({
+		...entry,
+		start: entry.href ? book.resolve(entry.href) : undefined,
+	}));
 	const found = book.chapters();
-	const byFile = () =>
-		book.chapters({ granularity: "spine", titleSource: "heading" });
 	const hrefs = new Set(listed.map((entry) => entry.href));
 	const named = found.filter((chapter) => hrefs.has(chapter.href));
 	const usual =
-		found.length === 1 && book.spine.length > 2
+		found.length === 1 && book.pageCount > 2
 			? // Nothing in it names a chapter. Its files are at least of a size to read.
-				withoutBareCover(book, byFile())
+				withoutBareCover(book, book.byFile())
 			: named.length < found.length / 2
 				? withoutBareCover(book, found)
 				: byList(book, listed);
@@ -129,19 +116,53 @@ function buildSections(book: Book, known?: number): Section[] {
 		return usual;
 	}
 	// The other ways, one of which it went before. A drawn cover once had words.
-	const files = byFile();
-	const others = [withoutBareCover(book, files), files, found];
+	const files = book.byFile();
+	const headings = byHeadings(book);
+	const others = [
+		...(book.list.length <= headings.length ? [headings] : []),
+		withoutBareCover(book, book.chapters(true)),
+		withoutBareCover(book, files),
+		files,
+		found,
+	];
 	return (
 		others.find((sections) => sections.length === known) ??
 		(listed.length === known ? byList(book, listed) : usual)
 	);
 }
 
-function byList(book: Book, listed: Section[]): Section[] {
+/** Each heading, as for books without a list. A picture counts as well. */
+const byHeadings = (book: StoredBook): Section[] => {
+	const listed: Section[] = [];
+	const above: number[] = [];
+	for (let page = 0; page < book.pageCount; page++) {
+		for (const { kind, level = 1, inlines = [], anchors } of book.blocks(
+			page,
+		)) {
+			if (kind !== "heading") {
+				continue;
+			}
+			while (above.length > 0 && above[above.length - 1] >= level) {
+				above.pop();
+			}
+			// As it was: of several at one place, the last with a name has the text.
+			const title =
+				inlines.map(({ text, alt }) => text ?? (alt || "[image]")).join("") ||
+				"Untitled";
+			const href = `${book.hrefOf(page)}${anchors ? `#${anchors[0]}` : ""}`;
+			const start = book.resolve(href);
+			listed.push({ title, depth: above.length, href, start });
+			above.push(level);
+		}
+	}
+	return byList(book, listed);
+};
+
+function byList(book: StoredBook, listed: Section[]): Section[] {
 	const starts = listed
 		.flatMap((entry) => entry.start ?? [])
 		.sort(comparePositions);
-	const last: Position = { spineIndex: book.spine.length, blockIndex: 0 };
+	const last: Position = { spineIndex: book.pageCount, blockIndex: 0 };
 	const sections = listed.map((entry) => {
 		const { start } = entry;
 		return {
@@ -226,7 +247,7 @@ const hasWords = (blocks: Block[]) =>
 			block.table || inlinesOf(block).some((inline) => inline.text?.trim()),
 	);
 /** Words or a picture. The library shows the cover, so that doesn't count. */
-const hasContent = (book: Book, blocks: Block[]) => {
+const hasContent = (book: StoredBook, blocks: Block[]) => {
 	const pictures = blocks
 		.flatMap(inlinesOf)
 		.flatMap(({ kind, src }) => (kind === "image" && src ? [src] : []));
@@ -238,7 +259,7 @@ const hasContent = (book: Book, blocks: Block[]) => {
 };
 
 // A chapter with no words, such as the cover, is no chapter.
-const withoutBareCover = (book: Book, chapters: Section[]) => {
+const withoutBareCover = (book: StoredBook, chapters: Section[]) => {
 	const [first, ...others] = chapters;
 	const blocks = book.blocksInRange(BEGINNING, first.end as Position);
 	return others.length === 0 || hasWords(blocks)
@@ -257,7 +278,7 @@ type Pictures = {
 
 function convertInlines(
 	inlines: Inline[],
-	book: Book,
+	book: StoredBook,
 	pictures: Pictures,
 ): Inline[] {
 	return inlines.map((inline) => {
@@ -274,7 +295,11 @@ function convertInlines(
 	});
 }
 
-function convertBlock(block: Block, book: Book, pictures: Pictures): Block {
+function convertBlock(
+	block: Block,
+	book: StoredBook,
+	pictures: Pictures,
+): Block {
 	const { attrs: _, ...out } = block;
 	if (block.inlines)
 		out.inlines = convertInlines(block.inlines, book, pictures);
@@ -298,43 +323,42 @@ function convertBlock(block: Block, book: Book, pictures: Pictures): Block {
 }
 
 /** For a path that leads nowhere, when only one file in the book has the name. */
-const openByName = (book: Book, href: string) => {
+const openByName = (book: StoredBook, href: string) => {
 	const nameOf = (path: string) => path.split("/").pop()?.toLowerCase();
 	const [found, ...others] = book
-		.entryNames()
+		.fileNames()
 		.filter((entry) => nameOf(entry) === nameOf(href));
-	return found && others.length === 0 ? book.openResource(found) : undefined;
+	return found && others.length === 0 ? book.file(found) : undefined;
 };
 
 function ensureImage(
-	book: Book,
+	book: StoredBook,
 	href: string,
 	{ images, missing }: Pictures,
 ): void {
 	if (!href || images.has(href) || missing.has(href)) return;
-	const bytes = book.openResource(href) ?? openByName(book, href);
-	if (!bytes || bytes.length === 0) {
+	const { bytes, mediaType } = book.file(href) ?? openByName(book, href) ?? {};
+	if (!bytes?.length) {
 		missing.add(href);
 		return;
 	}
-	// contentType is inferred at save time (localBook.ts); width/height are
-	// not populated — the reader re-anchors after images load instead.
-	images.set(href, { href, bytes });
+	// width/height are not populated — the reader re-anchors after images load
+	// instead.
+	images.set(href, { href, bytes, contentType: mediaType });
 }
 
 // Shown wherever a parse error surfaces: the import queue, a re-download and
 // the reader. spine's own wording ("no spine content found") means nothing
 // to a reader.
-export const NO_READABLE_TEXT_MESSAGE =
-	"No readable text was found in this file.";
+export { NO_READABLE_TEXT_MESSAGE };
 
 // spine throws for a file with nothing readable in it. Translate that one case; every other error keeps
 // spine's message.
-function parseBook(bytes: Uint8Array): Book {
+function parseBook(bytes: Uint8Array): StoredBook {
 	try {
-		return parse(bytes, { blockAttributes: true });
+		return readBook(bytes);
 	} catch (err) {
-		if (isSpineError(err, "no_spine")) {
+		if (isSpineError(err, "no_text") || isSpineError(err, "not_a_book")) {
 			throw new Error(NO_READABLE_TEXT_MESSAGE);
 		}
 		throw err;
@@ -361,8 +385,8 @@ const byLinks = (sections: SectionBlocksPayload[]) => {
 				continue;
 			}
 			const links = (block.inlines ?? []).filter(
-				(inline: StoredInline) => inline.to && inline.text?.trim(),
-			) as StoredInline[];
+				(inline) => inline.to && inline.text?.trim(),
+			);
 			for (const { to, text = "" } of links) {
 				const [section, from] = to ?? [0, 0];
 				const parts = found.get(section) ?? [];
@@ -390,7 +414,7 @@ const byLinks = (sections: SectionBlocksPayload[]) => {
 
 /** What spine finds, where the list has one entry for several of them. */
 const bySpine = (
-	book: Book,
+	book: StoredBook,
 	sections: Section[],
 	placeOf: (at: Position) => [number, number] | undefined,
 ) => {
@@ -476,11 +500,11 @@ export function parseEpubToPayload(
 	});
 	const led = (inlines: Inline[]) => {
 		if (!inlines.some((inline) => inline.kind === "link")) return inlines;
-		return inlines.map((inline): StoredInline => {
+		return inlines.map((inline): Inline => {
 			if (inline.kind !== "link" || !inline.href) return inline;
 			const at = isExternalHref(inline.href)
 				? undefined
-				: book.resolveAnchor(inline.href);
+				: book.resolve(inline.href);
 			const to = at && placeOf(at);
 			return to ? { ...inline, to } : inline;
 		});
@@ -510,16 +534,16 @@ export function parseEpubToPayload(
 	return {
 		metadata: {
 			title: meta.title,
-			authors: meta.authors,
+			authors: meta.authors.map(({ name }) => name),
 			language: meta.language || undefined,
 			publisher: meta.publisher || undefined,
-			publishedAt: meta.date || undefined,
+			publishedAt: meta.published || undefined,
 			series: meta.series?.name || undefined,
-			seriesIndex: meta.series?.index || undefined,
-			subjects: meta.subjects.map((s) => s.value).filter(Boolean),
-			// The server still asks for a type, which spine now gives as scheme.
-			identifiers: meta.identifiers.map(({ id, scheme, value }) => ({
-				id,
+			seriesIndex: meta.series?.position || undefined,
+			subjects: [...meta.subjects],
+			// The server still asks for an id and a type, which spine doesn't have.
+			identifiers: meta.identifiers.map(({ scheme = "", value }) => ({
+				id: "",
 				scheme,
 				value,
 				type: "",
