@@ -61,7 +61,10 @@ export function buildEpub(
 		.join("");
 	const spine = pages.map(([id]) => `<itemref idref="${id}"/>`).join("");
 	const navList = list
-		.map(([id, heading]) => `<li><a href="${id}.xhtml">${heading}</a></li>`)
+		.map(([id, heading]) => {
+			const href = id.includes("#") ? id : `${id}.xhtml`;
+			return `<li><a href="${href}">${heading}</a></li>`;
+		})
 		.join("");
 
 	const files: Record<string, Uint8Array | [Uint8Array, { level: 0 }]> = {

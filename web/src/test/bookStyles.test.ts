@@ -1,6 +1,6 @@
-import type { Block, Book } from "@abfcode/spine";
 import { describe, expect, it } from "vitest";
 import { bookLayout } from "../lib/bookStyles";
+import type { Block, StoredBook } from "../lib/spineBook";
 
 const line = (name: string, style?: string): Block => ({
 	kind: "paragraph",
@@ -9,11 +9,11 @@ const line = (name: string, style?: string): Block => ({
 });
 const layouts = (css: string, blocks: Block[]) => {
 	const book = {
-		spine: [{}],
+		pageCount: 1,
 		blocks: () => blocks,
-		entryNames: () => ["style.css", "a.xhtml"],
-		openTextResource: () => css,
-	} as unknown as Book;
+		fileNames: () => ["style.css", "a.xhtml"],
+		source: () => css,
+	} as unknown as StoredBook;
 	const layoutOf = bookLayout(book);
 	return blocks.map((block, i) => layoutOf(block, blocks[i - 1]));
 };

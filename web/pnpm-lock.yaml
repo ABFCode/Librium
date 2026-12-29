@@ -14,8 +14,8 @@ importers:
   .:
     dependencies:
       '@abfcode/spine':
-        specifier: ^0.24.0
-        version: 0.24.0
+        specifier: ^0.28.0
+        version: 0.28.0
       '@convex-dev/better-auth':
         specifier: ^0.13.1
         version: 0.13.1(@standard-schema/spec@1.1.0)(better-auth@1.7.32(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@1.9.14)(vitest@5.1.2))(convex@1.52.0(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(typescript@7.1.2)
@@ -155,8 +155,8 @@ importers:
 
 packages:
 
-  '@abfcode/spine@0.24.0':
-    resolution: {integrity: sha512-MxqU6WDQMOpIpfJK1+Fmk9o55R5t1QrogpDlEP49dpE/qBxp+a603/lUIOks9t0EAZxgMFnJWsHiZeL1sv6Csw==}
+  '@abfcode/spine@0.28.0':
+    resolution: {integrity: sha512-HQlkK83vQ7YPiQI2frI5a+bSGeM76Jn0HjM4pFZYgtO2uJqlkuRFQo5Ccz+gzgLe+N5/XlHeXypKI71T31sh2w==}
     engines: {node: '>=24'}
 
   '@apideck/better-ajv-errors@0.3.7':
@@ -3832,9 +3832,7 @@ packages:
 
 snapshots:
 
-  '@abfcode/spine@0.24.0':
-    dependencies:
-      fflate: 0.8.4
+  '@abfcode/spine@0.28.0': {}
 
   '@apideck/better-ajv-errors@0.3.7(ajv@8.20.0)':
     dependencies:

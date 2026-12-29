@@ -1,4 +1,3 @@
-import { mediaTypeFromHref } from "@abfcode/spine";
 import type { parseEpubToPayload } from "./epub";
 
 type EpubPayload = ReturnType<typeof parseEpubToPayload>;
@@ -38,10 +37,10 @@ export function payloadToLocalBookInput(bookId: string, payload: EpubPayload) {
 			blocks: blocksBySection.get(s.orderIndex) ?? [],
 		})),
 		images: payload.images.map((img) => {
-			const ct =
-				img.contentType ||
-				mediaTypeFromHref(img.href) ||
-				"application/octet-stream";
+			// Browsers draw these only by the right type, which books often get wrong.
+			const ct = /\.svg$/i.test(img.href)
+				? "image/svg+xml"
+				: img.contentType || "application/octet-stream";
 			return {
 				href: img.href,
 				blob: new Blob([img.bytes], { type: ct }),

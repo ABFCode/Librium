@@ -1,4 +1,4 @@
-import type { Block, Inline } from "@abfcode/spine";
+import type { Block, Inline } from "./spineBook";
 
 // Some converters, and most sites with web novels, put a whole chapter in one
 // paragraph, with two line breaks where the next should begin. Others leave

@@ -8,7 +8,11 @@
 - **Back to a long Library much faster.** With 430 books on a slowed-down phone, coming back from a book after scrolling down took over 2 seconds, most of it frozen. Now it takes about a third of a second. Only the books that are needed are drawn at first, and the page is no longer styled twice. The phone's back button still leads to the exact place.
 - **The Library starts faster.** Covers get their address when they are shown, not hundreds of them at once.
 - **No freeze where the open book can't be drawn.** To find out whether a device is quick enough, Librium stopped the page until the graphics chip was done, for up to half a second on one that isn't, every time the page was opened. Now it stops for a few hundredths.
-- **@abfcode/spine 0.22 → 0.24.** Adding a book and reading it again after an update takes about 30% less time in Chrome and 22% less in Firefox. 951 books give exactly what they gave before. Books you already have are read again the next time you open them online.
+- **@abfcode/spine 0.22 → 0.28.** A new way of reading books, behind the same Library. Of 950 real books, 947 have exactly the chapters and paragraphs they had, so places, bookmarks and highlights stay where they are. Two have an empty line more after a title picture. In one, a page before the first chapter is no chapter of its own when it is added anew. Books you already have are read again the next time you open them online.
+  - Exporting a book takes about half the time, and what wasn't changed in it stays as it was.
+  - Adding a text file takes about a third less time. What stands before its first chapter is shown above that chapter, not as a chapter of its own. A text file that you added before this update is taken for a new book when you add it again.
+  - Reading a book in when it is added takes 10 to 20% longer than with 0.24. That happens once for each book, in the background.
+  - Links in books that only ran a script or led nowhere are plain text.
 - **Deploy note:** web only. Convex has nothing to deploy.
 
 ## 0.26.0 - 2026-12-27

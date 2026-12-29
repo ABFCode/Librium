@@ -1,10 +1,12 @@
-import { textToEpub } from "@abfcode/spine/text";
+import { bookFromText, decodeText } from "@abfcode/spine/text";
+import { writeEpub } from "@abfcode/spine/write";
+import { NO_READABLE_TEXT_MESSAGE } from "./noText";
 
-// Plain-text/markdown → EPUB bytes (spine ≥0.9 text ingestion). The output
-// rides the entire existing import pipeline unchanged — R2 backup, worker
-// parse, shelf, sync, export — so a .txt webnovel rip becomes a first-class
-// book. Chapter detection is spine's heuristic ruleset (Chapter N, roman,
-// CJK 第N章, markdown headings, ALL-CAPS runs…), biased to under-split.
+// Plain-text/markdown → EPUB bytes. The output rides the entire existing import
+// pipeline unchanged — R2 backup, worker parse, shelf, sync, export — so a .txt
+// webnovel rip becomes a first-class book. Chapter detection is spine's heuristic
+// ruleset (Chapter N, roman, CJK 第N章, markdown headings, ALL-CAPS runs…), biased
+// to under-split.
 
 const stripExtension = (name: string) =>
 	name.replace(/\.(txt|md|markdown)$/i, "");
@@ -13,13 +15,18 @@ export function convertTextToEpub(
 	bytes: Uint8Array,
 	fileName: string,
 ): Uint8Array<ArrayBuffer> {
-	return textToEpub([{ name: stripExtension(fileName), bytes }], {
-		// Gutenberg START/END banners are common in rips; stripping is guarded
-		// (data-loss check + warnings) so enabling it is safe.
-		stripBoilerplate: true,
-		// The guard's warnings must be visible somewhere — a silently-dropped
-		// data-loss warning would defeat the point of having one.
-		onWarning: (warning) =>
-			console.warn("[librium] text import warning:", { fileName, warning }),
+	const { text, problems } = decodeText(bytes);
+	if (!text.trim()) {
+		throw new Error(NO_READABLE_TEXT_MESSAGE);
+	}
+	const made = bookFromText([{ name: stripExtension(fileName), text }], {
+		// Gutenberg START/END banners are common in rips.
+		removeGutenbergNotes: true,
 	});
+	const written = writeEpub(made);
+	// Text that was lost must be visible somewhere.
+	for (const problem of [...problems, ...written.problems]) {
+		console.warn("[librium] text import warning:", { fileName, problem });
+	}
+	return written.bytes;
 }

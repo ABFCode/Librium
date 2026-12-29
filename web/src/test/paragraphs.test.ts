@@ -1,8 +1,8 @@
-import type { Block, Inline } from "@abfcode/spine";
 import { describe, expect, it } from "vitest";
 import { isOrnament, readBlankLines } from "../lib/blankLines";
 import type { BlockPayload } from "../lib/blockText";
 import { inParagraphs } from "../lib/paragraphs";
+import type { Block, Inline } from "../lib/spineBook";
 
 const text = (value: string): Inline => ({ kind: "text", text: value });
 const paragraph = (...inlines: Inline[]): Block => ({
