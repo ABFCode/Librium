@@ -65,6 +65,7 @@ if (typeof window !== "undefined") {
 export class SyncPushQueue {
 	private tail: Promise<void> = Promise.resolve();
 	private generation = 0;
+	private pending = new Map<string, { pass: SyncPushPass }>();
 	private inFlightSince: number | null = null;
 	private stallTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -88,6 +89,7 @@ export class SyncPushQueue {
 
 	private abandon(): void {
 		this.generation += 1;
+		this.pending.clear();
 		this.tail = Promise.resolve();
 		this.inFlightSince = null;
 		this.clearStallTimer();
@@ -122,7 +124,10 @@ export class SyncPushQueue {
 		}, this.stallTimeoutMs);
 	}
 
-	schedule(pass: SyncPushPass): void {
+	// Only supply a scope for a full snapshot of outstanding work. Each
+	// acknowledgement can wake the same observer. Keep one follow-up with
+	// its latest snapshot instead of replaying every shorter list of edits.
+	schedule(pass: SyncPushPass, scope?: string): void {
 		if (this.isStalled()) {
 			this.abandon();
 		} else if (this.inFlightSince !== null && !apparentlyOnline()) {
@@ -130,12 +135,22 @@ export class SyncPushQueue {
 			// time toward the stall.
 			this.inFlightSince = Date.now();
 		}
+		const task = { pass };
+		if (scope !== undefined) {
+			const queued = this.pending.get(scope);
+			if (queued) {
+				queued.pass = pass;
+				return;
+			}
+			this.pending.set(scope, task);
+		}
 		const gen = this.generation;
 		this.tail = this.tail
 			.then(async () => {
 				if (gen !== this.generation) {
 					return;
 				}
+				if (scope !== undefined) this.pending.delete(scope);
 				this.inFlightSince = Date.now();
 				this.armStallTimer();
 				const heartbeat = () => {
@@ -146,7 +161,7 @@ export class SyncPushQueue {
 					return true;
 				};
 				try {
-					await pass(heartbeat);
+					await task.pass(heartbeat);
 				} finally {
 					if (gen === this.generation) {
 						this.inFlightSince = null;

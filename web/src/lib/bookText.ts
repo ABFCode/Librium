@@ -1,6 +1,6 @@
 import { type BlockPayload, blockToText } from "./blockText";
 import type { Chapter } from "./chapters";
-import { db } from "./db";
+import { db, type LocalProgress } from "./db";
 import { shareRead } from "./progress";
 import type { Cleaner } from "./textRules";
 
@@ -33,15 +33,21 @@ export const readBook = async (
 	cleaner?: Cleaner,
 ) => {
 	const all = [...new Set(chapters.map(({ orderIndex }) => orderIndex))];
+	const table = db.sections;
 	for (let from = 0; from < all.length; from += size) {
-		const sections = await db.sections.bulkGet(
-			all
-				.slice(from, from + size)
-				.map((orderIndex): [string, number] => [bookId, orderIndex]),
-		);
+		const ids = all.slice(from, from + size);
+		// Most batches are consecutive. Read them in one bounded getAll
+		// and preserve slots for sections missing from the device.
+		const sections = ids.every((id, i) => id === ids[0] + i)
+			? await table
+					.where(":id")
+					.between([bookId, ids[0]], [bookId, ids[ids.length - 1]], true, true)
+					.toArray()
+			: await table.bulkGet(ids.map((id): [string, number] => [bookId, id]));
+		const byId = new Map(sections.map((row) => [row?.orderIndex, row]));
 		const goOn = onPart(
-			sections.map((section) => {
-				const blocks = (section?.blocks ?? []) as BlockPayload[];
+			ids.map((id) => {
+				const blocks = (byId.get(id)?.blocks ?? []) as BlockPayload[];
 				return (cleaner?.blocks(blocks) ?? blocks).map(blockToText);
 			}),
 		);
@@ -54,8 +60,9 @@ export const readBook = async (
 
 /** Once for each book, some time after it was opened: how long its chapters are. */
 export const countChapters = async (bookId: string) => {
-	const contents = await db.contents.get(bookId);
-	if (!contents || contents.words) {
+	const database = db;
+	const contents = await database.contents.get(bookId);
+	if (database !== db || !contents || contents.words) {
 		return;
 	}
 	// By section, and in that by block: a chapter can be a part of one.
@@ -69,7 +76,7 @@ export const countChapters = async (bookId: string) => {
 			.slice(from, to)
 			.reduce((sum, count) => sum + count, 0),
 	);
-	await db.contents
+	await database.contents
 		.where("bookId")
 		.equals(bookId)
 		.modify((row) => {
@@ -82,27 +89,50 @@ export const countChapters = async (bookId: string) => {
 
 /** How much of the text was read, for places saved before that was known. */
 export const addShares = async (bookId?: string) => {
-	const rows = await (bookId
-		? db.progress.where("bookId").equals(bookId)
-		: db.progress
-	)
-		.filter((row) => row.bookFraction === undefined)
-		.toArray();
-	for (const place of rows) {
-		await countChapters(place.bookId);
-		const contents = await db.contents.get(place.bookId);
-		if (!contents?.words) {
-			continue;
+	const database = db;
+	const rows = bookId
+		? await database.progress.where("bookId").equals(bookId).toArray()
+		: await database.progress.toArray();
+	const pending = rows.filter((row) => row.bookFraction === undefined);
+	// A contents row may itself contain thousands of chapters. Keep only
+	// a batch in memory, and count unmeasured books one at a time.
+	for (let start = 0; start < pending.length; start += 50) {
+		const batch = pending.slice(start, start + 50);
+		const books = await database.contents.bulkGet(
+			batch.map((row) => row.bookId),
+		);
+		const shares = new Map<string, number>();
+		for (const [i, place] of batch.entries()) {
+			let contents = books[i];
+			if (!contents) continue;
+			if (!contents.words) {
+				if (database !== db) return;
+				await countChapters(place.bookId);
+				contents = await database.contents.get(place.bookId);
+			}
+			if (contents?.words)
+				shares.set(
+					place.bookId,
+					shareRead(contents.chapters, contents.words, place),
+				);
 		}
-		const share = shareRead(contents.chapters, contents.words, place);
-		await db.progress
-			.where("bookId")
-			.equals(place.bookId)
-			.modify((row) => {
-				// Not if someone read on in the meantime.
-				if (row.editedAt === place.editedAt) {
-					row.bookFraction ??= share;
-				}
-			});
+		if (!shares.size) continue;
+		await database.transaction("rw", database.progress, async () => {
+			const live = await database.progress.bulkGet(
+				batch.map((row) => row.bookId),
+			);
+			const updates: LocalProgress[] = [];
+			for (const [i, row] of live.entries()) {
+				if (
+					!row ||
+					row.bookFraction !== undefined ||
+					row.editedAt !== batch[i].editedAt
+				)
+					continue;
+				const bookFraction = shares.get(row.bookId);
+				if (bookFraction !== undefined) updates.push({ ...row, bookFraction });
+			}
+			if (updates.length) await database.progress.bulkPut(updates);
+		});
 	}
 };

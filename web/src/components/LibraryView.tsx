@@ -34,6 +34,7 @@ import {
 	type LocalBook,
 	migrateLegacyDataForUser,
 	purgeOrphanedContent,
+	removeDownloads,
 	removeLocalContent,
 } from "../lib/db";
 import { rewriteEpubForExport } from "../lib/exportEpub";
@@ -267,13 +268,10 @@ export function Library() {
 		}
 		setError(null);
 		setBulkStatus("Removing downloads…");
-		for (const book of targets) {
-			try {
-				await removeLocalContent(book._id, libraryDb);
-			} catch {
-				// Continue; the reconcile pass can retry later.
-			}
-		}
+		await removeDownloads(
+			targets.map((book) => book._id),
+			libraryDb,
+		);
 		setBulkStatus(null);
 	};
 

@@ -3,6 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
+import { mergeBookmarks } from "../lib/mergeRows";
 import { sendBookmark } from "../lib/sendWaiting";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
@@ -59,81 +60,9 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		if (!remote || localAll === undefined) {
 			return;
 		}
-		void (async () => {
-			const byConvexId = new Map(
-				localAll.flatMap((l) => (l.convexId ? [[l.convexId, l] as const] : [])),
-			);
-			const byClientKey = new Map(localAll.map((l) => [l.clientKey, l]));
-			for (const r of remote) {
-				const local =
-					byConvexId.get(r._id as string) ??
-					(r.clientKey ? byClientKey.get(r.clientKey) : undefined);
-				try {
-					if (r.deletedAt) {
-						// Deleted on the server. The row stays here as deleted: another
-						// tab that hasn't heard of it would bring back a missing one.
-						if (local && (!local.deletedAt || local.dirty)) {
-							await syncDb.bookmarks.update(local.clientKey, {
-								deletedAt: r.deletedAt,
-								dirty: 0,
-							});
-						}
-						continue;
-					}
-					if (!local) {
-						// Fails if another tab was faster, and may have changed it since.
-						await syncDb.bookmarks.add({
-							clientKey: r.clientKey ?? `remote:${r._id}`,
-							bookId,
-							sectionIndex: r.sectionIndex,
-							blockIndex: r.blockIndex,
-							offset: r.offset,
-							label: r.label ?? undefined,
-							createdAt: r.createdAt,
-							dirty: 0,
-							convexId: r._id as string,
-							labelServerTime: r.labelUpdatedAt,
-						});
-						continue;
-					}
-					if (!local.convexId) {
-						// Our offline create landed (matched by clientKey) — record the
-						// id; keep dirty if a delete or rename is still pending for it.
-						await syncDb.bookmarks
-							.where("clientKey")
-							.equals(local.clientKey)
-							.modify((row) => {
-								row.convexId = r._id as string;
-								if (!row.deletedAt && !row.renameKey) {
-									row.dirty = 0;
-								}
-							});
-						continue;
-					}
-					const labelServerTime = r.labelUpdatedAt ?? 0;
-					if (!local.dirty && labelServerTime > (local.labelServerTime ?? 0)) {
-						// Renamed on another device. Checked again on the live row, for
-						// a rename here since the snapshot. An older list than the label
-						// we already have changes nothing.
-						await syncDb.bookmarks
-							.where("clientKey")
-							.equals(local.clientKey)
-							.modify((row) => {
-								if (
-									row.dirty ||
-									labelServerTime <= (row.labelServerTime ?? 0)
-								) {
-									return;
-								}
-								row.label = r.label;
-								row.labelServerTime = labelServerTime;
-							});
-					}
-				} catch {
-					// IndexedDB hiccup — retried on the next merge.
-				}
-			}
-		})();
+		void mergeBookmarks(syncDb, remote, localAll, bookId).catch(() => {
+			// Retried on the next merge.
+		});
 	}, [remote, localAll, bookId]);
 
 	// Push dirty rows (fires on edit and on reconnect). SyncPushQueue
@@ -174,7 +103,7 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 				}
 			}
 		};
-		pushQueue.schedule(pushPass);
+		pushQueue.schedule(pushPass, bookId);
 	}, [
 		canQuery,
 		localAll,

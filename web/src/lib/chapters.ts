@@ -103,10 +103,29 @@ export const openable = (chapters: Chapter[], index: number): number =>
 			index)
 		: index;
 
-const rangeAt = (chapters: Chapter[], section: number, block: number) =>
-	chapters.findLastIndex(
-		({ orderIndex, from = 0 }) => orderIndex === section && from <= block,
-	);
+// asChapters emits sections in order, then parts in block order. Take
+// the last equal start so a name-only entry yields to its first part.
+export const pastChapter = (
+	chapters: Chapter[],
+	section: number,
+	block = Infinity,
+) => {
+	let lo = 0;
+	let hi = chapters.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		const { orderIndex, from = 0 } = chapters[mid];
+		if (orderIndex < section || (orderIndex === section && from <= block))
+			lo = mid + 1;
+		else hi = mid;
+	}
+	return lo;
+};
+
+const rangeAt = (chapters: Chapter[], section: number, block: number) => {
+	const index = pastChapter(chapters, section, block) - 1;
+	return chapters[index]?.orderIndex === section ? index : -1;
+};
 
 /** About which block that share of a section is. 0 when nobody counted them. */
 export const blockAtShare = (
@@ -114,7 +133,7 @@ export const blockAtShare = (
 	section: number,
 	share: number,
 ) => {
-	const last = chapters.findLast(({ orderIndex }) => orderIndex === section);
+	const last = chapters[rangeAt(chapters, section, Infinity)];
 	return Math.floor((last?.to ?? 0) * share);
 };
 

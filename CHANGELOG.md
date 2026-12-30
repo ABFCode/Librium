@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.27.1 - 2026-12-30
+- **Less work after reading offline.** As each change reaches the server, Librium keeps the latest list of changes still waiting. In a local Chromium test with immediate server replies, sending 150 highlights and finishing the remaining checks took about a quarter of a second, down from four seconds.
+- **Faster sync on a new device.** Bookmarks, highlights, corrections, collections and the books on each shelf are saved in batches. Librium checks for edits made in another tab before saving.
+- **Faster Library updates.** Covers that arrive together are saved together. Removing several downloads and filling in missing reading percentages also take fewer trips to the device database.
+- **Less work in long books.** The reader reuses chapter lengths to calculate progress, finds chapters faster and loads consecutive sections together for search. When a highlight moves, it looks near the original paragraph first.
+- **Faster imports for some EPUBs.** When one file holds thousands of chapters, Librium now finds their boundaries in one pass through the sorted list. It also builds a single filename index to look up pictures with broken paths. Books already on the device keep their saved places and need no new download.
+- **Deploy note:** web only. Convex has nothing to deploy.
+
 ## 0.27.0 - 2026-12-30
 - **Large Libraries sync faster.** Librium saves new books and reading statuses in batches, skips unchanged statuses, and looks up pending edits directly. In a local Chromium test, saving the details of 500 new books took 24 ms, down from 380 ms. Saving 500 new reading statuses took 30 ms, down from 383 ms.
 - **Organize books in bulk.** Changing reading status or putting a selection on a shelf now saves the whole selection together. Adding 500 books to a shelf took 32 ms in the same test, down from 277 ms.

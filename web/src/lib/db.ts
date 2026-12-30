@@ -569,27 +569,48 @@ export async function chaptersOf(
 	bookId: string,
 	targetDb: LibriumDatabase = db,
 ): Promise<Chapter[]> {
+	return (await contentsOf(bookId, targetDb)).chapters;
+}
+
+export async function contentsOf(
+	bookId: string,
+	targetDb: LibriumDatabase = db,
+	keepLegacy = false,
+): Promise<LocalContents> {
 	const contents = await targetDb.contents.get(bookId);
-	if (contents) {
-		return contents.chapters;
-	}
+	if (contents) return contents;
 	// Books from before there was a table for them.
 	const sections = await targetDb.sections
 		.where("bookId")
 		.equals(bookId)
 		.sortBy("orderIndex");
-	return asChapters(sections);
+	const chapters = asChapters(sections);
+	if (keepLegacy && chapters.length)
+		void keepChapters(bookId, chapters, targetDb).catch(() => {});
+	return { bookId, chapters };
 }
 
 /** Once for a book from before: from then on its text is left alone. */
-export async function keepChapters(bookId: string, chapters: Chapter[]) {
-	await db.transaction("rw", db.sections, db.contents, async () => {
-		const count = await db.sections.where("bookId").equals(bookId).count();
-		const sections = new Set(chapters.map(({ orderIndex }) => orderIndex));
-		if (count === sections.size && !(await db.contents.get(bookId))) {
-			await db.contents.put({ bookId, chapters });
-		}
-	});
+export async function keepChapters(
+	bookId: string,
+	chapters: Chapter[],
+	database: LibriumDatabase = db,
+) {
+	await database.transaction(
+		"rw",
+		database.sections,
+		database.contents,
+		async () => {
+			const count = await database.sections
+				.where("bookId")
+				.equals(bookId)
+				.count();
+			const sections = new Set(chapters.map(({ orderIndex }) => orderIndex));
+			if (count === sections.size && !(await database.contents.get(bookId))) {
+				await database.contents.put({ bookId, chapters });
+			}
+		},
+	);
 }
 
 export async function getLocalBlocks(
@@ -603,23 +624,43 @@ export async function getLocalBlocks(
 // Remove this device's *content cache* for a book (sections + images) while
 // keeping the shelf row (title/cover), progress, and bookmarks — the book
 // stays in the library everywhere and re-seeds from R2 on demand.
-export async function removeLocalContent(
+export function removeLocalContent(
 	bookId: string,
 	targetDb: LibriumDatabase = db,
 ) {
-	await targetDb.transaction(
+	return removeBatch([bookId], targetDb);
+}
+
+async function removeBatch(bookIds: string[], database: LibriumDatabase) {
+	await database.transaction(
 		"rw",
-		[targetDb.books, targetDb.sections, targetDb.images, targetDb.contents],
+		[database.books, database.sections, database.images, database.contents],
 		async () => {
-			await clearSectionRows(targetDb, bookId);
-			await targetDb.contents.delete(bookId);
+			await Promise.all(bookIds.map((id) => clearSectionRows(database, id)));
+			await database.contents.bulkDelete(bookIds);
 			// parserVersion doubles as the "content is on this device" marker.
-			await targetDb.books
-				.where("bookId")
-				.equals(bookId)
-				.modify({ parserVersion: "" });
+			await database.books.bulkUpdate(
+				bookIds.map((key) => ({ key, changes: { parserVersion: "" } })),
+			);
 		},
 	);
+}
+
+// Bound the write lock for large selections. If one book fails, still
+// remove the others, just as for individual removals.
+export async function removeDownloads(
+	bookIds: string[],
+	database: LibriumDatabase,
+) {
+	for (let start = 0; start < bookIds.length; start += 50) {
+		const batch = bookIds.slice(start, start + 50);
+		try {
+			await removeBatch(batch, database);
+		} catch {
+			for (const id of batch)
+				await removeLocalContent(id, database).catch(() => {});
+		}
+	}
 }
 
 // Delete content rows whose book no longer has a shelf row — a safety net

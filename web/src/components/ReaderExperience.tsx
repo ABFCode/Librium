@@ -46,6 +46,7 @@ import {
 } from "../lib/chapters";
 import {
 	chaptersOf,
+	contentsOf,
 	db,
 	deleteLocalBook,
 	getLocalBlocks,
@@ -65,7 +66,7 @@ import { markText } from "../lib/markText";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
 import { pickBook, sawChapter } from "../lib/openBook/picked";
 import { rememberOpenBook } from "../lib/openBook/picture";
-import { shareRead } from "../lib/progress";
+import { progressAt } from "../lib/progress";
 import {
 	type Anchor,
 	anchorOffset,
@@ -214,19 +215,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	}, [canQuery, remoteBook, bookId, navigate]);
 
 	// The text always comes from this device. See useBookSeed for how it gets here.
-	const ownChapters = useLiveQuery(
-		() => chaptersOf(bookId),
+	const contents = useLiveQuery(
+		() => contentsOf(bookId),
 		[bookId],
-		start?.chapters,
+		start
+			? { bookId, chapters: start.chapters, words: start.words }
+			: undefined,
 	);
+	const ownChapters = contents?.chapters;
+	const words = contents?.words;
 	const localBook = useLiveQuery(
 		() => db.books.get(bookId),
 		[bookId],
 		start?.book,
-	);
-	const words = useLiveQuery(
-		async () => (await db.contents.get(bookId))?.words,
-		[bookId],
 	);
 	// Corrections, such as a name that was translated wrong. They change what is
 	// shown and nothing else: all places count in the book's own text.
@@ -329,10 +330,13 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		return () => window.clearTimeout(timer);
 	}, [bookId, chapters]);
 	/** How much of the book that is. Not known before its words were counted. */
-	const shareAt = (sectionIndex: number, sectionFraction = 0) =>
-		chapters && words?.length === chapters.length
-			? shareRead(chapters, words, { sectionIndex, sectionFraction })
-			: undefined;
+	const shareAt = useMemo(
+		() =>
+			chapters && words?.length === chapters.length
+				? progressAt(chapters, words)
+				: () => undefined,
+		[chapters, words],
+	);
 
 	// ── The look ───────────────────────────────────────────────────────────
 	const [isLookOpen, setIsLookOpen] = useState(false);
@@ -384,8 +388,10 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// The same, also while the list of chapters is being replaced.
 	const goal = useRef(active);
 	goal.current = active ?? goal.current;
-	const shownIndex =
-		sections?.findIndex((section) => section._id === shownId) ?? -1;
+	const shownIndex = useMemo(
+		() => sections?.findIndex((section) => section._id === shownId) ?? -1,
+		[sections, shownId],
+	);
 	const shownTitle = sections?.[shownIndex]?.title;
 	const ownBlocks = text?.blocks ?? NO_BLOCKS;
 	const blocks = useMemo(() => cleaner.blocks(ownBlocks), [ownBlocks, cleaner]);
