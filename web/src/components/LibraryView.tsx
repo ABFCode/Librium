@@ -445,7 +445,9 @@ export function Library() {
 	const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
 	// Local-first explicit reading status (LWW sync).
-	const { statusByBookId, setStatus } = useStatusSync({ canQuery });
+	const { statusByBookId, setStatus, setStatuses } = useStatusSync({
+		canQuery,
+	});
 
 	// Local-first collections (tombstone sync).
 	const {
@@ -1118,9 +1120,7 @@ export function Library() {
 											className="menu-item"
 											onClick={() => {
 												setIsMarkMenuOpen(false);
-												for (const id of selectedIds) {
-													void setStatus(id, option.key);
-												}
+												void setStatuses([...selectedIds], option.key);
 											}}
 										>
 											{option.label}

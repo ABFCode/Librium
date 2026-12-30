@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
 import { useKeptTable, useLastAnswer } from "../lib/keep";
+import { mergeStatuses } from "../lib/librarySync";
 import { sendStatus } from "../lib/sendWaiting";
 import type { ReadingStatus } from "../lib/status";
 import { useSyncPushQueue } from "./useSyncPushQueue";
@@ -38,7 +39,7 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 	// adoptions rewrite an unchanged status — harmless, and it keeps the exact
 	// pull-ordering rule progress sync uses.
 	//
-	// Each row's check+write runs in one transaction against the LIVE row, and
+	// Each batch rechecks all pending rows in one write transaction, and
 	// passes serialize on a queue — a setStatus (dirty:1) landing mid-pass must
 	// not be clobbered back to dirty:0 by a decision made from a stale snapshot.
 	const mergeQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -46,38 +47,7 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 		if (!remote || !local) {
 			return;
 		}
-		const entries = remote.map((entry) => ({
-			bookId: entry.bookId,
-			status: entry.status,
-			statusUpdatedAt: entry.statusUpdatedAt,
-		}));
-		const mergePass = async () => {
-			for (const entry of entries) {
-				await syncDb.transaction("rw", syncDb.bookStatus, async () => {
-					const live = await syncDb.bookStatus.get(entry.bookId);
-					// Unpushed local edit — never overwrite it.
-					if (live?.dirty) {
-						return;
-					}
-					if (live && entry.statusUpdatedAt <= (live.syncedServerTime ?? 0)) {
-						return;
-					}
-					// No row + no explicit status = nothing to record; keeps the table
-					// sparse. (A remote *clear* still lands because the stale explicit
-					// value exists as a local row.)
-					if (!live && entry.status === null) {
-						return;
-					}
-					await syncDb.bookStatus.put({
-						bookId: entry.bookId,
-						status: entry.status,
-						editedAt: entry.statusUpdatedAt,
-						dirty: 0,
-						syncedServerTime: entry.statusUpdatedAt,
-					});
-				});
-			}
-		};
+		const mergePass = () => mergeStatuses(syncDb, remote, local);
 		mergeQueueRef.current = mergeQueueRef.current.then(mergePass).catch(() => {
 			// IndexedDB unavailable — the in-memory view below still works.
 		});
@@ -98,7 +68,8 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 		}
 		const pushPass = async (heartbeat: () => boolean) => {
 			const dirtyRows = await syncDb.bookStatus
-				.filter((row) => row.dirty === 1)
+				.where("dirty")
+				.equals(1)
 				.primaryKeys();
 			for (const bookId of dirtyRows) {
 				// An abandoned pass must not replay its stale snapshot against
@@ -148,30 +119,42 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 		return map;
 	}, [shown, local]);
 
-	const setStatus = useCallback(
-		async (bookId: string, status: ReadingStatus | null) => {
+	const remoteVersions = useMemo(
+		() =>
+			new Map<string, number>(
+				remote?.map((entry) => [entry.bookId, entry.statusUpdatedAt]),
+			),
+		[remote],
+	);
+	const setStatuses = useCallback(
+		async (bookIds: string[], status: ReadingStatus | null) => {
 			try {
-				const existing = await syncDb.bookStatus.get(bookId);
-				const remoteVersion = remote?.find(
-					(entry) => entry.bookId === bookId,
-				)?.statusUpdatedAt;
-				await syncDb.bookStatus.put({
-					bookId,
-					status,
-					editedAt: Math.max(Date.now(), (existing?.editedAt ?? 0) + 1),
-					dirty: 1,
-					// Concrete floor of 0 when nothing is known: an undefined base
-					// bypasses the server's stale-write guard and would clobber a
-					// newer status set on another device. remoteVersion still seeds
-					// the base when this device has observed the server's version.
-					syncedServerTime: existing?.syncedServerTime ?? remoteVersion ?? 0,
+				await syncDb.transaction("rw", syncDb.bookStatus, async () => {
+					const existing = await syncDb.bookStatus.bulkGet(bookIds);
+					await syncDb.bookStatus.bulkPut(
+						bookIds.map((bookId, i) => ({
+							bookId,
+							status,
+							editedAt: Math.max(Date.now(), (existing[i]?.editedAt ?? 0) + 1),
+							dirty: 1 as const,
+							// Missing bases bypass stale-write rejection. Use a concrete floor.
+							syncedServerTime:
+								existing[i]?.syncedServerTime ??
+								remoteVersions.get(bookId) ??
+								0,
+						})),
+					);
 				});
 			} catch {
 				// IndexedDB unavailable — nothing durable to write.
 			}
 		},
-		[remote],
+		[remoteVersions],
 	);
-
-	return { statusByBookId, setStatus };
+	const setStatus = useCallback(
+		(bookId: string, status: ReadingStatus | null) =>
+			setStatuses([bookId], status),
+		[setStatuses],
+	);
+	return { statusByBookId, setStatus, setStatuses };
 }

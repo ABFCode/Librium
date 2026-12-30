@@ -338,7 +338,27 @@ class LibriumDB extends Dexie {
 		this.version(11).stores({
 			highlights: "clientKey, bookId",
 		});
+		this.version(12).stores({
+			bookStatus: "bookId, dirty",
+			collections: "clientKey, dirty",
+			collectionBooks: "clientKey, collectionKey, bookId, dirty",
+			bookmarks: "clientKey, bookId, dirty, [bookId+dirty]",
+			highlights: "clientKey, bookId, dirty",
+		});
 	}
+}
+
+// Both primary keys start with bookId. IndexedDB can delete each range
+// directly instead of walking the secondary index record by record.
+async function clearSectionRows(database: LibriumDatabase, bookId: string) {
+	await database.sections
+		.where(":id")
+		.between([bookId, Dexie.minKey], [bookId, Dexie.maxKey])
+		.delete();
+	await database.images
+		.where(":id")
+		.between([bookId, Dexie.minKey], [bookId, Dexie.maxKey])
+		.delete();
 }
 
 export type LibriumDatabase = LibriumDB;
@@ -530,8 +550,7 @@ async function saveBook(
 			});
 			// All of it at once, or not at all: it may be open, and an earlier copy can
 			// have had other chapters.
-			await targetDb.sections.where("bookId").equals(bookId).delete();
-			await targetDb.images.where("bookId").equals(bookId).delete();
+			await clearSectionRows(targetDb, bookId);
 			await targetDb.sections.bulkPut(
 				input.sections.map((s) => ({ bookId, ...s })),
 			);
@@ -592,8 +611,7 @@ export async function removeLocalContent(
 		"rw",
 		[targetDb.books, targetDb.sections, targetDb.images, targetDb.contents],
 		async () => {
-			await targetDb.sections.where("bookId").equals(bookId).delete();
-			await targetDb.images.where("bookId").equals(bookId).delete();
+			await clearSectionRows(targetDb, bookId);
 			await targetDb.contents.delete(bookId);
 			// parserVersion doubles as the "content is on this device" marker.
 			await targetDb.books
@@ -625,8 +643,7 @@ export async function purgeOrphanedContent(targetDb: LibriumDatabase = db) {
 				.uniqueKeys()) as string[];
 			for (const bookId of new Set([...sectionOwners, ...imageOwners])) {
 				if (!known.has(bookId)) {
-					await targetDb.sections.where("bookId").equals(bookId).delete();
-					await targetDb.images.where("bookId").equals(bookId).delete();
+					await clearSectionRows(targetDb, bookId);
 					await targetDb.contents.delete(bookId);
 				}
 			}
@@ -658,8 +675,7 @@ export async function deleteLocalBook(
 		],
 		async () => {
 			await targetDb.books.delete(bookId);
-			await targetDb.sections.where("bookId").equals(bookId).delete();
-			await targetDb.images.where("bookId").equals(bookId).delete();
+			await clearSectionRows(targetDb, bookId);
 			await targetDb.progress.delete(bookId);
 			await targetDb.bookmarks.where("bookId").equals(bookId).delete();
 			await targetDb.bookStatus.delete(bookId);
