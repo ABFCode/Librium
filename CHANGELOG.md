@@ -8,10 +8,13 @@
 - **Back to a long Library much faster.** With 430 books on a slowed-down phone, coming back from a book after scrolling down took over 2 seconds, most of it frozen. Now it takes about a third of a second. Only the books that are needed are drawn at first, and the page is no longer styled twice. The phone's back button still leads to the exact place.
 - **The Library starts faster.** Covers get their address when they are shown, not hundreds of them at once.
 - **No freeze where the open book can't be drawn.** To find out whether a device is quick enough, Librium stopped the page until the graphics chip was done, for up to half a second on one that isn't, every time the page was opened. Now it stops for a few hundredths.
-- **@abfcode/spine 0.22 → 0.28.** A new way of reading books, behind the same Library. Of 950 real books, 947 have exactly the chapters and paragraphs they had, so places, bookmarks and highlights stay where they are. Two have an empty line more after a title picture. In one, a page before the first chapter is no chapter of its own when it is added anew. Books you already have are read again the next time you open them online.
-  - Exporting a book takes about half the time, and what wasn't changed in it stays as it was.
-  - Adding a text file takes about a third less time. What stands before its first chapter is shown above that chapter, not as a chapter of its own. A text file that you added before this update is taken for a new book when you add it again.
-  - Reading a book in when it is added takes 10 to 20% longer than with 0.24. That happens once for each book, in the background.
+- **Less work while scrolling through long chapters.** The reader keeps track of the paragraphs on screen and uses that list for reading progress, highlights, selections and read-aloud. In a Chromium test with 1,000 paragraphs, 100 checks of the top and bottom reading positions took 1.1 ms, down from 4.8 ms.
+- **@abfcode/spine 0.22 → 0.30.** Librium now asks Spine which file contains each chapter opening. On a test book with 3,000 short chapters, this cut parsing time from 195 ms to 94 ms.
+  - Across 950 books, section and block counts matched 0.28. In one book, text between list items lost an extra bullet. Compared with 0.24, two books still have an extra blank line after a title picture, which can move a saved place by a paragraph. In one other book, a page before the first chapter is a separate section only if the book was added before the update.
+  - Books already on the device are read again the next time you open them online. Librium checks new imports for missing pages. If a book was already missing pages when you added it, you can still read the backup when it matches the original upload.
+  - In the 0.28 migration tests against 0.24, exporting took about half the time and converting text files took about a third less. Parsing EPUBs took 10–20% longer in those tests.
+  - Exporting keeps untouched files as they were. Books with several descriptions now need only one pass to replace them.
+  - When adding a text file, what comes before the first chapter appears above it. A text file added before the update counts as a new book when added again.
   - Links in books that only ran a script or led nowhere are plain text.
 - **Deploy note:** web only. Convex has nothing to deploy.
 

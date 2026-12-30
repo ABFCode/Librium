@@ -27,8 +27,36 @@ export type TextRange = {
 const isPaged = (container: HTMLElement) =>
 	container.dataset.layout === "pages";
 
-const blocksOf = (container: HTMLElement) =>
-	Array.from(container.querySelectorAll<HTMLElement>("[data-chunk-index]"));
+// React changes the rendered slice as we scroll. Cache the elements in reading
+// order, never their text or geometry (fonts and images can still move them).
+const rendered = new WeakMap<
+	HTMLElement,
+	{ blocks: readonly HTMLElement[]; observer: MutationObserver }
+>();
+
+export const blocksOf = (container: HTMLElement): readonly HTMLElement[] => {
+	const cached = rendered.get(container);
+	// A layout effect can run before mutation callbacks are delivered.
+	if (cached && !cached.observer.takeRecords().length) {
+		return cached.blocks;
+	}
+	const blocks = Array.from(
+		container.querySelectorAll<HTMLElement>("[data-chunk-index]"),
+	);
+	const observer =
+		cached?.observer ??
+		new MutationObserver(() => {
+			observer.disconnect();
+			rendered.delete(container);
+		});
+	observer.observe(container, {
+		childList: true,
+		subtree: true,
+		attributeFilter: ["data-chunk-index"],
+	});
+	rendered.set(container, { blocks, observer });
+	return blocks;
+};
 
 const indexOf = (block: HTMLElement) => Number(block.dataset.chunkIndex ?? 0);
 
@@ -67,7 +95,7 @@ const piecesOf = (container: HTMLElement, block: HTMLElement) => {
 
 /** The first block that is not over yet. They are in order. */
 const firstOpen = <Block>(
-	blocks: Block[],
+	blocks: readonly Block[],
 	isOver: (block: Block) => boolean,
 ) => {
 	let low = 0;
@@ -81,6 +109,13 @@ const firstOpen = <Block>(
 		}
 	}
 	return low;
+};
+
+/** A highlight or spoken sentence needs the exact block, even across gaps. */
+export const blockAt = (container: HTMLElement, index: number) => {
+	const blocks = blocksOf(container);
+	const block = blocks[firstOpen(blocks, (item) => indexOf(item) < index)];
+	return block && indexOf(block) === index ? block : undefined;
 };
 
 /** How far through the section a block is. */

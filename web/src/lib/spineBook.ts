@@ -1,5 +1,6 @@
 import {
 	openBook,
+	type Place,
 	type Block as SpineBlock,
 	type Book as SpineBook,
 	type Inline as SpineInline,
@@ -92,12 +93,12 @@ const addTo = (
 		switch (block.kind) {
 			case "list": {
 				const level = (around.list?.level ?? 0) + 1;
-				for (const { number, blocks } of block.items) {
+				for (const { number, blocks, isImplied } of block.items) {
 					const list = { level, ordered: block.isOrdered, number };
 					addTo(row, blocks, {
 						quotes: around.quotes,
-						// Words between the items of a numbered list are none of them.
-						list: { ...list, isBegun: block.isOrdered && number === undefined },
+						// Text between items has no bullet or number.
+						list: { ...list, isBegun: !!isImplied },
 					});
 				}
 				break;
@@ -181,30 +182,7 @@ const decoded = (text: string) => {
 };
 const plain = (title: string) => title.replace(/\s+/g, " ").trim();
 
-/** Whether the list of files is there, with which a zip ends, and a comment. */
-const isWhole = (bytes: Uint8Array) => {
-	for (
-		let i = bytes.length - 22;
-		i >= Math.max(0, bytes.length - 65_557);
-		i--
-	) {
-		if (
-			bytes[i] === 0x50 &&
-			bytes[i + 1] === 0x4b &&
-			bytes[i + 2] === 5 &&
-			bytes[i + 3] === 6
-		) {
-			return true;
-		}
-	}
-	return false;
-};
-
 export const readBook = (bytes: Uint8Array) => {
-	if (!isWhole(bytes)) {
-		// Spine reads what is there. As a new book, half of one is worse than none.
-		throw new Error("This book is cut off. Download it again.");
-	}
 	const book: SpineBook = openBook(bytes);
 	const { epub } = book;
 	const pages = epub.documents.filter((page) => page.isInReadingOrder);
@@ -223,10 +201,13 @@ export const readBook = (bytes: Uint8Array) => {
 	const blocks = (page: number) => rowOf(page).blocks;
 	const last: Position = { spineIndex: pages.length, blockIndex: 0 };
 
+	// The same file can occur twice. Spine gives each occurrence its own start.
+	const pageByStart = new Map(pages.map((page, i) => [page.start, i]));
 	/** The block that begins at a place, or the next one. */
-	const positionOf = (place: string): Position => {
-		const spineIndex = pages.findIndex((page) => place < page.end);
-		if (spineIndex < 0) {
+	const positionOf = (place: Place): Position => {
+		if (place >= book.span.end) return last;
+		const spineIndex = pageByStart.get(epub.documentAt(place).start);
+		if (spineIndex === undefined) {
 			return last;
 		}
 		const { starts } = rowOf(spineIndex);
@@ -262,7 +243,7 @@ export const readBook = (bytes: Uint8Array) => {
 		const page = pageOf.get(path);
 		if (page !== undefined) {
 			// Not by spine: a name at the end of a page would lead to the next one, and
-			// for one that isn't there it reads the whole page again, each time.
+			// a missing name should lead to the start of this page.
 			const at = id
 				? (namesOf(page).get(id) ?? namesOf(page).get(decoded(id)))
 				: 0;
@@ -379,6 +360,7 @@ export const readBook = (bytes: Uint8Array) => {
 		});
 
 	return {
+		isComplete: book.isComplete,
 		metadata: book.metadata,
 		pageCount: pages.length,
 		hrefOf: (page: number) => pages[page].href,

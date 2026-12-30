@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	anchorOffset,
+	blockAt,
 	findAnchor,
 	lastInView,
 	moveTo,
@@ -34,6 +35,27 @@ afterEach(() => {
 
 describe("places in a chapter that scrolls", () => {
 	beforeEach(() => buildChapter(20, 100));
+
+	it("finds only the exact block for a mark, even while the chapter changes", async () => {
+		const old = blockAt(container, 7);
+		expect(old?.textContent).toBe("block 7");
+		const next = document.createElement("p");
+		next.dataset.chunkIndex = "7";
+		next.textContent = "Next chapter";
+		old?.replaceWith(next);
+		// A reader layout effect can ask again in the very same frame.
+		expect(blockAt(container, 7)).toBe(next);
+		next.removeAttribute("data-chunk-index");
+		expect(blockAt(container, 7)).toBeUndefined();
+		expect(blockAt(container, 8)?.textContent).toBe("block 8");
+
+		container.replaceChildren(next);
+		next.dataset.chunkIndex = "240";
+		await Promise.resolve();
+		expect(blockAt(container, 8)).toBeUndefined();
+		expect(blockAt(container, 240)).toBe(next);
+		expect(lastInView(container)).toBe(240);
+	});
 
 	it("reads (0, 0) at the top of a chapter", () => {
 		container.scrollTop = 0;

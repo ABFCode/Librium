@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useState } from "react";
+import { blocksOf } from "../lib/readerAnchors";
 
 /** A part of a block, counted in its text as it is shown. */
 export type Picked = { block: number; from: number; to: number };
@@ -34,7 +35,7 @@ const read = (container: HTMLElement): Selected | null => {
 	}
 	const blocks: Picked[] = [];
 	let isWhole = false;
-	for (const element of container.querySelectorAll("[data-chunk-index]")) {
+	for (const element of blocksOf(container)) {
 		if (!range.intersectsNode(element)) {
 			continue;
 		}
