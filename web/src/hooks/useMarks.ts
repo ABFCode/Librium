@@ -3,6 +3,7 @@ import type { HighlightColor } from "../../convex/highlightColor";
 import type { BlockPayload } from "../lib/blockText";
 import type { LocalHighlight } from "../lib/db";
 import { findHighlight, partsOf } from "../lib/highlights";
+import { blockAt } from "../lib/readerAnchors";
 import type { Cleaner } from "../lib/textRules";
 
 export const COLORS: HighlightColor[] = ["amber", "moss", "sky", "rose"];
@@ -72,11 +73,17 @@ export const useMarks = ({
 		}
 		const root = container.current;
 		const byName = new Map<string, Range[]>();
-		const paint = (name: string, range: Range) =>
-			byName.set(name, [...(byName.get(name) ?? []), range]);
+		const paint = (name: string, range: Range) => {
+			const ranges = byName.get(name);
+			if (ranges) {
+				ranges.push(range);
+			} else {
+				byName.set(name, [range]);
+			}
+		};
 		for (const { highlight, parts } of marks) {
 			for (const { block, from, to } of parts) {
-				const element = root.querySelector(`[data-chunk-index="${block}"]`);
+				const element = blockAt(root, block);
 				const range = element && rangeIn(element, from, to);
 				if (range) {
 					paint(`reader-mark-${highlight.color}`, range);

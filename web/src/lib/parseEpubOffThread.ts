@@ -1,4 +1,4 @@
-import { type EpubPayload, parseEpubToPayload } from "./epub";
+import { type EpubInput, type EpubPayload, parseEpubForDevice } from "./epub";
 
 type WorkerResult =
 	{ ok: true; payload: EpubPayload } | { ok: false; error: string };
@@ -12,20 +12,19 @@ type WorkerResult =
  */
 export function parseEpubOffThread(
 	bytes: Uint8Array,
-	opts?: {
-		// How many sections the book has, if it was read before. See epub.ts.
-		known?: number;
+	opts?: Omit<EpubInput, "bytes"> & {
 		transfer?: boolean;
 		fallbackBytes?: () => Promise<Uint8Array>;
 	},
 ): Promise<EpubPayload> {
+	const input = { bytes, known: opts?.known, backupHash: opts?.backupHash };
 	let worker: Worker;
 	try {
 		worker = new Worker(new URL("./parseEpub.worker.ts", import.meta.url), {
 			type: "module",
 		});
 	} catch (err) {
-		return mainThreadFallback(bytes, err, opts?.known);
+		return mainThreadFallback(input, err);
 	}
 	return new Promise((resolve, reject) => {
 		worker.onmessage = (event: MessageEvent<WorkerResult>) => {
@@ -43,14 +42,11 @@ export function parseEpubOffThread(
 				: Promise.resolve(bytes);
 			fallback
 				.then((fallbackInput) =>
-					mainThreadFallback(fallbackInput, event, opts?.known),
+					mainThreadFallback({ ...input, bytes: fallbackInput }, event),
 				)
 				.then(resolve, reject);
 		};
-		worker.postMessage(
-			{ bytes, known: opts?.known },
-			opts?.transfer ? [bytes.buffer] : [],
-		);
+		worker.postMessage(input, opts?.transfer ? [bytes.buffer] : []);
 	});
 }
 
@@ -60,12 +56,11 @@ export function parseEpubOffThread(
 // interception breaks inside the worker — so unit tests exercise exactly
 // this fallback, which is its own coverage.)
 async function mainThreadFallback(
-	bytes: Uint8Array,
+	input: EpubInput,
 	cause: unknown,
-	known?: number,
 ): Promise<EpubPayload> {
 	console.warn("[librium] parse worker unavailable, parsing on main thread", {
 		cause,
 	});
-	return parseEpubToPayload(bytes, known);
+	return parseEpubForDevice(input);
 }

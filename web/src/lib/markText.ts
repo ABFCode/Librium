@@ -1,3 +1,5 @@
+import { blocksOf } from "./readerAnchors";
+
 const NAME = "reader-found";
 const MOST = 400;
 
@@ -18,7 +20,8 @@ export const markText = (
 		return;
 	}
 	const ranges: Range[] = [];
-	for (const block of container.querySelectorAll("[data-chunk-index]")) {
+	for (const block of blocksOf(container)) {
+		if (ranges.length >= MOST) break;
 		// A word may run through several pieces of text, one of them in italics.
 		const nodes: { node: Text; start: number }[] = [];
 		const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);

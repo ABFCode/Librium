@@ -69,6 +69,7 @@ import { shareRead } from "../lib/progress";
 import {
 	type Anchor,
 	anchorOffset,
+	blockAt,
 	clamp01,
 	findAnchor,
 	lastInView,
@@ -1676,7 +1677,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		[highlights, shownSection],
 	);
 	const marks = useMarks({
-		container: columns,
+		container: scroller,
 		highlights: highlightsHere,
 		blocks: ownBlocks,
 		cleaner,
@@ -1868,7 +1869,8 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		const element =
 			saying &&
 			sections?.[chapter?.index ?? -1]?._id === shownId &&
-			columns.current?.querySelector(`[data-chunk-index="${saying.block}"]`);
+			scroller.current &&
+			blockAt(scroller.current, saying.block);
 		if (!element) {
 			return null;
 		}
@@ -2057,7 +2059,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	}, [isScrollerThere, panel, hasSheet, isReadAloud]);
 
 	// ── Selected words ─────────────────────────────────────────────────────
-	const { selected, clear: clearSelection } = useSelection(columns);
+	const { selected, clear: clearSelection } = useSelection(scroller);
 	const canMark = Boolean(
 		selected &&
 			selected.text.length <= LONGEST_HIGHLIGHT &&

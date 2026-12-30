@@ -64,6 +64,7 @@ export async function seedBookFromR2(
 	// A saved place counts sections, on every device, as they were then.
 	const payload = await parseEpubOffThread(bytes, {
 		known: saved?.sectionCount || existing?.sectionCount,
+		backupHash: saved?.contentHash,
 	});
 	await convex
 		.mutation(api.books.setSectionCount, {

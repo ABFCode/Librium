@@ -1,6 +1,8 @@
 import type { ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
+import { unzipSync, zipSync } from "fflate";
 import { afterEach, expect, it, vi } from "vitest";
+import { sha256Hex } from "../lib/contentHash";
 import { db, PARSER_VERSION, saveImportedBook } from "../lib/db";
 import { makeImporter } from "../lib/importBook";
 import { seedBookFromR2 } from "../lib/seedBook";
@@ -9,16 +11,39 @@ import { unlistedBook } from "./listedBook";
 afterEach(() => db.delete().then(() => db.open()));
 
 /** A server with this book, which had that many sections when it was added. */
-const serverWith = (bytes: Uint8Array<ArrayBuffer>, sectionCount?: number) => {
+const serverWith = (
+	bytes: Uint8Array<ArrayBuffer>,
+	sectionCount?: number,
+	contentHash?: string,
+) => {
 	const url = URL.createObjectURL(new Blob([bytes]));
 	const mutation = vi.fn(async () => null);
 	const query = async (name: Parameters<typeof getFunctionName>[0]) =>
-		getFunctionName(name) === "books:getEpubUrl" ? url : { sectionCount };
+		getFunctionName(name) === "books:getEpubUrl"
+			? url
+			: { sectionCount, contentHash };
 	return {
 		mutation,
 		convex: { query, mutation } as unknown as ConvexReactClient,
 	};
 };
+
+it("only restores a book missing a page if the original upload matches", async () => {
+	const full = unlistedBook();
+	const files = unzipSync(full);
+	delete files["b.xhtml"];
+	const bytes = zipSync(files) as Uint8Array<ArrayBuffer>;
+	for (const hash of [undefined, await sha256Hex(full)]) {
+		const { convex, mutation } = serverWith(bytes, 3, hash);
+		await expect(seedBookFromR2(convex, "b1")).rejects.toThrow("missing pages");
+		expect(mutation).not.toHaveBeenCalled();
+		expect(await db.books.get("b1")).toBeUndefined();
+	}
+
+	const { convex } = serverWith(bytes, 3, await sha256Hex(bytes));
+	await seedBookFromR2(convex, "b1");
+	expect(await db.books.get("b1")).toMatchObject({ title: "Chapters" });
+});
 
 it("reads a book again without moving its places to other sections", async () => {
 	const bytes = unlistedBook() as Uint8Array<ArrayBuffer>;

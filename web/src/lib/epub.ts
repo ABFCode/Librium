@@ -3,7 +3,8 @@
 
 import { isSpineError } from "@abfcode/spine";
 import { bookLayout } from "./bookStyles";
-import { NO_READABLE_TEXT_MESSAGE } from "./noText";
+import { sha256Hex } from "./contentHash";
+import { INCOMPLETE_BOOK_MESSAGE, NO_READABLE_TEXT_MESSAGE } from "./noText";
 import { inParagraphs, withoutMarkup } from "./paragraphs";
 import { findParts, type Part } from "./parts";
 import {
@@ -358,7 +359,7 @@ function parseBook(bytes: Uint8Array): StoredBook {
 	try {
 		return readBook(bytes);
 	} catch (err) {
-		if (isSpineError(err, "no_text") || isSpineError(err, "not_a_book")) {
+		if (isSpineError(err, "no_text")) {
 			throw new Error(NO_READABLE_TEXT_MESSAGE);
 		}
 		throw err;
@@ -437,7 +438,36 @@ export function parseEpubToPayload(
 	bytes: Uint8Array,
 	known?: number,
 ): EpubPayload {
+	return buildPayload(parseBook(bytes), known);
+}
+
+export type EpubInput = {
+	bytes: Uint8Array;
+	known?: number;
+	backupHash?: string;
+};
+
+// Older imports could already be missing pages. Only accept such a backup
+// when it matches the original upload, never a damaged download.
+export async function parseEpubForDevice({
+	bytes,
+	known,
+	backupHash,
+}: EpubInput) {
 	const book = parseBook(bytes);
+	const verified =
+		!book.isComplete && !!backupHash && (await sha256Hex(bytes)) === backupHash;
+	return buildPayload(book, known, verified);
+}
+
+function buildPayload(
+	book: StoredBook,
+	known?: number,
+	verified = false,
+): EpubPayload {
+	if (!book.isComplete && !verified) {
+		throw new Error(INCOMPLETE_BOOK_MESSAGE);
+	}
 	const sections = buildSections(book, known);
 	const pictures: Pictures = { images: new Map(), missing: new Set() };
 	const sectionBlocks: SectionBlocksPayload[] = [];

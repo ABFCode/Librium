@@ -102,6 +102,10 @@ describe("a book as Librium stores it", () => {
 			const { sectionBlocks } = parseEpubToPayload(new Uint8Array(epub));
 			return sectionBlocks[0].blocks.slice(1).map(({ kind }) => kind);
 		};
+		expect(kindsOf("<ul><p>Before</p><li>One</li></ul>")).toEqual([
+			"paragraph",
+			"list_item",
+		]);
 		expect(kindsOf("<ol><li><h3>T</h3>a<br/><br/>b</li></ol>")).toEqual([
 			"heading",
 			"paragraph",
@@ -133,6 +137,12 @@ describe("a book as Librium stores it", () => {
 		expect(() =>
 			parseEpubToPayload(whole.subarray(0, whole.length * 0.6)),
 		).toThrow("cut off");
+	});
+
+	it("refuses a complete ZIP with a missing page in the reading order", () => {
+		const files = unzipSync(file());
+		delete files["OEBPS/b.xhtml"];
+		expect(() => parseEpubToPayload(zipSync(files))).toThrow("missing pages");
 	});
 
 	it("still counts a heading that is a picture when places were saved so", () => {

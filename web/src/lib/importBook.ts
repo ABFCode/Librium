@@ -7,6 +7,7 @@ import { deleteLocalBook, type LibriumDatabase, saveImportedBook } from "./db";
 import { noteStep, reportProblem } from "./deviceLog";
 import type { Importer } from "./importQueue";
 import { payloadToLocalBookInput } from "./localBook";
+import { INCOMPLETE_BOOK_MESSAGE } from "./noText";
 import { parseEpubOffThread } from "./parseEpubOffThread";
 import { ensurePersistentStorage } from "./persistentStorage";
 import { isQuotaExceededError, quotaErrorMessage } from "./quotaErrors";
@@ -64,6 +65,9 @@ export const makeImporter =
 			// The parser speaks of zip entries. What someone can act on is this.
 			console.warn("Import: unreadable file", err);
 			reportProblem("book", "A file couldn't be read as a book", err);
+			if (err instanceof Error && err.message === INCOMPLETE_BOOK_MESSAGE) {
+				throw err;
+			}
 			throw new Error("This file is damaged, or isn't an EPUB.");
 		});
 		const m = payload.metadata;

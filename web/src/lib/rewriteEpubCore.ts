@@ -1,4 +1,4 @@
-import { type Book, openBook } from "@abfcode/spine";
+import { openBook } from "@abfcode/spine";
 import { editBook, writeEpub } from "@abfcode/spine/write";
 
 // Parse-modify-write: rebuild an EPUB with Librium's edited identity baked
@@ -19,25 +19,12 @@ export type ExportCover = {
 	mediaType: string;
 };
 
-/** A new description takes the place of the first one only. None takes them all. */
-const withOneDescription = (book: Book): Book => {
-	const all = book.epub.metadataElements.filter(
-		({ name }) => name === "dc:description",
-	);
-	if (all.length < 2) {
-		return book;
-	}
-	const draft = editBook(book);
-	draft.metadata.description = undefined;
-	return openBook(writeEpub(draft).bytes);
-};
-
 export function rewriteEpubBytes(
 	bytes: Uint8Array,
 	metadata: ExportMetadata,
 	cover?: ExportCover,
 ): Uint8Array<ArrayBuffer> {
-	const draft = editBook(withOneDescription(openBook(bytes)));
+	const draft = editBook(openBook(bytes));
 	const { metadata: own } = draft;
 	// The local book row mirrors the book's full identity (import fills it,
 	// edits update it, clears empty it) — so an absent field here means the
@@ -54,6 +41,8 @@ export function rewriteEpubBytes(
 	const author = metadata.author?.trim();
 	own.authors = author ? [{ name: author }] : [];
 	own.description = metadata.description?.trim() || undefined;
+	// Spine keeps additional descriptions separately from the first.
+	delete own.other["dc:description"];
 	const series = metadata.series?.trim();
 	const position = metadata.seriesIndex?.trim();
 	own.series = series
