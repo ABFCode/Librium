@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.27.0 - 2026-12-30
+- **Large Libraries sync faster.** Librium saves new books and reading statuses in batches, skips unchanged statuses, and looks up pending edits directly. In a local Chromium test, saving the details of 500 new books took 24 ms, down from 380 ms. Saving 500 new reading statuses took 30 ms, down from 383 ms.
+- **Organize books in bulk.** Changing reading status or putting a selection on a shelf now saves the whole selection together. Adding 500 books to a shelf took 32 ms in the same test, down from 277 ms.
+- **Removing downloads takes less time.** Librium clears the chapters and pictures of a book in two operations. Your place, bookmarks and Library entry stay on the device.
 - **Your books are there at once.** On a device where you are signed in, the Library and an open book no longer wait for the server to confirm the sign-in. They come from the device, and the sign-in is checked behind them. If the session has ended, the sign-in page follows as before.
 - **A book goes on to the newer place within a chapter.** When a book opened on a slow connection and another device was further in the same chapter, it stayed where it was, and reading on saved the older place over the newer one. Now it goes there as soon as the server answers.
 - **A book left open no longer puts back an old place.** When a book was open on the computer and you read on in the same chapter on the phone, leaving the computer's tab saved its older place over the newer one. Now only what was read there is saved.
