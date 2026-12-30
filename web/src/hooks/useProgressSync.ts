@@ -65,9 +65,14 @@ export function useProgressSync({
 	);
 
 	const remoteRecord: LocalProgress | null = useMemo(() => {
-		if (!remote) {
-			return null;
-		}
+		// Import creates a shelf entry at section zero before anybody reads.
+		// If it arrives during the first scroll it must not move the reader
+		// back to the top while that scroll is being saved locally.
+		if (!remote) return null;
+		const version =
+			remote.progressUpdatedAt ??
+			(remote.progressEditedAt !== undefined ? remote.updatedAt : undefined);
+		if (version === undefined) return null;
 		return {
 			bookId,
 			sectionIndex: remote.lastSectionIndex ?? 0,
@@ -75,13 +80,9 @@ export function useProgressSync({
 			blockOffset: remote.lastBlockOffset ?? 0,
 			sectionFraction: remote.lastSectionFraction ?? 0,
 			bookFraction: remote.lastBookFraction,
-			editedAt:
-				remote.progressUpdatedAt ??
-				(remote.progressEditedAt !== undefined ? remote.updatedAt : 0),
+			editedAt: version,
 			dirty: 0,
-			syncedServerTime:
-				remote.progressUpdatedAt ??
-				(remote.progressEditedAt !== undefined ? remote.updatedAt : 0),
+			syncedServerTime: version,
 		};
 	}, [remote, bookId]);
 

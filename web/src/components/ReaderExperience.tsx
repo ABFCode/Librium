@@ -347,7 +347,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const fontSize = 16 + settings.fontScale * 2;
 	const [layout, setLayout] = useState(savedLayout);
 	const isPaged = layout === "pages";
-	const [isSpread, setIsSpread] = useState(false);
+	const [hasSpreadRoom, setHasSpreadRoom] = useState(false);
+	// The first width measurement must not reposition a scrolling reader.
+	const isSpread = isPaged && hasSpreadRoom;
 	const isPhone = useMedia(PHONE_READER_MEDIA);
 	const [panel, setPanel] = useState<PanelTab | null>(null);
 	const [savedKind, setSavedKind] = useState<SavedKind>("bookmarks");
@@ -1243,7 +1245,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		let size = "";
 		const watcher = new ResizeObserver(() => {
 			const room = container.parentElement?.clientWidth ?? 0;
-			setIsSpread(room >= SPREAD_WIDTH);
+			setHasSpreadRoom(room >= SPREAD_WIDTH);
 			const { clientWidth, clientHeight } = container;
 			const isPages = container.dataset.layout === "pages";
 			// A phone's address bar comes and goes. That moves nothing when scrolling.
@@ -1278,7 +1280,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// ── Scrolling, tapping, swiping ────────────────────────────────────────
 	const swipe = useRef<{ x: number; from: number; isOn: boolean } | null>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const container = scroller.current;
 		if (!container || !isScrollerThere) {
 			return;
@@ -1308,7 +1310,10 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				}, 140);
 				return;
 			}
+			// At the top there are no lines above us to shift the view.
+			// A jump from there (including Find) counts even as fonts load.
 			if (
+				putAt.current > 0 &&
 				!isTouched.current &&
 				!hasMoved.current &&
 				lengthOf(columns.current) !== counted.current

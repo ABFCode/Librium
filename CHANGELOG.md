@@ -2,6 +2,7 @@
 
 ## 0.27.2 - 2026-12-30
 - **Downloaded books open faster.** The reader shows the text on this device straight away, even on the first visit to a book while sign-in is still being checked. If another device has a newer place, the reader goes there when it arrives.
+- **Keep your place as the book loads.** The reader respects the first scroll while fonts and sync are catching up. When another tab updates an open book’s chapters, the reader follows the text without starting a second download.
 - **The Library no longer fades over the first page.** In a signed-in test with Chromium and a local server, the median time from clicking a title to seeing the page in full fell from 335 ms to 33 ms. The paragraph itself reached the screen in 17 ms, down from 48 ms.
 - **Less work in the Library.** Changing one title leaves the other books alone. Librium asks for missing covers in small groups and stops listening for their download links once it has them. Pointing at a book no longer starts live sync for it.
 - **Less to load before reading.** The Library loads the account dialog and the fallback EPUB parser only when needed. Both are still available offline. On a new device, Librium can start fetching the download link while it checks the book details.

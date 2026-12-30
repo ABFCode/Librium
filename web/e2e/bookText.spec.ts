@@ -88,6 +88,7 @@ test("a book that is read again while it is open keeps the place", async ({
 		element.scrollIntoView(),
 	);
 	await page.waitForTimeout(700);
+	await expect(paragraph(page, "Chapter one, paragraph 20.")).toBeInViewport();
 	const before = await topOf(page, "Chapter one, paragraph 20.");
 	// As after an update that finds two chapters in the first entry's text.
 	await page.evaluate(async () => {

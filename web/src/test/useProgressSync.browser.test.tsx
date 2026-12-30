@@ -152,6 +152,20 @@ describe("useProgressSync before the server has answered", () => {
 		await expect.poll(() => mocks.updateProgress.mock.calls.length).toBe(1);
 	});
 
+	it("does not restore section zero from an import while the first scroll is being saved", async () => {
+		mocks.remote = undefined;
+		const { result, rerender } = await renderHook(() =>
+			useProgressSync({ bookId: "imported", canQuery: true, initial: null }),
+		);
+		expect(result.current.isAsking).toBe(true);
+		// registerImport makes this row even though nobody has read yet.
+		mocks.remote = { lastSectionIndex: 0, updatedAt: 50, lastActivityAt: 50 };
+		await rerender();
+		expect(result.current.hasAnswer).toBe(true);
+		expect(result.current.effectiveProgress).toBeNull();
+		expect(await db.progress.get("imported")).toBeUndefined();
+	});
+
 	it.each([true, false])(
 		"opens a downloaded chapter before the live answer (saved place: %s)",
 		async (known) => {

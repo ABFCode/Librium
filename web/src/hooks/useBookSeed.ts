@@ -57,13 +57,20 @@ export const useBookSeed = ({
 	// Ask for the URL alongside the book details on a new device. A negative
 	// answer may precede the upload finishing, so don't keep it for a retry.
 	const pending = useRef<Promise<string | null> | undefined>(undefined);
+	// A parser version change while a current copy is open can be part of
+	// another tab replacing the chapters. Let that refresh finish instead
+	// of racing it with a second download. Removing the copy resets this.
+	const hasCurrentCopy = useRef(false);
+	const hasText = Boolean(chapters?.length);
 	const needsCopy =
 		chapters !== undefined &&
 		(chapters.length === 0 ||
 			(Boolean(parserVersion) && parserVersion !== PARSER_VERSION));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each round is a try
 	useEffect(() => {
-		if (!canQuery || !needsCopy || isBusy.current) {
+		if (!hasText) hasCurrentCopy.current = false;
+		else if (parserVersion === PARSER_VERSION) hasCurrentCopy.current = true;
+		if (!canQuery || !needsCopy || hasCurrentCopy.current || isBusy.current) {
 			pending.current = undefined;
 			return;
 		}
@@ -114,7 +121,16 @@ export const useBookSeed = ({
 				setProgress(null);
 			}
 		})();
-	}, [canQuery, needsCopy, remoteBook, bookId, convex, round]);
+	}, [
+		canQuery,
+		needsCopy,
+		hasText,
+		parserVersion,
+		remoteBook,
+		bookId,
+		convex,
+		round,
+	]);
 
 	return {
 		isSeeding,
