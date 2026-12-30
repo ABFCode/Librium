@@ -11,10 +11,15 @@ type WorkerScope = {
 
 const scope = self as unknown as WorkerScope;
 
-// This is a DedicatedWorkerGlobalScope, not a Window message listener. Only
-// the page that owns this Worker object can reach it; cross-origin windows do
-// not receive a reference and worker MessageEvents have no navigable origin.
 scope.onmessage = async (event) => {
+	// Dedicated worker messages normally have an empty origin. Accept that
+	// only inside the worker, and check any supplied origin before parsing.
+	if (
+		typeof window !== "undefined" ||
+		(event.origin !== "" && event.origin !== self.location.origin)
+	) {
+		return;
+	}
 	try {
 		const payload = await parseEpubForDevice(event.data);
 		const transfers = new Set<ArrayBuffer>();
