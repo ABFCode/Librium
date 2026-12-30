@@ -14,13 +14,14 @@ import { readerStart } from "../lib/readerStart";
 // What the server says about the place in the book.
 const server = vi.hoisted(() => ({
 	isConnected: true,
+	onUpdate: vi.fn(() => () => {}),
 	place: undefined as Record<string, unknown> | null | undefined,
 }));
 vi.mock("../convexClient", () => ({
 	convexClient: {
 		connectionState: () => ({ isWebSocketConnected: server.isConnected }),
 		watchQuery: () => ({
-			onUpdate: () => () => {},
+			onUpdate: server.onUpdate,
 			localQueryResult: () => server.place,
 		}),
 	},
@@ -50,6 +51,7 @@ describe("opening a book", () => {
 	beforeEach(async () => {
 		await Promise.all(db.tables.map((table) => table.clear()));
 		server.isConnected = true;
+		server.onUpdate.mockClear();
 		server.place = null;
 		await saveImportedBook({
 			bookId: "book",
@@ -105,10 +107,9 @@ describe("opening a book", () => {
 	it("doesn't wait for a server that doesn't answer", async () => {
 		server.place = undefined;
 		await db.progress.put(place(1, 10, 0));
-		const started = performance.now();
 		expect((await readerStart("book"))?.index).toBe(1);
-		expect(performance.now() - started).toBeLessThan(1000);
 		expect(await readerStart("elsewhere")).toBeNull();
+		expect(server.onUpdate).not.toHaveBeenCalled();
 	});
 });
 

@@ -14,10 +14,13 @@ export const router = createRouter({
 	defaultPreload: "intent",
 	defaultPreloadStaleTime: 0,
 	// One page fades into the next. See ::view-transition in base.css.
-	// Not for a search or a tab, nor for the first page.
+	// Open a book directly. Capturing the whole shelf and fading it over
+	// the text delays reading, especially on large shelves.
 	defaultViewTransition: {
-		types: ({ fromLocation, pathChanged }) =>
-			fromLocation && pathChanged ? [] : false,
+		types: ({ fromLocation, toLocation, pathChanged }) =>
+			fromLocation && pathChanged && !toLocation.pathname.startsWith("/reader/")
+				? []
+				: false,
 	},
 });
 

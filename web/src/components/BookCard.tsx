@@ -19,7 +19,10 @@ export type LibraryBook = {
 };
 
 type BookItemProps = {
-	book: LibraryBook;
+	bookId: string;
+	title: string;
+	author?: string | null;
+	sectionCount?: number;
 	coverUrl?: string;
 	// From 0 to 1.
 	progress: number;
@@ -101,7 +104,8 @@ const SelectMark = ({ isSelected }: { isSelected: boolean }) => (
 );
 
 const BookMenu = ({
-	book,
+	bookId,
+	title,
 	isDownloaded,
 	isDownloading,
 	isMenuOpen,
@@ -144,7 +148,7 @@ const BookMenu = ({
 				type="button"
 				className="icon-btn"
 				aria-expanded={isMenuOpen}
-				onClick={() => onMenuOpenChange(isMenuOpen ? null : book._id)}
+				onClick={() => onMenuOpenChange(isMenuOpen ? null : bookId)}
 			>
 				<span className="sr-only">Open menu</span>
 				<Icon name="dots-vertical" />
@@ -152,10 +156,10 @@ const BookMenu = ({
 			{isMenuOpen ? (
 				<div className="menu book-menu">
 					{isDownloaded
-						? item("Remove download", () => onRemoveDownload(book._id))
+						? item("Remove download", () => onRemoveDownload(bookId))
 						: item(
 								isDownloading ? "Downloading…" : "Download to this device",
-								() => onDeviceDownload(book._id),
+								() => onDeviceDownload(bookId),
 								{ isDisabled: isDownloading },
 							)}
 					<div className="menu-heading">Shelf</div>
@@ -168,7 +172,7 @@ const BookMenu = ({
 								onMenuOpenChange(null);
 								// Re-picking the current status clears it back to automatic.
 								onSetStatus(
-									book._id,
+									bookId,
 									explicitStatus === option.key ? null : option.key,
 								);
 							}}
@@ -182,11 +186,11 @@ const BookMenu = ({
 						</button>
 					))}
 					<div className="menu-heading">Book</div>
-					{item("Reading history…", () => onViewHistory(book._id))}
-					{item("Edit details…", () => onEditDetails(book._id))}
-					{item("Add to collection…", () => onAddToCollection(book._id))}
-					{item("Save EPUB", () => onSaveEpub(book._id, book.title))}
-					{item("Delete book", () => onDelete(book._id), { isDanger: true })}
+					{item("Reading history…", () => onViewHistory(bookId))}
+					{item("Edit details…", () => onEditDetails(bookId))}
+					{item("Add to collection…", () => onAddToCollection(bookId))}
+					{item("Save EPUB", () => onSaveEpub(bookId, title))}
+					{item("Delete book", () => onDelete(bookId), { isDanger: true })}
 				</div>
 			) : null}
 		</div>
@@ -194,11 +198,11 @@ const BookMenu = ({
 };
 
 const BookLink = ({
-	book,
+	bookId,
 	isSelecting,
 	onToggleSelect,
 	...link
-}: Pick<BookItemProps, "book" | "isSelecting" | "onToggleSelect"> & {
+}: Pick<BookItemProps, "bookId" | "isSelecting" | "onToggleSelect"> & {
 	className: string;
 	title?: string;
 	// The cover and the title lead to the same place: one is enough by keyboard.
@@ -208,11 +212,12 @@ const BookLink = ({
 }) => (
 	<Link
 		to="/reader/$bookId"
-		params={{ bookId: book._id }}
+		preload={isSelecting ? false : "intent"}
+		params={{ bookId }}
 		onClick={(event) => {
 			if (isSelecting) {
 				event.preventDefault();
-				onToggleSelect(book._id);
+				onToggleSelect(bookId);
 			}
 		}}
 		{...link}
@@ -223,12 +228,19 @@ const BookLink = ({
 // affected books, not the whole shelf. The props are all primitives plus
 // stable (useCallback) handlers, so React.memo's shallow compare is exact.
 export const BookCard = memo((props: BookItemProps) => {
-	const { book, coverUrl, progress, isDownloaded, isSelecting, isSelected } =
-		props;
+	const {
+		title,
+		author,
+		coverUrl,
+		progress,
+		isDownloaded,
+		isSelecting,
+		isSelected,
+	} = props;
 	return (
 		<div className={`book-card ${isSelected ? "is-selected" : ""}`}>
 			<BookLink {...pick(props)} className="block" tabIndex={-1} aria-hidden>
-				<Cover title={book.title} url={coverUrl}>
+				<Cover title={title} url={coverUrl}>
 					{progress > 0 && progress < 0.99 ? (
 						<span className="book-progress">
 							<span style={{ width: `${progress * 100}%` }} />
@@ -238,12 +250,12 @@ export const BookCard = memo((props: BookItemProps) => {
 				</Cover>
 			</BookLink>
 			<div className="book-meta">
-				<BookLink {...pick(props)} className="book-title" title={book.title}>
-					{book.title}
+				<BookLink {...pick(props)} className="book-title" title={title}>
+					{title}
 				</BookLink>
 				<div className="book-author">
 					{isDownloaded ? <DeviceMark /> : null}
-					{book.author ?? "Unknown author"}
+					{author ?? "Unknown author"}
 				</div>
 				{isSelecting ? null : <BookMenu {...props} />}
 			</div>
@@ -253,7 +265,9 @@ export const BookCard = memo((props: BookItemProps) => {
 
 export const BookRow = memo((props: BookItemProps) => {
 	const {
-		book,
+		title,
+		author,
+		sectionCount,
 		coverUrl,
 		progress,
 		lastReadAt,
@@ -261,23 +275,23 @@ export const BookRow = memo((props: BookItemProps) => {
 		isSelecting,
 		isSelected,
 	} = props;
-	const total = book.sectionCount ?? 0;
+	const total = sectionCount ?? 0;
 	return (
 		<tr className={`book-card ${isSelected ? "is-selected" : ""}`}>
 			<td className="book-row-cover">
 				<BookLink {...pick(props)} className="block" tabIndex={-1} aria-hidden>
-					<Cover title={book.title} url={coverUrl}>
+					<Cover title={title} url={coverUrl}>
 						{isSelecting ? <SelectMark isSelected={isSelected} /> : null}
 					</Cover>
 				</BookLink>
 			</td>
 			<td className="book-row-title">
-				<BookLink {...pick(props)} className="book-title" title={book.title}>
-					{book.title}
+				<BookLink {...pick(props)} className="book-title" title={title}>
+					{title}
 				</BookLink>
 				<div className="book-author">
 					{isDownloaded ? <DeviceMark /> : null}
-					{book.author ?? "Unknown author"}
+					{author ?? "Unknown author"}
 				</div>
 			</td>
 			<td className="book-row-progress">
@@ -299,8 +313,8 @@ export const BookRow = memo((props: BookItemProps) => {
 	);
 });
 
-const pick = ({ book, isSelecting, onToggleSelect }: BookItemProps) => ({
-	book,
+const pick = ({ bookId, isSelecting, onToggleSelect }: BookItemProps) => ({
+	bookId,
 	isSelecting,
 	onToggleSelect,
 });

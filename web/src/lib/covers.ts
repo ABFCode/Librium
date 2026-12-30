@@ -104,6 +104,12 @@ export const knownCovers = (books: LocalBook[]): Record<string, string> => {
 	return urls;
 };
 
+// A replacement can arrive while the last download is still in memory.
+export const coverIsOlder = (bookId: string, version: number | undefined) => {
+	check();
+	return version !== undefined && (made.get(bookId)?.version ?? 0) < version;
+};
+
 /** Keeps what was fetched, for the books that have a row by now. */
 export const saveCovers = async (books: LocalBook[]) => {
 	check();
@@ -171,7 +177,7 @@ export const fetchCovers = (
 		queue.push(async () => {
 			try {
 				const blob = await download(url, undefined, 1);
-				if (own.name !== db.name) {
+				if (own !== db || (made.get(bookId)?.version ?? 0) > version) {
 					return;
 				}
 				keep(bookId, {

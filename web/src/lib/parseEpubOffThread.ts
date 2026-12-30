@@ -1,4 +1,4 @@
-import { type EpubInput, type EpubPayload, parseEpubForDevice } from "./epub";
+import type { EpubInput, EpubPayload } from "./epub";
 
 type WorkerResult =
 	{ ok: true; payload: EpubPayload } | { ok: false; error: string };
@@ -62,5 +62,6 @@ async function mainThreadFallback(
 	console.warn("[librium] parse worker unavailable, parsing on main thread", {
 		cause,
 	});
+	const { parseEpubForDevice } = await import("./epub");
 	return parseEpubForDevice(input);
 }

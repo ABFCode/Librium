@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
 import { useDismissable } from "../hooks/useDismissable";
 import { authClient } from "../lib/auth-client";
 import {
@@ -10,7 +10,10 @@ import {
 } from "../lib/installPrompt";
 import { setOwnWords, useOwnWords } from "../lib/openBook/ownWords";
 import { SKIES, type SkyChoice, setSkyChoice, useSkyChoice } from "../lib/sky";
-import { AccountStorageDialog } from "./AccountStorageDialog";
+
+const AccountStorageDialog = lazy(async () => ({
+	default: (await import("./AccountStorageDialog")).AccountStorageDialog,
+}));
 
 const LIGHT_NAMES: Record<SkyChoice, string> = {
 	auto: "Real time",
@@ -144,7 +147,9 @@ export const AccountMenu = ({ user, showAdmin }: AccountMenuProps) => {
 				</div>
 			) : null}
 			{isAccountOpen ? (
-				<AccountStorageDialog onClose={() => setIsAccountOpen(false)} />
+				<Suspense fallback={null}>
+					<AccountStorageDialog onClose={() => setIsAccountOpen(false)} />
+				</Suspense>
 			) : null}
 		</div>
 	);

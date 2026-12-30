@@ -25,12 +25,12 @@ const useBooks = () => {
 
 const useLibrary = () => {
 	const { canQuery, remoteBooks } = useBooks();
-	const entries = useQuery(api.userBooks.listByUser, canQuery ? {} : "skip");
+	const status = useStatusSync({ canQuery });
 	const localBooks = useKeptTable("books");
 	useShelfReconcile({ remoteBooks, localBooks });
-	useWaitingChanges({ books: remoteBooks, entries: entries as never });
+	useWaitingChanges({ books: remoteBooks, entries: status.remoteEntries });
 	return {
-		status: useStatusSync({ canQuery }),
+		status,
 		shelves: useCollectionSync({ canQuery }),
 		corrections: useTextRules({ canQuery }),
 	};

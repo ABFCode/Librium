@@ -25,33 +25,13 @@ export type ReaderStart = {
 	blocks: BlockPayload[];
 };
 
-// How long a click waits for the server to say whether another device is further.
-const PATIENCE_MS = 150;
-const KEEP_MS = 15_000;
-
-/** The place the server knows, asked early so that the reader has it at once. */
-const askServer = async (bookId: string) => {
-	if (!convexClient.connectionState().isWebSocketConnected) {
-		return undefined;
-	}
-	const id = { bookId: bookId as never };
-	const place = convexClient.watchQuery(api.userBooks.getUserBook, id);
-	const book = convexClient.watchQuery(api.books.getBook, id);
-	const stops = [book.onUpdate(() => {})];
-	const answer = new Promise<void>((resolve) => {
-		stops.push(place.onUpdate(() => resolve()));
-		if (place.localQueryResult() !== undefined) {
-			resolve();
-		}
-		setTimeout(resolve, PATIENCE_MS);
-	});
-	setTimeout(() => {
-		for (const stop of stops) {
-			stop();
-		}
-	}, KEEP_MS);
-	await answer;
-	return place.localQueryResult();
+// Intent preloads run even for books that are only passed over. Consult
+// Convex's cache without subscribing. The mounted reader owns live updates.
+const cachedPlace = (bookId: string) => {
+	if (!convexClient.connectionState().isWebSocketConnected) return undefined;
+	return convexClient
+		.watchQuery(api.userBooks.getUserBook, { bookId: bookId as never })
+		.localQueryResult();
 };
 
 /** null when this device doesn't have the book. */
@@ -59,18 +39,17 @@ export const readerStart = async (
 	bookId: string,
 ): Promise<ReaderStart | null> => {
 	try {
-		const [book, { chapters, words }, progress, rules, remote] =
-			await Promise.all([
-				db.books.get(bookId),
-				contentsOf(bookId, db, true),
-				db.progress.get(bookId),
-				db.textRules.toArray(),
-				askServer(bookId),
-			]);
+		const [book, { chapters, words }, progress, rules] = await Promise.all([
+			db.books.get(bookId),
+			contentsOf(bookId, db, true),
+			db.progress.get(bookId),
+			db.textRules.toArray(),
+		]);
 		if (chapters.length === 0) {
 			return null;
 		}
 		// The same choice as in useProgressSync.
+		const remote = cachedPlace(bookId);
 		const version =
 			remote?.progressUpdatedAt ??
 			(remote?.progressEditedAt !== undefined ? remote.updatedAt : 0);

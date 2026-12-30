@@ -5,6 +5,8 @@ import { type ImageSize, imageSize } from "../lib/imageSize";
 
 export type ChapterImage = { url: string; size?: ImageSize };
 
+const NO_IMAGES: Record<string, ChapterImage> = {};
+
 const sourcesOf = (blocks: BlockPayload[]) => {
 	const inlines = blocks.flatMap((block): InlinePayload[] => [
 		...(block.inlines ?? []),
@@ -31,13 +33,13 @@ export const useChapterImages = (
 	bookId: string,
 	blocks: BlockPayload[] | null,
 ) => {
-	const [images, setImages] = useState<Record<string, ChapterImage>>({});
+	const [images, setImages] = useState(NO_IMAGES);
 	useEffect(() => {
 		let isGone = false;
 		const created: string[] = [];
 		const sources = sourcesOf(blocks ?? []);
 		if (sources.length === 0) {
-			setImages({});
+			setImages(NO_IMAGES);
 			return;
 		}
 		void db.images

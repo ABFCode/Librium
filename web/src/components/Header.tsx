@@ -32,7 +32,10 @@ export default function Header({
 	const { isAuthenticated } = useConvexAuth();
 	const ensureViewer = useMutation(api.users.ensureViewer);
 	// No sign-up link unless it is known to be open.
-	const signupEnabled = useQuery(api.config.signupEnabled);
+	const signupEnabled = useQuery(
+		api.config.signupEnabled,
+		isMember ? "skip" : {},
+	);
 	const adminAccess = useQuery(
 		api.adminPanel.access,
 		isAuthenticated ? {} : "skip",

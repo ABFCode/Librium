@@ -102,18 +102,28 @@ const useQueryMock = vi.fn((query: unknown) => {
 	return undefined;
 });
 
+const client = { mutation: vi.fn() };
+const action = vi.fn();
+const renderedTitle = vi.fn();
 vi.mock("convex/react", () => ({
 	useConvexAuth: () => ({ isAuthenticated: true }),
 	useQuery: (query: unknown) => useQueryMock(query),
 	useMutation: () => vi.fn(),
-	useAction: () => vi.fn(),
-	useConvex: () => ({ mutation: vi.fn() }),
+	useAction: () => action,
+	useConvex: () => client,
 }));
 
 vi.mock("@tanstack/react-router", () => ({
-	Link: ({ children, ...props }: { children: ReactNode }) => (
-		<a {...props}>{children}</a>
-	),
+	Link: ({
+		children,
+		...props
+	}: {
+		children: ReactNode;
+		className?: string;
+	}) => {
+		if (props.className === "book-title") renderedTitle(children);
+		return <a {...props}>{children}</a>;
+	},
 	createFileRoute: () => () => ({}),
 }));
 
@@ -143,6 +153,40 @@ describe("Library", () => {
 			db.collectionBooks.clear(),
 		]);
 	});
+
+	it.each(["covers", "list"])(
+		"redraws only the changed book in %s on a fresh library snapshot",
+		async (view) => {
+			localStorage.setItem("library:view", view);
+			const base = useQueryMock.getMockImplementation();
+			let rows = Array.from({ length: 40 }, (_, i) => ({
+				...books[1],
+				_id: `id${i}`,
+				title: `Book ${i}`,
+			}));
+			let entries = progressEntries;
+			useQueryMock.mockImplementation((query) => {
+				if (nameOf(query) === nameOf(api.books.listByOwner)) return rows;
+				if (nameOf(query) === nameOf(api.userBooks.listByUser)) return entries;
+				return base?.(query);
+			});
+			try {
+				const screen = await render(<Library />);
+				await expect.poll(() => cardTitles(screen)).toHaveLength(40);
+				renderedTitle.mockClear();
+				rows = rows.map((row, i) => ({
+					...row,
+					title: i === 4 ? "Changed" : row.title,
+				}));
+				entries = [...entries];
+				await screen.rerender(<Library />);
+				expect(cardTitles(screen)).toContain("Changed");
+				expect(renderedTitle.mock.calls).toEqual([["Changed"]]);
+			} finally {
+				if (base) useQueryMock.mockImplementation(base);
+			}
+		},
+	);
 
 	it("filters the library by search query", async () => {
 		const screen = await render(<Library />);

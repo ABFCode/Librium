@@ -4,6 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
+import { useKeptTable } from "../lib/keep";
 import {
 	sendBookmark,
 	sendHighlight,
@@ -36,7 +37,7 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 	const saveLook = useMutation(api.userSettings.upsert);
 	const { signal, retry, settled } = useSyncWakeSignal();
 	const queue = useSyncPushQueue(retry);
-	const places = useLiveQuery(() => syncDb.progress.toArray());
+	const places = useKeptTable("progress");
 	const bookmarks = useLiveQuery(() =>
 		syncDb.bookmarks.where("dirty").equals(1).toArray(),
 	);

@@ -281,7 +281,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	);
 	const seed = useBookSeed({
 		bookId,
-		hasBackup: canQuery && Boolean(remoteBook?.epubKey),
+		canQuery,
+		remoteBook,
+		parserVersion: localBook?.parserVersion,
 		chapters,
 	});
 
@@ -396,8 +398,11 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const ownBlocks = text?.blocks ?? NO_BLOCKS;
 	const blocks = useMemo(() => cleaner.blocks(ownBlocks), [ownBlocks, cleaner]);
 	const hasText = blocks.length > 0;
-	const lines = useMemo(() => readBlankLines(blocks), [blocks]);
 	const ownLines = useMemo(() => readBlankLines(ownBlocks), [ownBlocks]);
+	const lines = useMemo(
+		() => (blocks === ownBlocks ? ownLines : readBlankLines(blocks)),
+		[blocks, ownBlocks, ownLines],
+	);
 	const { from, to, opening, sheets, shown, own } = useMemo(() => {
 		const chapter: Partial<Chapter> = text?.chapter ?? {};
 		const { from = 0, to = blocks.length, front = 0 } = chapter;
@@ -442,14 +447,6 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	const range: TextRange = { shown, from, to, hasStart, hasEnd };
 	const images = useChapterImages(bookId, own);
 	const hasOpened = useRef(false);
-	useEffect(() => {
-		if (hasText && !hasOpened.current) {
-			hasOpened.current = true;
-			noteStep("The book is open");
-			requestAnimationFrame(() => measureSinceClick("openBook"));
-		}
-	}, [hasText]);
-
 	const chapterTitle = active?.title;
 	const total = chapters?.length ?? 0;
 	// So that the library has the chapter's name at once on the way back.
@@ -542,6 +539,19 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// connection takes seconds, nothing of this is, and what listens to it would
 	// have found nothing to listen to.
 	const [view, setView] = useState<HTMLDivElement | null>(null);
+	useEffect(() => {
+		if (hasText && view && !hasOpened.current) {
+			hasOpened.current = true;
+			noteStep("The book is open");
+			// Allow a frame for the positioned chapter to paint.
+			requestAnimationFrame(() =>
+				requestAnimationFrame(() => {
+					if (view.isConnected) measureSinceClick("openBook");
+				}),
+			);
+		}
+	}, [hasText, view]);
+
 	const isScrollerThere = canShowText && view !== null;
 	const takeView = useCallback((element: HTMLDivElement | null) => {
 		scroller.current = element;
@@ -839,9 +849,16 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 			),
 		[goTo, sections],
 	);
+	// A new contents snapshot or sync answer changes navigation, not the
+	// paragraphs. Keep their link handler stable across those updates.
+	const linkTarget = useRef(goToPlace);
+	useLayoutEffect(() => {
+		linkTarget.current = goToPlace;
+	}, [goToPlace]);
 	const goToLink = useCallback(
-		(section: number, blockIndex: number) => goToPlace(section, blockIndex),
-		[goToPlace],
+		(section: number, blockIndex: number) =>
+			linkTarget.current(section, blockIndex),
+		[],
 	);
 	const next = nextChapter(chapters, activeIndex, 1);
 	const previous = nextChapter(chapters, activeIndex, -1);
@@ -1075,10 +1092,21 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	// Also without a scroll, or a chapter that was only opened would be forgotten.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: also when another part of it is drawn
 	useEffect(() => {
+		// The opening page is provisional while the server checks the place.
+		// Scrolling and going to another chapter still save immediately.
+		if (isAsking && sectionId === startId) return;
 		if (isLoaded && hasText && placedSection.current === sectionId) {
 			latestSave.current();
 		}
-	}, [isScrollerThere, isLoaded, hasText, sectionId, around]);
+	}, [
+		isScrollerThere,
+		isLoaded,
+		hasText,
+		sectionId,
+		around,
+		isAsking,
+		startId,
+	]);
 
 	// New lines, the same place.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: these change the lines
@@ -2248,7 +2276,9 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 				: "var(--font-body)";
 
 	return (
-		<RequireAuth hasOwnCopy={Boolean(chapters?.length && effectiveProgress)}>
+		<RequireAuth
+			hasOwnCopy={Boolean(chapters?.length && effectiveProgress !== undefined)}
+		>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the bars also come when the keyboard reaches them */}
 			<div
 				className={`reader-shell is-${layout} ${isQuiet ? "is-quiet" : ""} ${panel ? "has-panel" : ""} ${isLookOpen ? "has-look" : ""} ${isReadAloud ? "has-player" : ""}`}

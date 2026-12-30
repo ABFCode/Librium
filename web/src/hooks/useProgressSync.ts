@@ -114,10 +114,15 @@ export function useProgressSync({
 			if (local === undefined) {
 				return undefined;
 			}
-			if (canQuery && remote === undefined && !hasGiven.current) {
-				// Online with the remote copy still loading — brief wait, mirrors the
-				// pre-existing "Restoring" gate. Offline (canQuery false) skips this,
-				// and so does a book that opened before the sign-in was confirmed.
+			if (
+				initial === undefined &&
+				canQuery &&
+				remote === undefined &&
+				!hasGiven.current
+			) {
+				// With no downloaded chapter to show yet, wait for the server.
+				// A loader snapshot (including a known empty place) can be shown
+				// immediately. isAsking still holds back pushes while we reconcile.
 				return undefined;
 			}
 			let pick: "local" | "remote" | null;
@@ -148,7 +153,7 @@ export function useProgressSync({
 				bookFraction: rec.bookFraction,
 				source: pick,
 			};
-		}, [local, remoteRecord, remote, canQuery, isOvertaken]);
+		}, [local, remoteRecord, remote, canQuery, isOvertaken, initial]);
 	useEffect(() => {
 		hasGiven.current ||= Boolean(effectiveProgress);
 	}, [effectiveProgress]);

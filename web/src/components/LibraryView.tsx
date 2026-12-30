@@ -10,6 +10,7 @@ import {
 } from "react";
 import { api } from "../../convex/_generated/api";
 import { useCollectionSync } from "../hooks/useCollectionSync";
+import { useCoverDownloads } from "../hooks/useCoverDownloads";
 import { useDismissable } from "../hooks/useDismissable";
 import { useInPieces } from "../hooks/useInPieces";
 import { usePendingUploadSync } from "../hooks/usePendingUploadSync";
@@ -22,7 +23,6 @@ import { authClient } from "../lib/auth-client";
 import { addShares } from "../lib/bookText";
 import {
 	coverRound,
-	fetchCovers,
 	knownCovers,
 	onCover,
 	readyCovers,
@@ -156,11 +156,14 @@ export function Library() {
 		canQuery,
 	]);
 
-	const remoteEntries = useQuery(
-		api.userBooks.listByUser,
-		canQuery ? {} : "skip",
-	);
-	const progressEntries = useLastAnswer("progress", remoteEntries);
+	// Status and progress share one subscription and one saved answer.
+	const {
+		remoteEntries,
+		progressEntries,
+		statusByBookId,
+		setStatus,
+		setStatuses,
+	} = useStatusSync({ canQuery });
 	useWaitingChanges({ books: remoteBooks, entries: remoteEntries });
 	// So that they are here before a book is opened, and also without a connection.
 	useTextRules({ canQuery });
@@ -381,39 +384,10 @@ export function Library() {
 	useEffect(() => {
 		void saveCovers(localBooks ?? []);
 	}, [localBooks, round]);
-	// Which covers the server is asked for. It grows, but it doesn't shrink with
-	// every cover that comes in, or each of them would be a new question.
-	const [asked, setAsked] = useState<string[]>([]);
-	useEffect(() => {
-		if (!remoteBooks || localBooks === undefined) {
-			return;
-		}
-		const known = new Set(asked);
-		const more = remoteBooks
-			.map((book) => book._id as string)
-			.filter((id) => !(id in coverUrls) && !known.has(id));
-		if (more.length > 0) {
-			setAsked([...asked, ...more]);
-		}
-	}, [remoteBooks, localBooks, coverUrls, asked]);
-	const remoteCoverUrls = useQuery(
-		api.books.getCoverUrls,
-		canQuery && asked.length > 0 ? { bookIds: asked as never } : "skip",
+	useCoverDownloads(
+		remoteBooks,
+		localBooks === undefined ? undefined : coverUrls,
 	);
-	useEffect(() => {
-		if (!remoteCoverUrls || !remoteBooks) {
-			return;
-		}
-		// The version is how a cover that was replaced later is noticed.
-		fetchCovers(
-			remoteBooks.flatMap(({ _id, coverUpdatedAt }) => {
-				const url = remoteCoverUrls[_id];
-				return url && !(_id in coverUrls)
-					? [{ bookId: _id as string, url, version: coverUpdatedAt }]
-					: [];
-			}),
-		);
-	}, [remoteCoverUrls, remoteBooks, coverUrls]);
 
 	useShelfReconcile({ remoteBooks, localBooks });
 
@@ -441,11 +415,6 @@ export function Library() {
 	);
 	const [error, setError] = useState<string | null>(null);
 	const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
-	// Local-first explicit reading status (LWW sync).
-	const { statusByBookId, setStatus, setStatuses } = useStatusSync({
-		canQuery,
-	});
 
 	// Local-first collections (tombstone sync).
 	const {
@@ -853,7 +822,10 @@ export function Library() {
 		return (
 			<Item
 				key={book._id}
-				book={book}
+				bookId={book._id}
+				title={book.title}
+				author={book.author}
+				sectionCount={book.sectionCount}
 				coverUrl={coverUrls?.[book._id] ?? undefined}
 				progress={entry?.progress ?? 0}
 				lastReadAt={entry?.lastReadAt ?? null}

@@ -152,6 +152,35 @@ describe("useProgressSync before the server has answered", () => {
 		await expect.poll(() => mocks.updateProgress.mock.calls.length).toBe(1);
 	});
 
+	it.each([true, false])(
+		"opens a downloaded chapter before the live answer (saved place: %s)",
+		async (known) => {
+			const bookId = "downloaded";
+			const initial = known ? { bookId, ...row } : null;
+			if (initial) await db.progress.put(initial);
+			mocks.remote = undefined;
+			const { result, rerender } = await renderHook(() =>
+				useProgressSync({ bookId, canQuery: true, initial }),
+			);
+			expect(result.current.effectiveProgress?.blockIndex ?? null).toBe(
+				known ? 4 : null,
+			);
+			expect(result.current.effectiveProgress).not.toBeUndefined();
+			expect(result.current.isAsking).toBe(true);
+			expect(mocks.updateProgress).not.toHaveBeenCalled();
+			mocks.remote = {
+				lastSectionIndex: 1,
+				lastBlockIndex: 9,
+				progressUpdatedAt: 8,
+			};
+			await rerender();
+			expect(result.current.effectiveProgress).toMatchObject({
+				blockIndex: 9,
+				source: "remote",
+			});
+		},
+	);
+
 	it.each([
 		["with a place", true],
 		["without one", false],

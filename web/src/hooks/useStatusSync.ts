@@ -1,5 +1,11 @@
 import { useMutation, useQuery } from "convex/react";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
 import { useKeptTable, useLastAnswer } from "../lib/keep";
@@ -119,15 +125,17 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 		return map;
 	}, [shown, local]);
 
-	const remoteVersions = useMemo(
-		() =>
-			new Map<string, number>(
-				remote?.map((entry) => [entry.bookId, entry.statusUpdatedAt]),
-			),
-		[remote],
-	);
+	// The same query also changes on every progress update. Keep the menu
+	// action stable while using the latest committed versions on click.
+	const remoteVersions = useRef(new Map<string, number>());
+	useLayoutEffect(() => {
+		remoteVersions.current = new Map(
+			remote?.map((entry) => [entry.bookId, entry.statusUpdatedAt]),
+		);
+	}, [remote]);
 	const setStatuses = useCallback(
 		async (bookIds: string[], status: ReadingStatus | null) => {
+			const versions = remoteVersions.current;
 			try {
 				await syncDb.transaction("rw", syncDb.bookStatus, async () => {
 					const existing = await syncDb.bookStatus.bulkGet(bookIds);
@@ -139,9 +147,7 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 							dirty: 1 as const,
 							// Missing bases bypass stale-write rejection. Use a concrete floor.
 							syncedServerTime:
-								existing[i]?.syncedServerTime ??
-								remoteVersions.get(bookId) ??
-								0,
+								existing[i]?.syncedServerTime ?? versions.get(bookId) ?? 0,
 						})),
 					);
 				});
@@ -149,12 +155,18 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 				// IndexedDB unavailable — nothing durable to write.
 			}
 		},
-		[remoteVersions],
+		[],
 	);
 	const setStatus = useCallback(
 		(bookId: string, status: ReadingStatus | null) =>
 			setStatuses([bookId], status),
 		[setStatuses],
 	);
-	return { statusByBookId, setStatus, setStatuses };
+	return {
+		remoteEntries: remote,
+		progressEntries: shown,
+		statusByBookId,
+		setStatus,
+		setStatuses,
+	};
 }

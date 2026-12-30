@@ -1,5 +1,6 @@
 import { useConvex } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../../convex/_generated/api";
 import type { Chapter } from "../lib/chapters";
 import { db, PARSER_VERSION } from "../lib/db";
 import { noteStep, reportProblem } from "../lib/deviceLog";
@@ -9,8 +10,12 @@ const RETRY_MS = 30_000;
 
 type UseBookSeedArgs = {
 	bookId: string;
-	// Has a copy on the server that can be read.
-	hasBackup: boolean;
+	canQuery: boolean;
+	remoteBook:
+		| { epubKey?: string; sectionCount?: number; contentHash?: string }
+		| null
+		| undefined;
+	parserVersion?: string;
 	// Undefined while they are looked up.
 	chapters: Chapter[] | undefined;
 };
@@ -21,7 +26,9 @@ type UseBookSeedArgs = {
  */
 export const useBookSeed = ({
 	bookId,
-	hasBackup,
+	canQuery,
+	remoteBook,
+	parserVersion,
 	chapters,
 }: UseBookSeedArgs) => {
 	const convex = useConvex();
@@ -47,39 +54,67 @@ export const useBookSeed = ({
 		};
 	}, [error, retry]);
 
+	// Ask for the URL alongside the book details on a new device. A negative
+	// answer may precede the upload finishing, so don't keep it for a retry.
+	const pending = useRef<Promise<string | null> | undefined>(undefined);
+	const needsCopy =
+		chapters !== undefined &&
+		(chapters.length === 0 ||
+			(Boolean(parserVersion) && parserVersion !== PARSER_VERSION));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each round is a try
 	useEffect(() => {
-		if (!hasBackup || isBusy.current || chapters === undefined) {
+		if (!canQuery || !needsCopy || isBusy.current) {
+			pending.current = undefined;
 			return;
 		}
+		if (remoteBook === undefined) {
+			pending.current ??= convex
+				.query(api.books.getEpubUrl, { bookId: bookId as never })
+				.catch(() => null);
+			return;
+		}
+		const early = pending.current;
+		pending.current = undefined;
+		if (!remoteBook?.epubKey) return;
+		const database = db;
 		void (async () => {
-			const book = await db.books.get(bookId);
-			const isStale =
-				chapters.length > 0 &&
-				!!book?.parserVersion &&
-				book.parserVersion !== PARSER_VERSION;
-			if (chapters.length > 0 && !isStale) {
-				return;
-			}
 			isBusy.current = true;
 			setIsSeeding(true);
 			setError(null);
 			setProgress(null);
 			noteStep("Fetching a book");
+			let frame: number | undefined;
+			let latest = 0;
 			try {
 				await seedBookFromR2(convex, bookId, {
-					onProgress: (loaded, total) => setProgress({ loaded, total }),
+					database,
+					saved: remoteBook,
+					url: early?.then(
+						(url) =>
+							url ??
+							convex.query(api.books.getEpubUrl, { bookId: bookId as never }),
+					),
+					onProgress: (loaded, total) => {
+						// A stream can deliver hundreds of chunks between paints.
+						latest = loaded;
+						if (!total || frame !== undefined) return;
+						frame = requestAnimationFrame(() => {
+							frame = undefined;
+							setProgress({ loaded: latest, total });
+						});
+					},
 				});
 			} catch (err) {
 				reportProblem("book", "A book couldn't be fetched and read", err);
 				setError(err instanceof Error ? err.message : "Unknown error");
 			} finally {
+				if (frame !== undefined) cancelAnimationFrame(frame);
 				isBusy.current = false;
 				setIsSeeding(false);
 				setProgress(null);
 			}
 		})();
-	}, [hasBackup, chapters, bookId, convex, round]);
+	}, [canQuery, needsCopy, remoteBook, bookId, convex, round]);
 
 	return {
 		isSeeding,

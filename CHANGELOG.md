@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.2 - 2026-12-30
+- **Downloaded books open faster.** The reader shows the text on this device straight away, even on the first visit to a book while sign-in is still being checked. If another device has a newer place, the reader goes there when it arrives.
+- **The Library no longer fades over the first page.** In a signed-in test with Chromium and a local server, the median time from clicking a title to seeing the page in full fell from 335 ms to 33 ms. The paragraph itself reached the screen in 17 ms, down from 48 ms.
+- **Less work in the Library.** Changing one title leaves the other books alone. Librium asks for missing covers in small groups and stops listening for their download links once it has them. Pointing at a book no longer starts live sync for it.
+- **Less to load before reading.** The Library loads the account dialog and the fallback EPUB parser only when needed. Both are still available offline. On a new device, Librium can start fetching the download link while it checks the book details.
+- This release updates the web app only. Convex has nothing to deploy.
+
 ## 0.27.1 - 2026-12-30
 - **Less work after reading offline.** As each change reaches the server, Librium keeps the latest list of changes still waiting. In a local Chromium test with immediate server replies, sending 150 highlights and finishing the remaining checks took about a quarter of a second, down from four seconds.
 - **Faster sync on a new device.** Bookmarks, highlights, corrections, collections and the books on each shelf are saved in batches. Librium checks for edits made in another tab before saving.

@@ -48,12 +48,17 @@ export async function seedBookFromR2(
 	opts?: {
 		onProgress?: (loaded: number, total?: number) => void;
 		database?: LibriumDatabase;
+		// The reader already watches this book, and may have started signing
+		// the download while the book details were in flight.
+		saved?: { sectionCount?: number; contentHash?: string };
+		url?: Promise<string | null>;
 	},
 ) {
 	const targetDb = opts?.database ?? db;
 	const [url, saved, existing] = await Promise.all([
-		convex.query(api.books.getEpubUrl, { bookId: bookId as never }),
-		convex.query(api.books.getBook, { bookId: bookId as never }),
+		opts?.url ??
+			convex.query(api.books.getEpubUrl, { bookId: bookId as never }),
+		opts?.saved ?? convex.query(api.books.getBook, { bookId: bookId as never }),
 		targetDb.books.get(bookId),
 	]);
 	if (!url) {
@@ -66,7 +71,7 @@ export async function seedBookFromR2(
 		known: saved?.sectionCount || existing?.sectionCount,
 		backupHash: saved?.contentHash,
 	});
-	await convex
+	void convex
 		.mutation(api.books.setSectionCount, {
 			bookId: bookId as never,
 			sectionCount: payload.sections.length,

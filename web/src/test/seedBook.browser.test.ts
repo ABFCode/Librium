@@ -96,3 +96,35 @@ it("has the chapters that are found now if nobody counted before", async () => {
 	await seedBookFromR2(convex, "b1");
 	expect((await db.books.get("b1"))?.sectionCount).toBeGreaterThan(6);
 });
+
+it("uses the reader's metadata and signed URL without blocking on a count update", async () => {
+	const url = URL.createObjectURL(
+		new Blob([unlistedBook() as Uint8Array<ArrayBuffer>]),
+	);
+	const query = vi.fn();
+	let release = () => {};
+	const pending = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const mutation = vi.fn(() => pending);
+	try {
+		const saving = seedBookFromR2(
+			{ query, mutation } as unknown as ConvexReactClient,
+			"b1",
+			{
+				saved: {},
+				url: Promise.resolve(url),
+			},
+		);
+		await expect
+			.poll(() => db.books.get("b1"))
+			.toMatchObject({ title: "Chapters" });
+		expect(query).not.toHaveBeenCalled();
+		expect(mutation).toHaveBeenCalledOnce();
+		release();
+		await saving;
+	} finally {
+		release();
+		URL.revokeObjectURL(url);
+	}
+});

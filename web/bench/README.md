@@ -6,6 +6,59 @@ dependencies and Playwright Chromium installed. In Ubuntu WSL use
 local code into a fresh browser context with a disposable IndexedDB database.
 It does not contact the backend or use a signed-in profile.
 
+## From the library to a readable paragraph
+
+Build the app with `pnpm build`, then run `node bench/open.mjs` and
+`node bench/open.mjs --offline` from `web`. Prefix each command with
+`/home/batman/.local/bin/wsl-job` in Ubuntu WSL. An optional directory
+argument selects a saved production build instead of `dist`.
+
+The runner serves the build to Linux Chromium using intercepted requests.
+It seeds a disposable account database with 500 books, including a downloaded
+novel with 1,000 chapters. No credentials or live backend are needed. The
+session check stays pending. By default the simulated socket opens without
+answering queries. In offline mode, the socket closes and the browser reports
+that it is offline. In both cases static files come from disk.
+
+After the library settles, the runner clicks the title without hovering.
+`inViewport` ends at the first animation frame with the expected paragraph
+in the viewport. The old page can still obscure it during a transition.
+`afterTransition` waits for the fade to end and allows a frame for painting.
+These are browser timing estimates. A person may be able to read the words
+partway through the fade.
+
+Medians in milliseconds on Chromium 161.0.8219.4, comparing 10cf473 with
+the updated reader. Each case has one warm-up, then three samples for a
+first open or seven for a saved position. Each sample reloads the library.
+
+| Downloaded book                 | In viewport before | After | Through fade before | After |
+| ------------------------------- | -----------------: | ----: | ------------------: | ----: |
+| Pending session, first open     |              2,744 |    29 |               2,760 |    34 |
+| Pending session, saved position |                268 |    30 |                 564 |    39 |
+| Offline, first open             |                128 |    31 |                 424 |    35 |
+| Offline, saved position         |                105 |    30 |                 402 |    35 |
+
+In a separate check with a responsive local Convex backend, a signed-in
+account and the three-chapter EPUB from `e2e/fixtureEpub.ts`, a click without
+hovering took 48 → 17 ms to reach the viewport and 335 → 33 ms through
+the fade. With 250 ms of hover first, those numbers were 49 → 24 ms and
+339 → 29 ms. Each is a seven-sample median after a warm-up. The production
+files were served over localhost with HTTP caching and service workers
+disabled. These figures exclude downloading a book to a new device.
+
+The 500-book library requested 314,496 → 230,500 bytes of JavaScript before
+the click, measured by gzipping each distinct script. The reader added
+46,693 → 46,887 bytes. The fallback EPUB parser and account dialog load
+on demand. The service worker still precaches them for offline use, so the
+initial PWA install remains about 3 MiB.
+
+The browser test in `src/test/Library.browser.test.tsx` also counts title
+renders after replacing a 40-book snapshot and changing one title.
+Both cover and list views went from 40 title renders to one. The progress
+and status hooks now share one Convex result and one IndexedDB cache write.
+Convex already multiplexes identical queries, so removing the duplicate
+hook saves client work without implying a second network round trip.
+
 ## Sync, downloads and long books
 
 These are two complete runs of the same workloads in Linux Chromium
