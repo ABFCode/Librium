@@ -153,9 +153,8 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		}
 		const pushPass = async (heartbeat: () => boolean) => {
 			const freshDirty = await syncDb.bookmarks
-				.where("bookId")
-				.equals(bookId)
-				.filter((row) => row.dirty === 1)
+				.where("[bookId+dirty]")
+				.equals([bookId, 1])
 				.primaryKeys();
 			for (const clientKey of freshDirty) {
 				// An abandoned pass must not replay its stale snapshot against

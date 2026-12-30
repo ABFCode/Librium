@@ -38,11 +38,11 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 	const queue = useSyncPushQueue(retry);
 	const places = useLiveQuery(() => syncDb.progress.toArray());
 	const bookmarks = useLiveQuery(() =>
-		syncDb.bookmarks.filter((row) => row.dirty === 1).toArray(),
+		syncDb.bookmarks.where("dirty").equals(1).toArray(),
 	);
 	const saveHighlight = useMutation(api.highlights.save);
 	const highlights = useLiveQuery(() =>
-		syncDb.highlights.filter((row) => row.dirty === 1).toArray(),
+		syncDb.highlights.where("dirty").equals(1).toArray(),
 	);
 	const look = useLiveQuery(() => syncDb.settings.get("reader"));
 	// The versions of places whose share of the text went out on its own.
@@ -73,9 +73,10 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 		const marks = bookmarks.filter(({ bookId }) => known.has(bookId));
 		const words = highlights.filter(({ bookId }) => known.has(bookId));
 		// The server has the place, and not yet how much of the text that is.
+		const byBook = new Map(places.map((row) => [row.bookId, row]));
 		const shares = entries.flatMap(
 			({ bookId, lastBookFraction, placeUpdatedAt: serverTime }) => {
-				const row = places.find((place) => place.bookId === bookId);
+				const row = byBook.get(bookId);
 				const share = row?.bookFraction;
 				return lastBookFraction === undefined &&
 					share !== undefined &&

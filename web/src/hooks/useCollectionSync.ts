@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
 import { db, type LocalCollection, type LocalCollectionBook } from "../lib/db";
 import { useKeptTable } from "../lib/keep";
+import { addCollectionBooks } from "../lib/librarySync";
 import { sendShelf, sendShelfBook } from "../lib/sendWaiting";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
@@ -351,7 +352,7 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 				}
 			};
 			await each(
-				await syncDb.collections.filter((l) => l.dirty === 1).primaryKeys(),
+				await syncDb.collections.where("dirty").equals(1).primaryKeys(),
 				(clientKey) =>
 					sendShelf(syncDb, clientKey, {
 						create: createRemote,
@@ -360,7 +361,7 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 					}),
 			);
 			await each(
-				await syncDb.collectionBooks.filter((l) => l.dirty === 1).primaryKeys(),
+				await syncDb.collectionBooks.where("dirty").equals(1).primaryKeys(),
 				(clientKey) =>
 					sendShelfBook(syncDb, clientKey, {
 						add: addRemote,
@@ -474,45 +475,7 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 	const addBooks = useCallback(
 		async (collectionKey: string, bookIds: string[]) => {
 			try {
-				const existing = await syncDb.collectionBooks
-					.where("collectionKey")
-					.equals(collectionKey)
-					.toArray();
-				const live = new Set(
-					existing.filter((m) => !m.deletedAt).map((m) => m.bookId),
-				);
-				const now = Date.now();
-				for (const bookId of bookIds) {
-					if (live.has(bookId)) {
-						continue;
-					}
-					const tombstone = existing.find(
-						(row) => row.bookId === bookId && row.deletedAt,
-					);
-					if (tombstone) {
-						await syncDb.collectionBooks.update(tombstone.clientKey, {
-							deletedAt: undefined,
-							editedAt: Math.max(
-								now,
-								(tombstone.editedAt ?? tombstone.createdAt) + 1,
-							),
-							dirty: 1,
-						});
-						continue;
-					}
-					// Always a fresh clientKey: resurrecting a tombstoned key is unsafe
-					// (the server may already hold its tombstone).
-					await syncDb.collectionBooks.put({
-						clientKey: crypto.randomUUID(),
-						collectionKey,
-						bookId,
-						createdAt: now,
-						editedAt: now,
-						syncedServerTime: 0,
-						dirty: 1,
-						createSent: 0,
-					});
-				}
+				await addCollectionBooks(syncDb, collectionKey, bookIds);
 			} catch {
 				// IndexedDB unavailable.
 			}
@@ -528,15 +491,14 @@ export function useCollectionSync({ canQuery }: UseCollectionSyncArgs) {
 					.where("collectionKey")
 					.equals(collectionKey)
 					.modify((row) => {
-						if (!row.deletedAt && targets.has(row.bookId)) {
-							const now = Math.max(
-								Date.now(),
-								(row.editedAt ?? row.createdAt) + 1,
-							);
-							row.editedAt = now;
-							row.deletedAt = now;
-							row.dirty = 1;
-						}
+						if (row.deletedAt || !targets.has(row.bookId)) return false;
+						const now = Math.max(
+							Date.now(),
+							(row.editedAt ?? row.createdAt) + 1,
+						);
+						row.editedAt = now;
+						row.deletedAt = now;
+						row.dirty = 1;
 					});
 			} catch {
 				// IndexedDB unavailable.

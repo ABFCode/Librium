@@ -7,6 +7,7 @@ import {
 	type LibriumDatabase,
 	type LocalBook,
 } from "../lib/db";
+import { mergeShelf } from "../lib/librarySync";
 
 // Grace period before purging a local book missing from the remote list —
 // covers the moment between a fresh import's local write and the reactive
@@ -124,85 +125,9 @@ export function useShelfReconcile({
 			} catch {
 				// Retried on the next reconcile.
 			}
-			const localById = new Map(localBooks.map((b) => [b.bookId, b]));
-			for (const remote of remoteBooks) {
-				if (cancelled) {
-					return;
-				}
-				const id = remote._id as string;
-				const local = localById.get(id);
+			if (!cancelled) {
 				try {
-					if (!local) {
-						// Insert a metadata-only row only if one still doesn't exist —
-						// a concurrent seed may have written a full row (with blocks +
-						// cover) that a blind put() would demote to content-absent.
-						await libraryDb.transaction("rw", libraryDb.books, async () => {
-							if (await libraryDb.books.get(id)) {
-								return;
-							}
-							await libraryDb.books.put({
-								bookId: id,
-								title: remote.title,
-								author: remote.author ?? undefined,
-								series: remote.series ?? undefined,
-								seriesIndex: remote.seriesIndex ?? undefined,
-								description: remote.description ?? undefined,
-								sourceUrl: remote.sourceUrl ?? undefined,
-								language: remote.language ?? undefined,
-								sectionCount: remote.sectionCount ?? 0,
-								// Metadata-only row: blocks arrive via reader cache-fill; the
-								// parser version applies only once blocks exist.
-								parserVersion: "",
-								addedAt: Date.now(),
-								detailsVersion: remote.updatedAt,
-							});
-						});
-						continue;
-					}
-					// Server-authoritative metadata: mirror drifted fields into the
-					// local row (edits land here from this device or any other).
-					const patch: Partial<LocalBook> = {};
-					// Another tab with a newer list was here. Two of them would undo
-					// each other's changes for as long as one has the old list.
-					if (remote.updatedAt < (local.detailsVersion ?? 0)) {
-						continue;
-					}
-					if (local.title !== remote.title) {
-						patch.title = remote.title;
-					}
-					if ((local.author ?? null) !== (remote.author ?? null)) {
-						patch.author = remote.author ?? undefined;
-					}
-					if ((local.series ?? null) !== (remote.series ?? null)) {
-						patch.series = remote.series ?? undefined;
-					}
-					if ((local.seriesIndex ?? null) !== (remote.seriesIndex ?? null)) {
-						patch.seriesIndex = remote.seriesIndex ?? undefined;
-					}
-					if ((local.description ?? null) !== (remote.description ?? null)) {
-						patch.description = remote.description ?? undefined;
-					}
-					if ((local.sourceUrl ?? null) !== (remote.sourceUrl ?? null)) {
-						patch.sourceUrl = remote.sourceUrl ?? undefined;
-					}
-					if (remote.language && local.language !== remote.language) {
-						patch.language = remote.language;
-					}
-					// Cover replaced elsewhere: drop the stale blob; the cover
-					// cache-fill below re-fetches and stamps the new version.
-					if (
-						local.coverBlob &&
-						remote.coverUpdatedAt !== undefined &&
-						(local.coverVersion ?? 0) < remote.coverUpdatedAt
-					) {
-						patch.coverBlob = undefined;
-						patch.coverType = undefined;
-						patch.coverVersion = undefined;
-					}
-					if (Object.keys(patch).length > 0) {
-						patch.detailsVersion = remote.updatedAt;
-						await libraryDb.books.update(id, patch);
-					}
+					await mergeShelf(libraryDb, remoteBooks, localBooks);
 				} catch {
 					// IndexedDB unavailable — shelf still renders from the server.
 				}
