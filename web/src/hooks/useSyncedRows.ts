@@ -2,6 +2,7 @@ import type { Table } from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useRef } from "react";
 import type { SyncedRow } from "../lib/db";
+import { mergeRows } from "../lib/mergeRows";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
 
@@ -48,40 +49,9 @@ export function useSyncedRows<Row extends SyncedRow, From extends Remote>({
 		if (!remote || !local) {
 			return;
 		}
-		const known = new Map(local.map((row) => [row.clientKey, row]));
-		const isNews = (from: From, row: SyncedRow | undefined) =>
-			row
-				? from.updatedAt > row.syncedServerTime &&
-					(!row.dirty || Boolean(from.deletedAt))
-				: !from.deletedAt;
-		const news = remote.filter((from) =>
-			isNews(from, known.get(from.clientKey)),
-		);
-		if (news.length === 0) {
-			return;
-		}
-		void table.db
-			.transaction("rw", table, async () => {
-				for (const from of news) {
-					const { clientKey, updatedAt, deletedAt } = from;
-					const live = await table.get(clientKey);
-					if (!isNews(from, live)) {
-						continue;
-					}
-					await table.put({
-						...latest.current.take(from),
-						clientKey,
-						createdAt: (from as { createdAt?: number }).createdAt ?? 0,
-						deletedAt,
-						editedAt: Math.max(live?.editedAt ?? 0, updatedAt),
-						dirty: 0,
-						syncedServerTime: updatedAt,
-					} as Row);
-				}
-			})
-			.catch(() => {
-				// Tried again with the next change.
-			});
+		void mergeRows(table, remote, local, latest.current.take).catch(() => {
+			// Tried again with the next change.
+		});
 	}, [remote, local, table]);
 
 	useEffect(() => {
@@ -103,8 +73,8 @@ export function useSyncedRows<Row extends SyncedRow, From extends Remote>({
 					retry(err);
 				}
 			}
-		});
-	}, [canSend, local, signal, queue, retry, settled]);
+		}, bookId ?? table.name);
+	}, [canSend, local, signal, queue, retry, settled, bookId, table.name]);
 
 	const add = useCallback(
 		async (row: Omit<Row, keyof SyncedRow>) => {

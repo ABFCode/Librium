@@ -160,18 +160,25 @@ const byHeadings = (book: StoredBook): Section[] => {
 };
 
 function byList(book: StoredBook, listed: Section[]): Section[] {
-	const starts = listed
-		.flatMap((entry) => entry.start ?? [])
-		.sort(comparePositions);
-	const last: Position = { spineIndex: book.pageCount, blockIndex: 0 };
-	const sections = listed.map((entry) => {
-		const { start } = entry;
-		return {
-			...entry,
-			end:
-				start && (starts.find((s) => comparePositions(s, start) > 0) ?? last),
-		};
-	});
+	const sections = listed.map((entry) => ({ ...entry }));
+	// Compute the next distinct start in reading order, while keeping
+	// the book's own list order and its duplicate entries intact.
+	const ordered = sections
+		.flatMap((section) =>
+			section.start ? [{ section, start: section.start }] : [],
+		)
+		.sort((a, b) => comparePositions(a.start, b.start));
+	let end: Position = { spineIndex: book.pageCount, blockIndex: 0 };
+	for (let i = ordered.length - 1; i >= 0; i--) {
+		const { start, section } = ordered[i];
+		if (
+			i + 1 < ordered.length &&
+			comparePositions(start, ordered[i + 1].start) !== 0
+		) {
+			end = ordered[i + 1].start;
+		}
+		section.end = end;
+	}
 	// Several entries for one place, such as "Part One" and its first chapter, have
 	// one text between them, and nobody reads it twice. It belongs to the last of
 	// those that stand together, if it has a name. Any further on, such as "Start
@@ -203,9 +210,12 @@ function byList(book: StoredBook, listed: Section[]): Section[] {
 	}
 	// What the list leaves out before the first chapter belongs to that one.
 	const first = sections.find(
-		(s) => s.start && comparePositions(s.start, starts[0]) === 0,
+		(s) => s.start && comparePositions(s.start, ordered[0].start) === 0,
 	);
-	if (first && hasContent(book, book.blocksInRange(BEGINNING, starts[0]))) {
+	if (
+		first &&
+		hasContent(book, book.blocksInRange(BEGINNING, ordered[0].start))
+	) {
 		first.front = BEGINNING;
 	}
 	return sections;
@@ -275,6 +285,7 @@ type Pictures = {
 	images: Map<string, ImagePayload>;
 	// Looked for in vain, once.
 	missing: Set<string>;
+	byName?: Map<string, string | undefined>;
 };
 
 function convertInlines(
@@ -324,21 +335,26 @@ function convertBlock(
 }
 
 /** For a path that leads nowhere, when only one file in the book has the name. */
-const openByName = (book: StoredBook, href: string) => {
-	const nameOf = (path: string) => path.split("/").pop()?.toLowerCase();
-	const [found, ...others] = book
-		.fileNames()
-		.filter((entry) => nameOf(entry) === nameOf(href));
-	return found && others.length === 0 ? book.file(found) : undefined;
+const openByName = (book: StoredBook, href: string, pictures: Pictures) => {
+	const nameOf = (path: string) =>
+		path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+	if (!pictures.byName) {
+		const byName = new Map<string, string | undefined>();
+		for (const entry of book.fileNames()) {
+			const name = nameOf(entry);
+			byName.set(name, byName.has(name) ? undefined : entry);
+		}
+		pictures.byName = byName;
+	}
+	const found = pictures.byName.get(nameOf(href));
+	return found ? book.file(found) : undefined;
 };
 
-function ensureImage(
-	book: StoredBook,
-	href: string,
-	{ images, missing }: Pictures,
-): void {
+function ensureImage(book: StoredBook, href: string, pictures: Pictures): void {
+	const { images, missing } = pictures;
 	if (!href || images.has(href) || missing.has(href)) return;
-	const { bytes, mediaType } = book.file(href) ?? openByName(book, href) ?? {};
+	const { bytes, mediaType } =
+		book.file(href) ?? openByName(book, href, pictures) ?? {};
 	if (!bytes?.length) {
 		missing.add(href);
 		return;
@@ -474,12 +490,16 @@ function buildPayload(
 	const fronts: number[] = [];
 	// Where each block of the book went, for the links to it.
 	// By page and block, since there can be half a million of them.
-	const places: [section: number, blocks: number[]][][] = [];
-	const placeOf = ({ spineIndex, blockIndex }: Position) => {
-		for (const [section, blocks] of places[spineIndex] ?? []) {
-			if (blocks[blockIndex] !== undefined) {
-				return [section, blocks[blockIndex]] as [number, number];
-			}
+	// Many sections can share one XHTML file. Index both coordinates
+	// directly instead of keeping a sparse block array for each section.
+	const places: { sections: number[]; blocks: number[] }[] = [];
+	const placeOf = ({
+		spineIndex,
+		blockIndex,
+	}: Position): [number, number] | undefined => {
+		const page = places[spineIndex];
+		if (page?.sections[blockIndex] !== undefined) {
+			return [page.sections[blockIndex], page.blocks[blockIndex]];
 		}
 	};
 	const layoutOf = bookLayout(book);
@@ -495,16 +515,17 @@ function buildPayload(
 			const first = page === from.spineIndex ? from.blockIndex : 0;
 			const isLast = page === to.spineIndex;
 			const end = isLast ? to.blockIndex : blocks.length;
-			const went: number[] = [];
-			places[page] ??= [];
-			places[page].push([section, went]);
+			places[page] ??= { sections: [], blocks: [] };
+			const went = places[page];
 			const hasList = isFront && isContents(blocks.slice(first, end));
 			if (blocks.length === 0 && !isLast) {
 				// A link to it leads to what comes after it.
-				went[0] = into.length;
+				went.sections[0] ??= section;
+				went.blocks[0] ??= into.length;
 			}
 			for (let i = first; i < end; i++) {
-				went[i] = into.length;
+				went.sections[i] ??= section;
+				went.blocks[i] ??= into.length;
 				if (hasList && isEntry(blocks[i])) {
 					continue;
 				}

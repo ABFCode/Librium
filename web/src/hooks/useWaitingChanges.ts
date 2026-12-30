@@ -136,7 +136,7 @@ export function useWaitingChanges({ books, entries }: WaitingChangesArgs) {
 					retry(err);
 				}
 			}
-		});
+		}, "library");
 	}, [
 		books,
 		entries,

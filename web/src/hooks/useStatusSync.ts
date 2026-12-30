@@ -87,7 +87,7 @@ export function useStatusSync({ canQuery }: UseStatusSyncArgs) {
 				}
 			}
 		};
-		pushQueue.schedule(pushPass);
+		pushQueue.schedule(pushPass, "statuses");
 	}, [
 		canQuery,
 		local,

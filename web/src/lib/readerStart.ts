@@ -3,10 +3,9 @@ import { convexClient } from "../convexClient";
 import type { BlockPayload } from "./blockText";
 import { type Chapter, chapterAt } from "./chapters";
 import {
-	chaptersOf,
+	contentsOf,
 	db,
 	getLocalBlocks,
-	keepChapters,
 	type LocalBook,
 	type LocalProgress,
 	type LocalTextRule,
@@ -17,6 +16,7 @@ export type ReaderStart = {
 	bookId: string;
 	book: LocalBook | undefined;
 	chapters: Chapter[];
+	words?: number[];
 	progress: LocalProgress | null;
 	rules: LocalTextRule[];
 	// Which of the chapters, and the place in it.
@@ -59,17 +59,17 @@ export const readerStart = async (
 	bookId: string,
 ): Promise<ReaderStart | null> => {
 	try {
-		const [book, chapters, progress, rules, remote] = await Promise.all([
-			db.books.get(bookId),
-			chaptersOf(bookId),
-			db.progress.get(bookId),
-			db.textRules.toArray(),
-			askServer(bookId),
-		]);
+		const [book, { chapters, words }, progress, rules, remote] =
+			await Promise.all([
+				db.books.get(bookId),
+				contentsOf(bookId, db, true),
+				db.progress.get(bookId),
+				db.textRules.toArray(),
+				askServer(bookId),
+			]);
 		if (chapters.length === 0) {
 			return null;
 		}
-		void keepChapters(bookId, chapters).catch(() => {});
 		// The same choice as in useProgressSync.
 		const version =
 			remote?.progressUpdatedAt ??
@@ -92,6 +92,7 @@ export const readerStart = async (
 			bookId,
 			book,
 			chapters,
+			words,
 			progress: progress ?? null,
 			rules,
 			index,

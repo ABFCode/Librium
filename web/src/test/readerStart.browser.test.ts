@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { addShares, readBook } from "../lib/bookText";
 import {
 	chaptersOf,
 	db,
 	deleteLocalBook,
 	keepChapters,
+	removeDownloads,
 	removeLocalContent,
 	saveImportedBook,
 } from "../lib/db";
@@ -108,4 +110,70 @@ describe("opening a book", () => {
 		expect(performance.now() - started).toBeLessThan(1000);
 		expect(await readerStart("elsewhere")).toBeNull();
 	});
+});
+
+it("returns existing word counts without a write transaction", async () => {
+	await db.contents.put({
+		bookId: "counted",
+		chapters: sections,
+		words: [1, 2, 3],
+	});
+	const transactions = vi.spyOn(db, "transaction");
+	try {
+		expect((await readerStart("counted"))?.words).toEqual([1, 2, 3]);
+		expect(transactions).not.toHaveBeenCalled();
+	} finally {
+		transactions.mockRestore();
+	}
+});
+
+it("preserves missing section slots and stops at a cancelled batch", async () => {
+	const bookId = "sparse";
+	await saveImportedBook({ bookId, title: "Book", sections, images: [] });
+	await db.sections.delete([bookId, 1]);
+	const parts: string[][][] = [];
+	const collect = (texts: string[][]) => {
+		parts.push(texts);
+		return false;
+	};
+	expect(await readBook(bookId, sections, 2, collect)).toBe(false);
+	expect(parts).toEqual([[["One"], []]]);
+	await readBook(bookId, [sections[2], sections[0]], 2, collect);
+	expect(parts[1]).toEqual([["Three"], ["One"]]);
+});
+
+it("fills in only missing progress and clears only the selected downloads", async () => {
+	const ids = ["first", "second", "third"];
+	for (const bookId of ids) {
+		await saveImportedBook({
+			bookId,
+			title: "Book",
+			sections,
+			images: [{ href: "cover", blob: new Blob() }],
+		});
+		await db.progress.put({ ...place(1, 2, 1), bookId });
+	}
+	await db.progress.update("second", { bookFraction: 0.9 });
+	await addShares();
+	expect(
+		(await db.progress.bulkGet(ids)).map((row) => row?.bookFraction),
+	).toEqual([1 / 3, 0.9, 1 / 3]);
+	await removeDownloads(["first", "third"], db);
+	expect(
+		(await db.books.bulkGet(ids)).map((row) => !!row?.parserVersion),
+	).toEqual([false, true, false]);
+	expect((await db.contents.bulkGet(ids)).map(Boolean)).toEqual([
+		false,
+		true,
+		false,
+	]);
+	for (const id of ids) {
+		expect(await db.sections.where("bookId").equals(id).count()).toBe(
+			id === "second" ? 3 : 0,
+		);
+		expect(await db.images.where("bookId").equals(id).count()).toBe(
+			id === "second" ? 1 : 0,
+		);
+		expect((await db.progress.get(id))?.dirty).toBe(1);
+	}
 });

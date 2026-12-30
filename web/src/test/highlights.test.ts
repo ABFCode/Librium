@@ -131,6 +131,23 @@ describe("a highlight", () => {
 		).toMatchObject({ fromOffset: 10, toOffset: 12 });
 	});
 
+	it("checks both directions and lets fuller context outweigh a nearer match", () => {
+		const original = paragraph("A (star) at dawn.");
+		const place = placed([picture, picture, original], 2, "(star)");
+		expect(
+			findHighlight(
+				[original, paragraph("B (star) at dusk."), picture, picture, original],
+				place,
+			)?.fromBlock,
+		).toBe(0);
+		expect(
+			findHighlight(
+				[picture, paragraph("B (star) at dusk."), picture, picture, original],
+				place,
+			)?.fromBlock,
+		).toBe(4);
+	});
+
 	it("is found over a line break and other spaces", () => {
 		const poem = [paragraph("Rain,\nmore rain", " and wind.")];
 		const place = placed(poem, 0, "more rain and");

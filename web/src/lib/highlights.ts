@@ -76,17 +76,18 @@ export const placeOf = (
 const isLetter = (sign: string | undefined) =>
 	Boolean(sign && /[\p{L}\p{N}]/u.test(sign));
 /** Where these words stand in a text, whatever spaces are between them. */
-const findIn = (text: string, words: string) => {
+const patternFor = (words: string) => {
 	const pattern = plain(words)
 		.split(" ")
 		.map((word) => word.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"))
 		.join("\\s+");
-	return pattern
-		? [...text.matchAll(new RegExp(pattern, "gu"))].map(
-				({ 0: found, index }) => ({ from: index, to: index + found.length }),
-			)
-		: [];
+	return new RegExp(pattern, "gu");
 };
+const findIn = (text: string, pattern: RegExp) =>
+	[...text.matchAll(pattern)].map(({ 0: found, index }) => ({
+		from: index,
+		to: index + found.length,
+	}));
 /** Signs that are the same, from the words outwards. */
 const alike = (a: string, b: string, isBefore: boolean) => {
 	const [x, y] = [a, b].map((text) => {
@@ -125,10 +126,13 @@ export const findHighlight = (
 		return highlight;
 	}
 
+	const firstLine = patternFor(lines[0]);
+	const lastLine =
+		lines.length === 1 ? firstLine : patternFor(lines[lines.length - 1]);
 	const placesAt = (at: number): Place[] => {
 		const text = textOf(blocks[at]);
 		if (lines.length === 1) {
-			return findIn(text, lines[0])
+			return findIn(text, firstLine)
 				.filter(
 					({ from, to }) =>
 						// Not a part of a longer word, unless it was one before.
@@ -147,7 +151,7 @@ export const findHighlight = (
 				}));
 		}
 		// The end of this block, those after it, and the beginning of the last.
-		const start = findIn(text, lines[0]).find(
+		const start = findIn(text, firstLine).find(
 			({ to }) => !text.slice(to).trim(),
 		);
 		let last = at;
@@ -158,7 +162,7 @@ export const findHighlight = (
 		}
 		const end =
 			start && blocks[last]
-				? findIn(textOf(blocks[last]), lines[lines.length - 1]).find(
+				? findIn(textOf(blocks[last]), lastLine).find(
 						({ from }) => !textOf(blocks[last]).slice(0, from).trim(),
 					)
 				: undefined;
@@ -174,17 +178,24 @@ export const findHighlight = (
 
 	let best: { place: Place; score: number } | null = null;
 	const { fromBlock, fromOffset } = highlight;
-	const from = Math.max(0, fromBlock - NEAR);
-	const to = Math.min(blocks.length, fromBlock + NEAR + 1);
-	for (let at = from; at < to; at++) {
-		for (const place of placesAt(at)) {
-			// By what is around it, then by its place in the block, then the nearest.
-			const score =
-				known(place) * 1000 +
-				(place.fromOffset === fromOffset ? NEAR + 1 : 0) -
-				Math.abs(at - fromBlock);
-			if (!best || score > best.score) {
-				best = { place, score };
+	// Look nearest first, preferring the earlier block on an equal score.
+	// Once all context and the offset match, no more distant match can win.
+	const maximum =
+		(alike(before, before, true) + alike(after, after, false)) * 1000 +
+		NEAR +
+		1;
+	for (let distance = 0; distance <= NEAR; distance++) {
+		for (const at of distance === 0
+			? [fromBlock]
+			: [fromBlock - distance, fromBlock + distance]) {
+			if (at < 0 || at >= blocks.length) continue;
+			for (const place of placesAt(at)) {
+				const score =
+					known(place) * 1000 +
+					(place.fromOffset === fromOffset ? NEAR + 1 : 0) -
+					distance;
+				if (score === maximum - distance) return place;
+				if (!best || score > best.score) best = { place, score };
 			}
 		}
 	}

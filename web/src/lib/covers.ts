@@ -44,11 +44,17 @@ const check = () => {
 	}
 };
 
+// Several downloads may finish together. Refresh the library and
+// persist their covers at most once per frame.
+let scheduled = false;
 const tell = () => {
-	round++;
-	for (const listener of listeners) {
-		listener();
-	}
+	if (scheduled) return;
+	scheduled = true;
+	requestAnimationFrame(() => {
+		scheduled = false;
+		round++;
+		for (const listener of listeners) listener();
+	});
 };
 /** Changes when a cover has come in. */
 export const coverRound = () => round;
@@ -102,22 +108,33 @@ export const knownCovers = (books: LocalBook[]): Record<string, string> => {
 export const saveCovers = async (books: LocalBook[]) => {
 	check();
 	const own = db;
+	const pending = new Map<string, Cover>();
 	for (const { bookId, coverVersion } of books) {
 		const cover = made.get(bookId);
-		if (!cover?.isUnsaved || (coverVersion ?? 0) >= cover.version) {
-			continue;
-		}
-		const { blob } = cover;
+		if (!cover?.isUnsaved || (coverVersion ?? 0) >= cover.version) continue;
 		cover.isUnsaved = false;
-		try {
-			await own.books.update(bookId, {
-				coverBlob: blob,
-				coverType: blob.type || undefined,
-				coverVersion: cover.version,
-			});
-		} catch {
-			// No room. It is fetched again the next time the page is opened.
-		}
+		pending.set(bookId, cover);
+	}
+	if (!pending.size) return;
+	try {
+		await own.transaction("rw", own.books, async () => {
+			const live = await own.books.bulkGet([...pending.keys()]);
+			const updates: LocalBook[] = [];
+			for (const row of live) {
+				if (!row) continue;
+				const cover = pending.get(row.bookId);
+				if (!cover || (row.coverVersion ?? 0) >= cover.version) continue;
+				updates.push({
+					...row,
+					coverBlob: cover.blob,
+					coverType: cover.blob.type || undefined,
+					coverVersion: cover.version,
+				});
+			}
+			if (updates.length) await own.books.bulkPut(updates);
+		});
+	} catch {
+		// No room. Fetch again the next time the page is opened.
 	}
 };
 

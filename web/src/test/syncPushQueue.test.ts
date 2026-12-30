@@ -58,6 +58,45 @@ describe("SyncPushQueue serialization", () => {
 		expect(b.starts).toBe(1);
 	});
 
+	it("keeps the latest full snapshot per scope behind the active pass", async () => {
+		const queue = new SyncPushQueue();
+		const active = makePass();
+		const calls: string[] = [];
+		queue.schedule(active.run, "book");
+		await flush();
+		for (const name of ["one", "two", "three"]) {
+			queue.schedule(async () => {
+				calls.push(name);
+			}, "book");
+		}
+		queue.schedule(async () => {
+			calls.push("other");
+		}, "other");
+		await flush();
+		expect(calls).toEqual([]);
+		active.settle();
+		await flush();
+		expect(calls).toEqual(["three", "other"]);
+	});
+
+	it("never lets an abandoned snapshot suppress the next wake", async () => {
+		const queue = new SyncPushQueue();
+		const active = makePass();
+		const stale = makePass();
+		const fresh = makePass();
+		queue.schedule(active.run, "book");
+		await flush();
+		queue.schedule(stale.run, "book");
+		advanceTo(SYNC_PUSH_STALL_TIMEOUT_MS + 1);
+		queue.schedule(fresh.run, "book");
+		await flush();
+		expect(fresh.starts).toBe(1);
+		active.settle();
+		fresh.settle();
+		await flush();
+		expect(stale.starts).toBe(0);
+	});
+
 	it("keeps the chain alive after a pass rejects", async () => {
 		const queue = new SyncPushQueue();
 		const a = makePass();

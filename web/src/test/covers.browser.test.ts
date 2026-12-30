@@ -82,6 +82,22 @@ describe("covers from the server", () => {
 		expect(knownCovers([saved]).a).toBe(shown);
 	});
 
+	it("does not replace a newer cover or recreate a book removed during a batch", async () => {
+		const books = ["a", "b", "c"].map(row);
+		await db.books.bulkPut(books);
+		fetchCovers(books.map((book) => ask(book.bookId, 2)));
+		await expect.poll(() => Object.keys(knownCovers([]))).toHaveLength(3);
+		await db.books.update("b", {
+			coverVersion: 3,
+			coverBlob: new Blob(["newer"]),
+		});
+		await db.books.delete("c");
+		await saveCovers(books);
+		expect((await db.books.toArray()).map((b) => b.coverVersion)).toEqual([
+			2, 3,
+		]);
+	});
+
 	it("come again when they were replaced on another device", async () => {
 		await db.books.put(row("a"));
 		fetchCovers([ask("a", 1)]);

@@ -29,9 +29,12 @@ const useFirstWords = (
 		const rows = await db.sections.bulkGet(
 			chapters.map((index): [string, number] => [bookId, index]),
 		);
+		const bySection = new Map(
+			rows.map((row) => [row?.orderIndex, row?.blocks]),
+		);
 		return new Map(
 			bookmarks?.map((bookmark) => {
-				const blocks = rows[chapters.indexOf(bookmark.sectionIndex)]?.blocks;
+				const blocks = bySection.get(bookmark.sectionIndex);
 				const text = cleaner
 					.blocks(
 						(blocks ?? []).slice(
