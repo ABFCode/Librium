@@ -19,10 +19,10 @@ function TermsPage() {
 
 				<section className="flex flex-col gap-4 text-sm leading-relaxed text-[var(--muted)]">
 					<p>
-						Librium is a reading app for EPUBs and text files. Your library is
-						yours: books you import are stored for your account only, are never
-						shared, published, or used for anything besides showing them back to
-						you, and can be exported as EPUB files at any time.
+						Librium is a reading app for EPUB, Kindle and text files. Your
+						library is yours: books you import are stored for your account only,
+						are never shared, published, or used for anything besides showing
+						them back to you, and can be exported as EPUB files at any time.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">Your content</h2>

@@ -1,3 +1,5 @@
+import { withoutKindleCopies } from "./bookFiles";
+
 // Extract Files from a drop event, recursing into dropped folders via the
 // FileSystemEntry API (supported in all modern browsers for drag & drop).
 export async function filesFromDataTransfer(
@@ -8,17 +10,17 @@ export async function filesFromDataTransfer(
 		.filter((entry): entry is FileSystemEntry => !!entry);
 
 	if (entries.length === 0) {
-		return Array.from(dataTransfer.files);
+		return picked(dataTransfer.files);
 	}
 
-	const out: File[] = [];
+	const out: { file: File; path: string }[] = [];
 
 	const walk = async (entry: FileSystemEntry): Promise<void> => {
 		if (entry.isFile) {
 			const file = await new Promise<File>((resolve, reject) =>
 				(entry as FileSystemFileEntry).file(resolve, reject),
 			);
-			out.push(file);
+			out.push({ file, path: entry.fullPath });
 			return;
 		}
 		if (entry.isDirectory) {
@@ -40,5 +42,14 @@ export async function filesFromDataTransfer(
 	for (const entry of entries) {
 		await walk(entry);
 	}
-	return out;
+	return withoutKindleCopies(out);
 }
+
+/** From a file dialog: all out of one folder, or with their paths. */
+export const picked = (files: FileList): File[] =>
+	withoutKindleCopies(
+		Array.from(files, (file) => ({
+			file,
+			path: file.webkitRelativePath || file.name,
+		})),
+	);

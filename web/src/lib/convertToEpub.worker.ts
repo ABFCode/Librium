@@ -1,6 +1,6 @@
-import { convertTextToEpub } from "./textToEpubCore";
+import { convertToEpub } from "./convertToEpub";
 
-// Module worker: text → EPUB conversion off the main thread (chapter
+// Module worker: text and Kindle files → EPUB off the main thread (chapter
 // detection over a multi-MB rip is real work). Input arrives as a
 // structured-clone copy (the caller's in-page fallback still needs its
 // bytes); the produced EPUB transfers back zero-copy.
@@ -19,7 +19,7 @@ const scope = self as unknown as WorkerScope;
 // untrusted origin to allowlist.
 scope.onmessage = (event) => {
 	try {
-		const out = convertTextToEpub(event.data.bytes, event.data.fileName);
+		const out = convertToEpub(event.data.bytes, event.data.fileName);
 		scope.postMessage({ ok: true, bytes: out }, [out.buffer]);
 	} catch (err) {
 		scope.postMessage({
