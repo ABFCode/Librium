@@ -34,5 +34,7 @@ export const useImportFlow = () => {
 		},
 		retry: (id: string) => importQueue.retry(id, importer, isSameOwner),
 		remove: (ids: string[]) => importQueue.remove(ids),
+		addAsNew: (id: string) => importQueue.addAsNew(id, importer, isSameOwner),
+		setUpdated: (id: string) => importQueue.setUpdated(id),
 	};
 };

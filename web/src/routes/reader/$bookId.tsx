@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ReaderExperience } from "../../components/ReaderExperience";
 import { readerStart } from "../../lib/readerStart";
 import { typefaceReady } from "../../lib/typeface";
@@ -25,5 +25,18 @@ export const Route = createFileRoute("/reader/$bookId")({
 function ReaderRailRoute() {
 	const { bookId } = Route.useParams();
 	const start = Route.useLoaderData();
-	return <ReaderExperience key={bookId} bookId={bookId} start={start} />;
+	const router = useRouter();
+	return (
+		<ReaderExperience
+			// Another text is another reader: nothing of the old one fits it.
+			key={`${bookId} ${start ? (start.book?.edition ?? "first") : ""}`}
+			bookId={bookId}
+			start={start}
+			onReplaced={() =>
+				void router.invalidate({
+					filter: ({ routeId }) => routeId === Route.id,
+				})
+			}
+		/>
+	);
 }

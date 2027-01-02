@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { api } from "../../convex/_generated/api";
 import { db } from "../lib/db";
 import { mergeBookmarks } from "../lib/mergeRows";
+import { keepHere, makeMarker, numbersHere } from "../lib/places";
 import { sendBookmark } from "../lib/sendWaiting";
 import { useSyncPushQueue } from "./useSyncPushQueue";
 import { useSyncWakeSignal } from "./useSyncWakeSignal";
@@ -24,9 +25,15 @@ import { useSyncWakeSignal } from "./useSyncWakeSignal";
 type UseBookmarkSyncArgs = {
 	bookId: string;
 	canQuery: boolean;
+	// The text that the places given here count in.
+	text?: { edition?: string } | null;
 };
 
-export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
+export function useBookmarkSync({
+	bookId,
+	canQuery,
+	text = null,
+}: UseBookmarkSyncArgs) {
 	const syncDb = db;
 	const create = useMutation(api.bookmarks.createBookmark);
 	const rename = useMutation(api.bookmarks.renameBookmark);
@@ -38,7 +45,7 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 	} = useSyncWakeSignal();
 	const remote = useQuery(
 		api.bookmarks.listByUserBook,
-		canQuery ? { bookId: bookId as never } : "skip",
+		canQuery ? { bookId: bookId as never, knowsEditions: true } : "skip",
 	);
 	const localAll = useLiveQuery(
 		() => syncDb.bookmarks.where("bookId").equals(bookId).toArray(),
@@ -60,7 +67,38 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		if (!remote || localAll === undefined) {
 			return;
 		}
-		void mergeBookmarks(syncDb, remote, localAll, bookId).catch(() => {
+		const here = new Map(
+			localAll.flatMap((row) => [
+				[row.clientKey, row],
+				[row.convexId, row],
+			]),
+		);
+		// A place never changes, so only new ones may have to be looked up in this text,
+		// and those that are here without their words.
+		const news = remote.filter((row) => {
+			const known = here.get(row._id) ?? here.get(row.clientKey ?? "");
+			return !row.deletedAt && (!known || (!known.mark && row.mark));
+		});
+		const merge = (found: typeof news) => {
+			const byId = new Map(found.map((row) => [row._id, row]));
+			return mergeBookmarks(
+				syncDb,
+				remote.map((row) => byId.get(row._id) ?? row),
+				localAll,
+				bookId,
+			);
+		};
+		const merged =
+			news.length === 0
+				? merge(news)
+				: keepHere(
+						syncDb,
+						bookId,
+						syncDb.bookmarks,
+						() => numbersHere(syncDb, bookId, news),
+						merge,
+					);
+		void merged.catch(() => {
 			// Retried on the next merge.
 		});
 	}, [remote, localAll, bookId]);
@@ -117,6 +155,7 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		pushQueue,
 	]);
 
+	const markerOf = useMemo(() => makeMarker(syncDb, bookId), [bookId]);
 	const createBookmark = useCallback(
 		async (args: {
 			sectionIndex: number;
@@ -126,23 +165,40 @@ export function useBookmarkSync({ bookId, canQuery }: UseBookmarkSyncArgs) {
 		}) => {
 			const clientKey = crypto.randomUUID();
 			try {
-				await syncDb.bookmarks.put({
-					clientKey,
-					bookId,
-					sectionIndex: args.sectionIndex,
-					blockIndex: args.blockIndex,
-					offset: args.offset,
-					label: args.label,
-					createdAt: Date.now(),
-					dirty: 1,
-				});
-				return clientKey;
+				const mark = await markerOf(args, text?.edition);
+				if (mark === null) {
+					// The book was updated at this moment. Its new text is about to show.
+					return null;
+				}
+				return await syncDb.transaction(
+					"rw",
+					syncDb.books,
+					syncDb.bookmarks,
+					async () => {
+						const book = await syncDb.books.get(bookId);
+						if (mark && book?.edition !== mark.edition) {
+							return null;
+						}
+						await syncDb.bookmarks.put({
+							clientKey,
+							bookId,
+							sectionIndex: args.sectionIndex,
+							blockIndex: args.blockIndex,
+							offset: args.offset,
+							mark,
+							label: args.label,
+							createdAt: Date.now(),
+							dirty: 1,
+						});
+						return clientKey;
+					},
+				);
 			} catch {
 				// IndexedDB unavailable — nothing durable to write.
 				return null;
 			}
 		},
-		[bookId],
+		[bookId, markerOf, text?.edition],
 	);
 
 	const renameBookmark = useCallback(

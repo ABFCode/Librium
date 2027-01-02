@@ -69,6 +69,7 @@ import { LibraryToolbar } from "./LibraryToolbar";
 import { ManageCollectionsDialog } from "./ManageCollectionsDialog";
 import { ReadingHistoryDialog } from "./ReadingHistoryDialog";
 import { RequireAuth } from "./RequireAuth";
+import { UpdateBookDialog } from "./UpdateBookDialog";
 
 // As many as stand side by side on a wide page.
 const MAX_SCENE_BOOKS = 12;
@@ -431,6 +432,8 @@ export function Library() {
 	const [pickerBookIds, setPickerBookIds] = useState<string[] | null>(null);
 	const [isManageOpen, setIsManageOpen] = useState(false);
 	const [historyBookId, setHistoryBookId] = useState<string | null>(null);
+	const [updatingBookId, setUpdatingBookId] = useState<string | null>(null);
+	const updatingBook = books?.find((book) => book._id === updatingBookId);
 	const historyBook = historyBookId
 		? (books?.find((book) => book._id === historyBookId) ?? null)
 		: null;
@@ -525,35 +528,46 @@ export function Library() {
 			}
 		>();
 		const versions = new Map<string, number>();
+		const here = new Map((localBooks ?? []).map((b) => [b.bookId, b]));
 		for (const entry of progressEntries ?? []) {
+			const progress = entry.lastBookFraction ?? entry.progress;
+			const book = here.get(entry.bookId);
+			// A chapter of another edition than the text here is only about there.
+			const isOther = Boolean(
+				book?.parserVersion && book.edition !== entry.edition,
+			);
 			// Of the place alone. updatedAt also moves when a status is set.
 			versions.set(entry.bookId, entry.placeUpdatedAt ?? entry.updatedAt);
 			map.set(entry.bookId, {
-				progress: entry.lastBookFraction ?? entry.progress,
-				sectionIndex: entry.lastSectionIndex,
-				sectionFraction: entry.lastSectionFraction ?? 0,
+				progress,
+				sectionIndex: isOther
+					? Math.floor(progress * Math.max(0, (book?.sectionCount ?? 1) - 1))
+					: entry.lastSectionIndex,
+				sectionFraction: isOther ? 0 : (entry.lastSectionFraction ?? 0),
 				isOwn: false,
 				lastReadAt: entry.lastReadAt ?? null,
 			});
 		}
 		// What was read on this device since the server's answer, or all of it when
 		// there is none.
-		const counts = new Map(
-			(localBooks ?? []).map((b) => [b.bookId, b.sectionCount]),
-		);
 		for (const p of localProgress ?? []) {
 			const version = versions.get(p.bookId);
 			if (version !== undefined && !p.dirty && p.syncedServerTime <= version) {
 				const known = map.get(p.bookId);
 				if (known) {
 					known.isOwn = p.syncedServerTime === version;
+					if (known.isOwn) {
+						// The same place, and here it is in the numbers of the text here.
+						known.sectionIndex = p.sectionIndex;
+						known.sectionFraction = p.sectionFraction ?? 0;
+					}
 					if (known.isOwn && p.bookFraction !== undefined) {
 						known.progress = p.bookFraction;
 					}
 				}
 				continue;
 			}
-			const total = counts.get(p.bookId) ?? 0;
+			const total = here.get(p.bookId)?.sectionCount ?? 0;
 			map.set(p.bookId, {
 				progress: progressOf(p, total),
 				sectionIndex: p.sectionIndex,
@@ -839,6 +853,7 @@ export function Library() {
 				onAddToCollection={openPickerForBook}
 				onEditDetails={openEditDetails}
 				onViewHistory={openReadingHistory}
+				onUpdate={setUpdatingBookId}
 				onToggleSelect={toggleSelected}
 				onMenuOpenChange={setOpenMenuId}
 				onDeviceDownload={handleDeviceDownload}
@@ -943,6 +958,13 @@ export function Library() {
 						})();
 					}}
 					onClose={() => setIsManageOpen(false)}
+				/>
+			) : null}
+			{updatingBook ? (
+				<UpdateBookDialog
+					bookId={updatingBook._id}
+					title={updatingBook.title}
+					onClose={() => setUpdatingBookId(null)}
 				/>
 			) : null}
 			{historyBook ? (

@@ -45,6 +45,7 @@ type BookItemProps = {
 	onAddToCollection: (bookId: string) => void;
 	onEditDetails: (bookId: string) => void;
 	onViewHistory: (bookId: string) => void;
+	onUpdate: (bookId: string) => void;
 };
 
 const CoverImage = ({ url }: { url: string }) => {
@@ -119,6 +120,7 @@ const BookMenu = ({
 	onAddToCollection,
 	onEditDetails,
 	onViewHistory,
+	onUpdate,
 }: BookItemProps) => {
 	const shellRef = useRef<HTMLDivElement>(null);
 	// Only the open menu attaches the document listeners (open gates the hook).
@@ -188,6 +190,7 @@ const BookMenu = ({
 					<div className="menu-heading">Book</div>
 					{item("Reading history…", () => onViewHistory(bookId))}
 					{item("Edit details…", () => onEditDetails(bookId))}
+					{item("Update from file…", () => onUpdate(bookId))}
 					{item("Add to collection…", () => onAddToCollection(bookId))}
 					{item("Save EPUB", () => onSaveEpub(bookId, title))}
 					{item("Delete book", () => onDelete(bookId), { isDanger: true })}

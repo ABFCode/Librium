@@ -1,11 +1,14 @@
 import type { ConvexReactClient } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { editionOf, fileOfBook } from "../../convex/edition";
+import { sha256Hex } from "./contentHash";
 import {
 	db,
 	type LibriumDatabase,
 	type LocalBook,
 	saveImportedBook,
 } from "./db";
+import { placesOnServer } from "./describePlaces";
 import { payloadToLocalBookInput } from "./localBook";
 import { parseEpubOffThread } from "./parseEpubOffThread";
 import { ensurePersistentStorage } from "./persistentStorage";
@@ -37,6 +40,12 @@ export function bookIdentityPatch(existing: LocalBook): Partial<LocalBook> {
 	};
 }
 
+type SavedFile = {
+	sectionCount?: number;
+	contentHash?: string;
+	originalHash?: string;
+};
+
 // Seed a book's content onto this device: download the raw EPUB from R2 and
 // re-parse it locally (ROADMAP Phase 5). Used by the reader (automatic, on
 // open) and the library's explicit "Download to this device" action.
@@ -50,7 +59,7 @@ export async function seedBookFromR2(
 		database?: LibriumDatabase;
 		// The reader already watches this book, and may have started signing
 		// the download while the book details were in flight.
-		saved?: { sectionCount?: number; contentHash?: string };
+		saved?: SavedFile;
 		url?: Promise<string | null>;
 	},
 ) {
@@ -66,15 +75,23 @@ export async function seedBookFromR2(
 	}
 	const file = await download(url, opts?.onProgress);
 	const bytes = new Uint8Array(await file.arrayBuffer());
+	// A book can get a newer file at any moment, also between the two questions.
+	if (saved?.originalHash && (await sha256Hex(bytes)) !== saved.contentHash) {
+		throw new Error("This book was updated just now.");
+	}
+	const edition = editionOf(saved ? fileOfBook(saved) : "");
 	// A saved place counts sections, on every device, as they were then.
 	const payload = await parseEpubOffThread(bytes, {
-		known: saved?.sectionCount || existing?.sectionCount,
+		known:
+			saved?.sectionCount ||
+			(existing?.edition === edition ? existing?.sectionCount : undefined),
 		backupHash: saved?.contentHash,
 	});
 	void convex
 		.mutation(api.books.setSectionCount, {
 			bookId: bookId as never,
 			sectionCount: payload.sections.length,
+			edition,
 		})
 		// The book can be read all the same.
 		.catch((err) => console.warn("Chapter count not saved", err));
@@ -82,9 +99,12 @@ export async function seedBookFromR2(
 	// user-edited metadata and a replaced cover (server-authoritative, mirrored
 	// locally) that the EPUB's embedded values must not resurrect.
 	await saveImportedBook(
-		payloadToLocalBookInput(bookId, payload),
+		payloadToLocalBookInput(bookId, payload, edition),
 		targetDb,
 		existing && bookIdentityPatch(existing),
+		existing && existing.edition !== edition
+			? await placesOnServer(convex, bookId)
+			: undefined,
 	);
 	// A book's content now lives on this device — the moment persistence is
 	// worth asking for (Safari evicts IndexedDB after ~7 idle days otherwise).

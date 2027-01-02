@@ -1,5 +1,6 @@
 import type { useConvex, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { editionOf, fileOfBook } from "../../convex/edition";
 import { asChapters } from "./chapters";
 import { sha256Hex } from "./contentHash";
 import { convertTextOffThread, isTextImport } from "./convertTextOffThread";
@@ -8,6 +9,7 @@ import { noteStep, reportProblem } from "./deviceLog";
 import type { Importer } from "./importQueue";
 import { payloadToLocalBookInput } from "./localBook";
 import { INCOMPLETE_BOOK_MESSAGE } from "./noText";
+import { findOlder } from "./olderBook";
 import { parseEpubOffThread } from "./parseEpubOffThread";
 import { ensurePersistentStorage } from "./persistentStorage";
 import { isQuotaExceededError, quotaErrorMessage } from "./quotaErrors";
@@ -26,7 +28,7 @@ type ImportDeps = {
 /** A file becomes a book: read here, saved here, then backed up to the cloud. */
 export const makeImporter =
 	({ convex, registerImport, database }: ImportDeps): Importer =>
-	async (file, onSaved) => {
+	async (file, onSaved, isNew) => {
 		noteStep("Adding a book");
 		let bytes = new Uint8Array(await file.arrayBuffer());
 		const textImport = isTextImport(file.name);
@@ -71,6 +73,21 @@ export const makeImporter =
 			throw new Error("This file is damaged, or isn't an EPUB.");
 		});
 		const m = payload.metadata;
+		if (!isNew) {
+			const older = await findOlder(convex, database, {
+				title: m.title || file.name,
+				author: m.authors?.join(", "),
+				contentHash,
+				sections: payloadToLocalBookInput("", payload, undefined).sections,
+			}).catch((err: unknown) => {
+				// Then it is added, as if nothing like it was here.
+				console.warn("Import: not compared", err);
+				return null;
+			});
+			if (older) {
+				return { older };
+			}
+		}
 		if (payload.cover) {
 			const { bytes, contentType } = payload.cover;
 			const cover = await shrinkCover(new Blob([bytes], { type: contentType }));
@@ -134,7 +151,11 @@ export const makeImporter =
 		// Local-first: the parsed book lands in IndexedDB immediately.
 		try {
 			await saveImportedBook(
-				payloadToLocalBookInput(bookId, payload),
+				payloadToLocalBookInput(
+					bookId,
+					payload,
+					editionOf(saved ? fileOfBook(saved) : ""),
+				),
 				database,
 			);
 			// Before its backup is written down, so that the library knows this one

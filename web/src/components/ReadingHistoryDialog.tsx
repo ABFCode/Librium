@@ -2,10 +2,12 @@ import { useMutation, useQuery } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../convex/_generated/api";
+import type { PlaceMark } from "../../convex/placeMark";
 import { cleanerFor } from "../lib/bookCleaner";
 import { addShares } from "../lib/bookText";
 import { chapterAt } from "../lib/chapters";
-import { chaptersOf, db } from "../lib/db";
+import { chaptersOf, db, type LocalProgress } from "../lib/db";
+import { keepHere, numbersHere, progressHere } from "../lib/places";
 import {
 	getSyncDeviceInfo,
 	type SyncDeviceKind,
@@ -26,9 +28,11 @@ type Position = {
 	blockIndex?: number;
 	blockOffset?: number;
 	sectionFraction?: number;
+	mark?: PlaceMark;
 };
 
 const samePosition = (a: Position, b: Position) =>
+	a.mark?.edition === b.mark?.edition &&
 	a.sectionIndex === b.sectionIndex &&
 	(a.blockIndex ?? 0) === (b.blockIndex ?? 0) &&
 	(a.blockOffset ?? 0) === (b.blockOffset ?? 0) &&
@@ -50,7 +54,7 @@ export function ReadingHistoryDialog({
 	const device = useMemo(() => getSyncDeviceInfo(), []);
 	const recovery = useQuery(
 		api.userBooks.listProgressHistory,
-		canQuery ? { bookId: bookId as never } : "skip",
+		canQuery ? { bookId: bookId as never, knowsEditions: true } : "skip",
 	);
 	const restoreProgress = useMutation(api.userBooks.restoreProgress);
 	const chapters = useLiveQuery(async () => {
@@ -60,6 +64,17 @@ export function ReadingHistoryDialog({
 			title: text(chapter.title),
 		}));
 	}, [bookId]);
+	// Those from before the book was updated count in its old text.
+	const here = useLiveQuery(async () => {
+		const all = recovery
+			? [...(recovery.current ? [recovery.current] : []), ...recovery.history]
+			: [];
+		const rows = all.map((row) => ({ blockIndex: 0, ...row }));
+		const found = await numbersHere(historyDb, bookId, rows);
+		return new Map<Position, Position & { isNear?: true }>(
+			all.map((row, i) => [row, found[i]]),
+		);
+	}, [recovery, bookId]);
 	const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 	const [restoringId, setRestoringId] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{
@@ -79,7 +94,11 @@ export function ReadingHistoryDialog({
 	}, []);
 
 	const describePosition = (position: Position) => {
-		const { sectionIndex, blockIndex, sectionFraction = 0 } = position;
+		const found = here?.get(position);
+		const isMoved = Boolean(
+			found && found.mark?.edition !== position.mark?.edition,
+		);
+		const { sectionIndex, blockIndex, sectionFraction = 0 } = found ?? position;
 		const index = chapterAt(chapters ?? [], sectionIndex, blockIndex);
 		const chapter = chapters?.[index];
 		const number = `Chapter ${(chapter ? index : sectionIndex) + 1}`;
@@ -87,7 +106,7 @@ export function ReadingHistoryDialog({
 			title: chapter?.title || number,
 			// How far in a chapter is not known for one of several in a section.
 			where:
-				chapter?.from === undefined
+				chapter?.from === undefined && !isMoved
 					? `${number} · ${Math.round((sectionFraction ?? 0) * 100)}%`
 					: number,
 		};
@@ -122,23 +141,30 @@ export function ReadingHistoryDialog({
 				});
 				return;
 			}
-			await historyDb.progress.put({
+			const answer = {
 				bookId,
 				sectionIndex: result.lastSectionIndex,
 				blockIndex: result.lastBlockIndex ?? 0,
 				blockOffset: result.lastBlockOffset ?? 0,
 				sectionFraction: result.lastSectionFraction ?? 0,
+				mark: result.mark,
 				editedAt: result.serverTime,
-				dirty: 0,
+				dirty: 0 as const,
 				syncedServerTime: result.serverTime,
-			});
+			};
+			let restored: LocalProgress = answer;
+			await keepHere(
+				historyDb,
+				bookId,
+				historyDb.progress,
+				() => progressHere(historyDb, answer),
+				(record) => {
+					restored = record;
+					return historyDb.progress.put(record);
+				},
+			);
 			void addShares(bookId).catch(() => {});
-			const position = describePosition({
-				sectionIndex: result.lastSectionIndex,
-				blockIndex: result.lastBlockIndex,
-				blockOffset: result.lastBlockOffset,
-				sectionFraction: result.lastSectionFraction,
-			});
+			const position = describePosition(restored);
 			setNotice({
 				kind: "success",
 				message: `${position.title} restored. The position it replaced is still available below.`,

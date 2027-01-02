@@ -165,4 +165,63 @@ describe("import queue", () => {
 		queue.open("me");
 		expect(statuses()).toEqual([]);
 	});
+
+	describe("a newer file of a book that is here", () => {
+		const older = {
+			bookId: "here",
+			title: "A novel",
+			chapters: { before: 3, after: 5 },
+		};
+		const ask = async () => {
+			const queue = new ImportQueue();
+			const added: string[] = [];
+			const importer: Importer = async ({ name }, onSaved, isNew) => {
+				if (name === "newer.epub" && !isNew) {
+					return { older };
+				}
+				added.push(name);
+				onSaved({ bookId: `id-${name}`, title: name, chapters: 5 });
+				return {};
+			};
+			queue.open("me");
+			queue.add([file("newer.epub"), file("other.epub")], importer, () => true);
+			const item = () => queue.getItems()[0];
+			await expect.poll(() => queue.getItems()[1]?.status).toBe("done");
+			return { queue, added, importer, item };
+		};
+
+		it("is asked about, and holds nothing up", async () => {
+			const { queue, added, item } = await ask();
+			expect(added).toEqual(["other.epub"]);
+			expect(item()).toMatchObject({ status: "asked", older });
+			// Someone can look at another page before they answer.
+			queue.open("me");
+			expect(item()).toMatchObject({ status: "asked" });
+			queue.open("someone else");
+			expect(queue.getItems()).toHaveLength(0);
+		});
+
+		it("can be a book of its own", async () => {
+			const { queue, added, importer, item } = await ask();
+			queue.addAsNew(item().id, importer, () => true);
+			await expect.poll(() => item().status).toBe("done");
+			expect(added).toEqual(["other.epub", "newer.epub"]);
+			expect(item().saved?.bookId).toBe("id-newer.epub");
+		});
+
+		it("leads to the book that was updated", async () => {
+			const { queue, item } = await ask();
+			queue.setUpdated(item().id);
+			expect(item()).toMatchObject({
+				status: "done",
+				saved: { bookId: "here", title: "A novel", chapters: 5 },
+			});
+		});
+
+		it("can be taken away again", async () => {
+			const { queue, item } = await ask();
+			queue.remove([item().id]);
+			expect(queue.getItems().map(({ status }) => status)).toEqual(["done"]);
+		});
+	});
 });

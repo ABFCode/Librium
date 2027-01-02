@@ -5,6 +5,7 @@ import { api, internal } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import schema from "../../../convex/schema";
 import type { Shown } from "./device";
+import { chapterAt, countOf, fileOf, hashOf, indexIn, wordsOf } from "./text";
 import { Broken, Clock, Device, type Page, randomFrom, Server } from "./world";
 
 const modules = import.meta.glob("../../../convex/**/*.{js,ts}");
@@ -14,6 +15,7 @@ export const loadServer = () =>
 		[
 			"books",
 			"bookmarks",
+			"bookUpdates",
 			"collections",
 			"highlights",
 			"textRules",
@@ -58,6 +60,8 @@ const DOES: Record<string, number> = {
 	tabSpeaks: 2,
 	retitle: 1.5,
 	importBook: 1,
+	updateBook: 7,
+	olderApp: 3,
 	hide: 2,
 	show: 4,
 	switchUser: 1,
@@ -124,7 +128,8 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 						await ctx.db.insert("books", {
 							ownerId,
 							title: `${name} ${k}`,
-							sectionCount: 100_000,
+							sectionCount: countOf(0),
+							contentHash: hashOf(0),
 							createdAt: 1,
 							updatedAt: 1,
 						}),
@@ -238,6 +243,8 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 		const highlights = new Map<string, { book: string; at: number }>();
 		const deletedHighlights = new Set<string>();
 		const deletedBooks = new Set<string>();
+		// How many newer files each book got.
+		const files = new Map<string, number>();
 		// Where the only file of a book is.
 		const uploads = new Map<string, Device>();
 		// Bookmarks and shelves that a device deleted must not come back on it.
@@ -252,7 +259,9 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 
 		const placeOf = (shown: Shown) => {
 			const place = shown.reader?.place.effectiveProgress;
-			return place ? `${place.sectionIndex}` : undefined;
+			return place
+				? `${chapterAt(shown.edition, place.sectionIndex)}`
+				: undefined;
 		};
 		const lastPlace = new WeakMap<Page, { book?: string; value?: string }>();
 		const watch = (device: Device) => (shown: Shown, page: Page) => {
@@ -444,6 +453,45 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					await page.app.leave("collections", row);
 					break;
 				}
+				// As an earlier version, which knew of no words, would have left it.
+				case "olderApp":
+					say("");
+					await page.app.forgetWords();
+					break;
+				// Done by the server at once. This device has the new text then, or not yet.
+				case "updateBook": {
+					const book = bookOf(device, a);
+					if (!page.line.isSignedIn || !book || uploads.has(book)) {
+						return;
+					}
+					const known = await server.alone(async () => {
+						const row = await backend.run((ctx) =>
+							ctx.db.get(book as Id<"books">),
+						);
+						if (!row || fileOf(row.contentHash) > 8) {
+							return null;
+						}
+						const file = fileOf(row.contentHash) + 1;
+						await as[user].mutation(internal.bookUpdates.attachUpdate, {
+							bookId: row._id,
+							contentHash: hashOf(file),
+							replaces: row.contentHash,
+							verifiedSize: 1,
+							sectionCount: countOf(file),
+							fileName: "newer.epub",
+						});
+						return file;
+					});
+					if (known === null) {
+						return;
+					}
+					files.set(book, known);
+					say(`${book} has file ${known}`);
+					if (b < 0.5) {
+						await page.app.updateBook(book, hashOf(known), hashOf(0));
+					}
+					break;
+				}
 				case "tabSilent":
 					page.line.down();
 					break;
@@ -473,7 +521,8 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 							return await ctx.db.insert("books", {
 								ownerId: known.ownerId,
 								title,
-								sectionCount: 100_000,
+								sectionCount: countOf(0),
+								contentHash: hashOf(0),
 								createdAt: now,
 								updatedAt: now,
 							});
@@ -500,7 +549,7 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					say(`${bookId} ${section}`);
 					change(device, `place ${bookId}`, `${section}`, placeOf(page.shown));
 					await reader.place.saveProgress({
-						sectionIndex: section,
+						sectionIndex: indexIn(page.shown.edition, section),
 						blockIndex: 1,
 						blockOffset: 0.5,
 						sectionFraction: 0.5,
@@ -513,7 +562,7 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					}
 					const section = ++count;
 					const key = await reader.marks.createBookmark({
-						sectionIndex: section,
+						sectionIndex: indexIn(page.shown.edition, section),
 						blockIndex: 1,
 						offset: 0,
 					});
@@ -630,14 +679,15 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 						return;
 					}
 					const at = ++count;
+					const text = wordsOf(at, 1);
 					const key = await reader.highlights.addHighlight({
 						bookId,
-						sectionIndex: at,
+						sectionIndex: indexIn(page.shown.edition, at),
 						fromBlock: 1,
-						fromOffset: 2,
-						toBlock: 3,
-						toOffset: 4,
-						text: `words ${at}`,
+						fromOffset: 0,
+						toBlock: 1,
+						toOffset: text.length,
+						text,
 						color: "amber",
 						note: a < 0.5 ? `note ${at}` : undefined,
 					});
@@ -858,21 +908,23 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					throw problem;
 				}
 				const seen = devices.map((device) => {
-					const { reader } = device.pages[0].shown;
+					// Where it leads in the text that this device shows.
+					const { reader, edition } = device.pages[0].shown;
 					return {
+						file: fileOf(edition),
 						place: placeOf(device.pages[0].shown),
 						look: `${reader?.settings.lineHeight}`,
 						marks: (reader?.marks.bookmarks ?? [])
 							.map(
 								(mark) =>
-									`${mark.clientKey} ${mark.sectionIndex} ${mark.label}`,
+									`${mark.clientKey} ${chapterAt(edition, mark.sectionIndex)} ${mark.label}`,
 							)
 							.sort(),
 						highlights: (reader?.highlights.highlights ?? [])
 							.filter(({ deletedAt }) => !deletedAt)
-							.map(({ clientKey, sectionIndex, text, color, note }) => ({
+							.map(({ clientKey, color, note, text, ...mark }) => ({
 								clientKey,
-								sectionIndex,
+								chapter: chapterAt(edition, mark.sectionIndex),
 								text,
 								color,
 								note: `${note}`,
@@ -881,6 +933,9 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 					};
 				});
 				alike(`book ${book}`, seen);
+				if (seen[0].file !== (files.get(book) ?? 0)) {
+					throw new Broken(`${book} has file ${seen[0].file} on the devices`);
+				}
 				checkLast(`place ${book}`, seen[0].place);
 				checkLast(`look ${user}`, seen[0].look);
 				for (const [key, one] of highlights) {
@@ -907,8 +962,11 @@ export const play = async (plan: Plan, code: Script, log: string[] = []) => {
 						if (!right) {
 							checkLast(`note ${key}`, found.note);
 						}
-						if (found.text !== `words ${one.at}`) {
+						if (found.text !== wordsOf(one.at, 1)) {
 							throw new Broken(`highlight ${key} has "${found.text}"`);
+						}
+						if (found.chapter !== one.at) {
+							throw new Broken(`highlight ${key} leads to ${found.chapter}`);
 						}
 					}
 				}

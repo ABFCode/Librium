@@ -46,7 +46,8 @@ export function mergeRows<Row extends SyncedRow, From extends Remote>(
 	table: Table<Row, string>,
 	remote: From[],
 	local: Row[],
-	take: (from: From) => Omit<Row, keyof SyncedRow>,
+	// here: what is kept of it on this device until now.
+	take: (from: From, here: Row | undefined) => Omit<Row, keyof SyncedRow>,
 ) {
 	const known = new Map(local.map((row) => [row.clientKey, row]));
 	const isNews = (from: From, row: SyncedRow | undefined) =>
@@ -61,7 +62,7 @@ export function mergeRows<Row extends SyncedRow, From extends Remote>(
 		changes.set(clientKey, (live) => {
 			if (!isNews(from, live)) return;
 			return {
-				...take(from),
+				...take(from, live),
 				clientKey,
 				createdAt: from.createdAt ?? 0,
 				deletedAt,
@@ -89,7 +90,14 @@ function lookup<Row extends { clientKey: string; convexId?: string }>(
 
 type Bookmark = Pick<
 	LocalBookmark,
-	"sectionIndex" | "blockIndex" | "offset" | "label" | "createdAt" | "deletedAt"
+	| "sectionIndex"
+	| "blockIndex"
+	| "offset"
+	| "mark"
+	| "isNear"
+	| "label"
+	| "createdAt"
+	| "deletedAt"
 > & {
 	_id: string;
 	clientKey?: string;
@@ -126,6 +134,8 @@ export function mergeBookmarks(
 							sectionIndex: r.sectionIndex,
 							blockIndex: r.blockIndex,
 							offset: r.offset,
+							mark: r.mark,
+							isNear: r.isNear,
 							label: r.label ?? undefined,
 							createdAt: r.createdAt,
 							dirty: 0,
@@ -148,10 +158,25 @@ export function mergeBookmarks(
 			const version = r.labelUpdatedAt ?? 0;
 			const needsLabel = (row: LocalBookmark) =>
 				!row.dirty && version > (row.labelServerTime ?? 0);
-			if (needsLabel(local))
+			// Without its words it can count in any text. The server knows them.
+			const needsPlace = (row: LocalBookmark) => !row.mark && Boolean(r.mark);
+			if (needsLabel(local) || needsPlace(local))
 				changes.set(local.clientKey, (row) =>
-					row && needsLabel(row)
-						? { ...row, label: r.label, labelServerTime: version }
+					row && (needsLabel(row) || needsPlace(row))
+						? {
+								...row,
+								...(needsLabel(row) && {
+									label: r.label,
+									labelServerTime: version,
+								}),
+								...(needsPlace(row) && {
+									sectionIndex: r.sectionIndex,
+									blockIndex: r.blockIndex,
+									offset: r.offset,
+									mark: r.mark,
+									isNear: r.isNear,
+								}),
+							}
 						: undefined,
 				);
 		}

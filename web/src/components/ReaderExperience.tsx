@@ -17,6 +17,7 @@ import { useBookmarkSync } from "../hooks/useBookmarkSync";
 import { useBookSearch } from "../hooks/useBookSearch";
 import { useBookSeed } from "../hooks/useBookSeed";
 import { useChapterImages } from "../hooks/useChapterImages";
+import { useDescribedPlaces } from "../hooks/useDescribedPlaces";
 import { useHighlights } from "../hooks/useHighlights";
 import { startAtTop } from "../hooks/useInPieces";
 import { useKeyboardRoom } from "../hooks/useKeyboardRoom";
@@ -149,6 +150,8 @@ type ReaderExperienceProps = {
 	bookId: string;
 	// What could be found before the reader opened. It only spares the wait.
 	start?: ReaderStart | null;
+	// The book has got a newer text. This one is over.
+	onReplaced: () => void;
 };
 
 // The same as in reader.css. A touch screen keeps it when the phone is turned.
@@ -194,7 +197,11 @@ type Jump = {
 	isLookup?: boolean;
 };
 
-export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
+export function ReaderExperience({
+	bookId,
+	start,
+	onReplaced,
+}: ReaderExperienceProps) {
 	const { isAuthenticated: canQuery } = useConvexAuth();
 	const navigate = useNavigate();
 
@@ -284,8 +291,29 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		canQuery,
 		remoteBook,
 		parserVersion: localBook?.parserVersion,
+		edition: localBook?.edition,
 		chapters,
 	});
+	useDescribedPlaces({ bookId, canQuery, remoteBook, localBook });
+	// What the places on this page count in, from the first text on. When the book gets
+	// another one, all of this starts again with that.
+	const opened = useRef(start && { edition: start.book?.edition });
+	if (!opened.current && localBook?.parserVersion && chapters?.length) {
+		opened.current = { edition: localBook.edition };
+	}
+	const openedText = opened.current;
+	const isReplaced = Boolean(
+		openedText &&
+			localBook?.parserVersion &&
+			localBook.edition !== openedText.edition,
+	);
+	const latestReplaced = useRef(onReplaced);
+	latestReplaced.current = onReplaced;
+	useEffect(() => {
+		if (isReplaced) {
+			latestReplaced.current();
+		}
+	}, [isReplaced]);
 
 	const {
 		effectiveProgress: saved,
@@ -296,6 +324,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		bookId,
 		canQuery,
 		initial: start?.progress,
+		text: openedText,
 	});
 	const effectiveProgress = useMemo(
 		() =>
@@ -1630,7 +1659,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 
 	// ── Bookmarks ──────────────────────────────────────────────────────────
 	const { bookmarks, createBookmark, renameBookmark, deleteBookmark } =
-		useBookmarkSync({ bookId, canQuery });
+		useBookmarkSync({ bookId, canQuery, text: openedText });
 	const [isBookmarkBusy, setIsBookmarkBusy] = useState(false);
 	const [notice, setNotice] = useState<{
 		id: number;
@@ -1705,7 +1734,7 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 		highlights: allHighlights,
 		addHighlight,
 		changeHighlight,
-	} = useHighlights({ bookId, canQuery });
+	} = useHighlights({ bookId, canQuery, text: openedText });
 	const highlights = useMemo(
 		() => allHighlights?.filter((one) => !one.deletedAt).sort(inOrder),
 		[allHighlights],

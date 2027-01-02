@@ -126,7 +126,9 @@ export const addShares = async (bookId?: string) => {
 				if (
 					!row ||
 					row.bookFraction !== undefined ||
-					row.editedAt !== batch[i].editedAt
+					row.editedAt !== batch[i].editedAt ||
+					// The book got another text, and the place moved with it.
+					row.mark?.edition !== batch[i].mark?.edition
 				)
 					continue;
 				const bookFraction = shares.get(row.bookId);

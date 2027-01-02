@@ -4,6 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { AUTH_GRACE_MS } from "../lib/connection";
 import { db, type LocalProgress } from "../lib/db";
+import {
+	isNewerPlace,
+	keepHere,
+	makeMarker,
+	placeFrom,
+	progressHere,
+	settleProgress,
+} from "../lib/places";
 import { sendPlace } from "../lib/sendWaiting";
 import { getSyncDeviceInfo } from "../lib/syncDevice";
 import { useSyncPushQueue } from "./useSyncPushQueue";
@@ -27,6 +35,8 @@ export type EffectiveProgress = {
 	blockOffset: number;
 	sectionFraction: number;
 	bookFraction?: number;
+	// What it counts in.
+	edition?: string;
 	source: "local" | "remote";
 };
 
@@ -35,12 +45,15 @@ type UseProgressSyncArgs = {
 	canQuery: boolean;
 	// What is on this device, if someone has looked already.
 	initial?: LocalProgress | null;
+	// The text that the places given here count in. Null without one.
+	text?: { edition?: string } | null;
 };
 
 export function useProgressSync({
 	bookId,
 	canQuery,
 	initial,
+	text = null,
 }: UseProgressSyncArgs) {
 	// Pin this hook to the account database it mounted with. The exported `db`
 	// binding changes on account switch; an old in-flight response must never
@@ -54,7 +67,7 @@ export function useProgressSync({
 	} = useSyncWakeSignal();
 	const remote = useQuery(
 		api.userBooks.getUserBook,
-		canQuery ? { bookId: bookId as never } : "skip",
+		canQuery ? { bookId: bookId as never, knowsEditions: true } : "skip",
 	);
 	// undefined = still loading; null = no local record.
 	const local = useLiveQuery(
@@ -64,27 +77,42 @@ export function useProgressSync({
 		initial,
 	);
 
-	const remoteRecord: LocalProgress | null = useMemo(() => {
-		// Import creates a shelf entry at section zero before anybody reads.
-		// If it arrives during the first scroll it must not move the reader
-		// back to the top while that scroll is being saved locally.
-		if (!remote) return null;
-		const version =
-			remote.progressUpdatedAt ??
-			(remote.progressEditedAt !== undefined ? remote.updatedAt : undefined);
-		if (version === undefined) return null;
-		return {
-			bookId,
-			sectionIndex: remote.lastSectionIndex ?? 0,
-			blockIndex: remote.lastBlockIndex ?? 0,
-			blockOffset: remote.lastBlockOffset ?? 0,
-			sectionFraction: remote.lastSectionFraction ?? 0,
-			bookFraction: remote.lastBookFraction,
-			editedAt: version,
-			dirty: 0,
-			syncedServerTime: version,
+	const sentRecord = useMemo(
+		() => (remote ? placeFrom(bookId, remote) : null),
+		[remote, bookId],
+	);
+
+	// It can count in another edition than the text that is here, as when the book was
+	// updated on another device. Then it is looked up by its words first.
+	const isOther = Boolean(
+		text && sentRecord && sentRecord.mark?.edition !== text.edition,
+	);
+	const [found, setFound] = useState<{
+		of: LocalProgress;
+		record: LocalProgress;
+	} | null>(null);
+	useEffect(() => {
+		if (!isOther || !sentRecord) {
+			return;
+		}
+		let isGone = false;
+		void progressHere(syncDb, sentRecord)
+			.catch(() => sentRecord)
+			.then((record) => {
+				if (!isGone) {
+					setFound({ of: sentRecord, record });
+				}
+			});
+		return () => {
+			isGone = true;
 		};
-	}, [remote, bookId]);
+	}, [isOther, sentRecord]);
+	const isLooking = isOther && found?.of !== sentRecord;
+	const remoteRecord = !isOther
+		? sentRecord
+		: isLooking
+			? null
+			: (found?.record ?? null);
 
 	// A book opens at the place this device knows, before the server has said whether
 	// another device is further. What is read here in the meantime gives way to that,
@@ -95,7 +123,7 @@ export function useProgressSync({
 		const timer = window.setTimeout(() => setIsPatient(false), AUTH_GRACE_MS);
 		return () => window.clearTimeout(timer);
 	}, []);
-	const hasAnswer = canQuery && remote !== undefined;
+	const hasAnswer = canQuery && remote !== undefined && !isLooking;
 	const isAsking = isPatient && !hasAnswer;
 	const isOvertaken =
 		isPatient &&
@@ -118,7 +146,7 @@ export function useProgressSync({
 			if (
 				initial === undefined &&
 				canQuery &&
-				remote === undefined &&
+				(remote === undefined || isLooking) &&
 				!hasGiven.current
 			) {
 				// With no downloaded chapter to show yet, wait for the server.
@@ -131,10 +159,7 @@ export function useProgressSync({
 				pick = remoteRecord ? "remote" : null;
 			} else if (local.dirty && !isOvertaken) {
 				pick = "local";
-			} else if (
-				remoteRecord &&
-				remoteRecord.syncedServerTime > local.syncedServerTime
-			) {
+			} else if (remoteRecord && isNewerPlace(remoteRecord, local)) {
 				pick = "remote";
 			} else {
 				pick = "local";
@@ -146,44 +171,74 @@ export function useProgressSync({
 			if (!rec) {
 				return null;
 			}
+			if (text && rec.mark && rec.mark.edition !== text.edition) {
+				// The book was updated, and its place with it. The page with the old text is
+				// about to go, and nothing on it is at that place.
+				return undefined;
+			}
 			return {
 				sectionIndex: rec.sectionIndex,
 				blockIndex: rec.blockIndex,
 				blockOffset: rec.blockOffset,
 				sectionFraction: rec.sectionFraction ?? 0,
 				bookFraction: rec.bookFraction,
+				edition: rec.mark?.edition,
 				source: pick,
 			};
-		}, [local, remoteRecord, remote, canQuery, isOvertaken, initial]);
+		}, [
+			local,
+			remoteRecord,
+			remote,
+			isLooking,
+			canQuery,
+			isOvertaken,
+			initial,
+			text,
+		]);
 	useEffect(() => {
 		hasGiven.current ||= Boolean(effectiveProgress);
 	}, [effectiveProgress]);
 
 	// Persist adopted remote state so it survives going offline.
 	useEffect(() => {
-		if (!remoteRecord || local === undefined) {
+		if (!remoteRecord || !sentRecord || local === undefined) {
 			return;
 		}
 		if (
 			local &&
-			((local.dirty && !isOvertaken) ||
-				remoteRecord.syncedServerTime <= local.syncedServerTime)
+			((local.dirty && !isOvertaken) || !isNewerPlace(remoteRecord, local))
 		) {
 			return;
 		}
-		void syncDb
-			.transaction("rw", syncDb.progress, async () => {
+		void keepHere(
+			syncDb,
+			bookId,
+			syncDb.progress,
+			// As it was sent. Without words, one that was looked up already can't be told
+			// from it. And the page can be older than the text that is here by now.
+			() => progressHere(syncDb, sentRecord),
+			async (record) => {
 				const live = await syncDb.progress.get(bookId);
 				if (
-					(live?.dirty && !isOvertaken) ||
-					(live && remoteRecord.syncedServerTime <= live.syncedServerTime)
+					!live ||
+					((!live.dirty || isOvertaken) && isNewerPlace(record, live))
 				) {
-					return;
+					await syncDb.progress.put(record);
 				}
-				await syncDb.progress.put(remoteRecord);
-			})
-			.catch(() => {});
-	}, [remoteRecord, local, bookId, isOvertaken]);
+			},
+		).catch(() => {});
+	}, [remoteRecord, sentRecord, local, bookId, isOvertaken]);
+
+	// It counts in another text than the one on the page. Most often the page is about
+	// to go. If not, the place is looked up in this text, or it would never open.
+	const isAstray = Boolean(
+		text && local?.mark && local.mark.edition !== text.edition,
+	);
+	useEffect(() => {
+		if (isAstray) {
+			void settleProgress(syncDb, bookId).catch(() => {});
+		}
+	}, [isAstray, bookId]);
 
 	// Push dirty local edits to the server (fires on edit, on reconnect, and
 	// after a stall abandonment via the queue's wake). An abandoned push that
@@ -226,6 +281,7 @@ export function useProgressSync({
 	const version = remoteRecord?.syncedServerTime ?? 0;
 	const share =
 		remote &&
+		!isOther &&
 		remote.lastBookFraction === undefined &&
 		local?.dirty === 0 &&
 		local.syncedServerTime === version
@@ -243,6 +299,7 @@ export function useProgressSync({
 		}
 	}, [canQuery, share, version, bookId, sendShare]);
 
+	const markerOf = useMemo(() => makeMarker(syncDb, bookId), [bookId]);
 	const saveProgress = useCallback(
 		async (args: {
 			sectionIndex: number;
@@ -252,37 +309,55 @@ export function useProgressSync({
 			bookFraction?: number;
 		}) => {
 			try {
+				const mark = await markerOf(args, text?.edition);
+				if (mark === null) {
+					// The book was updated, and its place with it. This one is of the old text.
+					return;
+				}
 				// In one go: a newer place that comes in between must not be put back.
-				await syncDb.transaction("rw", syncDb.progress, async () => {
-					const existing = await syncDb.progress.get(bookId);
-					const sectionFraction = args.sectionFraction ?? 0;
-					if (
-						existing &&
-						existing.syncedServerTime > 0 &&
-						existing.sectionIndex === args.sectionIndex &&
-						existing.blockIndex === args.blockIndex &&
-						existing.blockOffset === args.blockOffset &&
-						(existing.sectionFraction ?? 0) === sectionFraction
-					) {
-						return;
-					}
-					await syncDb.progress.put({
-						bookId,
-						sectionIndex: args.sectionIndex,
-						blockIndex: args.blockIndex,
-						blockOffset: args.blockOffset,
-						sectionFraction,
-						bookFraction: args.bookFraction,
-						editedAt: Math.max(Date.now(), (existing?.editedAt ?? 0) + 1),
-						dirty: 1,
-						syncedServerTime: existing?.syncedServerTime ?? 0,
-					});
-				});
+				await syncDb.transaction(
+					"rw",
+					syncDb.progress,
+					syncDb.books,
+					async () => {
+						const existing = await syncDb.progress.get(bookId);
+						if (
+							mark &&
+							(await syncDb.books.get(bookId))?.edition !== mark.edition
+						) {
+							return;
+						}
+						const sectionFraction = args.sectionFraction ?? 0;
+						if (
+							existing &&
+							existing.syncedServerTime > 0 &&
+							(existing.mark || !mark) &&
+							existing.sectionIndex === args.sectionIndex &&
+							existing.blockIndex === args.blockIndex &&
+							existing.blockOffset === args.blockOffset &&
+							(existing.sectionFraction ?? 0) === sectionFraction
+						) {
+							return;
+						}
+						await syncDb.progress.put({
+							bookId,
+							sectionIndex: args.sectionIndex,
+							blockIndex: args.blockIndex,
+							blockOffset: args.blockOffset,
+							sectionFraction,
+							bookFraction: args.bookFraction,
+							mark,
+							editedAt: Math.max(Date.now(), (existing?.editedAt ?? 0) + 1),
+							dirty: 1,
+							syncedServerTime: existing?.syncedServerTime ?? 0,
+						});
+					},
+				);
 			} catch {
 				// IndexedDB unavailable — nothing durable to write.
 			}
 		},
-		[bookId],
+		[bookId, markerOf, text?.edition],
 	);
 
 	return {

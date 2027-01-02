@@ -16,8 +16,13 @@ type SyncedRowsArgs<Row extends SyncedRow, From extends Remote> = {
 	// What the server has of these. Undefined while that isn't known.
 	remote: From[] | undefined;
 	/** What of it is kept here, without the versions. */
-	take: (from: From) => Omit<Row, keyof SyncedRow>;
+	take: (from: From, here: Row | undefined) => Omit<Row, keyof SyncedRow>;
 	send: (clientKey: string) => Promise<boolean>;
+	/** Of those that this device doesn't have yet, before they are kept. */
+	prepare?: (
+		news: From[],
+		keep: (ready: From[]) => Promise<unknown>,
+	) => Promise<unknown>;
 };
 
 /**
@@ -31,6 +36,7 @@ export function useSyncedRows<Row extends SyncedRow, From extends Remote>({
 	remote,
 	take,
 	send,
+	prepare,
 }: SyncedRowsArgs<Row, From>) {
 	const { signal, retry, settled } = useSyncWakeSignal();
 	const queue = useSyncPushQueue(retry);
@@ -41,15 +47,31 @@ export function useSyncedRows<Row extends SyncedRow, From extends Remote>({
 				: table.where("bookId").equals(bookId).toArray(),
 		[table, bookId],
 	);
-	const latest = useRef({ take, send });
-	latest.current = { take, send };
+	const latest = useRef({ take, send, prepare });
+	latest.current = { take, send, prepare };
 
 	// Takes over what other devices changed. Writes only what changes something.
 	useEffect(() => {
 		if (!remote || !local) {
 			return;
 		}
-		void mergeRows(table, remote, local, latest.current.take).catch(() => {
+		const { take, prepare } = latest.current;
+		const here = new Set(local.map((row) => row.clientKey));
+		const news = remote.filter(
+			(row) => !row.deletedAt && !here.has(row.clientKey),
+		);
+		const merge = (found: From[]) => {
+			const ready = new Map(found.map((row) => [row.clientKey, row]));
+			return mergeRows(
+				table,
+				remote.map((row) => ready.get(row.clientKey) ?? row),
+				local,
+				take,
+			);
+		};
+		const merged =
+			prepare && news.length > 0 ? prepare(news, merge) : merge([]);
+		void merged.catch(() => {
 			// Tried again with the next change.
 		});
 	}, [remote, local, table]);

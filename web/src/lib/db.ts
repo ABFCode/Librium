@@ -1,15 +1,18 @@
 import { VERSION as SPINE_VERSION } from "@abfcode/spine";
 import Dexie, { type Table } from "dexie";
 import type { HighlightColor } from "../../convex/highlightColor";
+import type { PlaceMark } from "../../convex/placeMark";
 import { asChapters, type Chapter } from "./chapters";
 import type { Part } from "./parts";
+import { carryPlaces, type KnownPlaces } from "./places";
 import type { ReadingStatus } from "./status";
 
 // Version of @abfcode/spine that produced the locally stored blocks — taken
 // from the library itself (spine ≥0.5 exports VERSION for exactly this), so
 // every dependency bump automatically invalidates local parses and books
 // re-parse from their raw EPUBs on next open. The number after it is for what
-// epub.ts makes of them: raise it when that changes.
+// epub.ts makes of them: raise it when that changes. When it cuts books otherwise,
+// raise NUMBERING in convex/edition.ts as well.
 export const PARSER_VERSION = `${SPINE_VERSION}+3`;
 
 // ── Row types ────────────────────────────────────────────────────────────────
@@ -22,6 +25,11 @@ export type LocalBook = {
 	coverType?: string;
 	sectionCount: number;
 	parserVersion: string;
+	// What the numbers of places in its text on this device count in. See
+	// convex/edition.ts.
+	edition?: string;
+	// What was saved in it before places had words has them by now.
+	isDescribed?: true;
 	addedAt: number;
 	// Mirrored from the server row (reconcile cache-fill) so series shelves
 	// work offline. Not indexed.
@@ -73,6 +81,10 @@ export type LocalBookmark = {
 	sectionIndex: number;
 	blockIndex: number;
 	offset: number;
+	// The words there. Its edition is always that of the text on this device.
+	mark?: PlaceMark;
+	// Its words are no longer in the book.
+	isNear?: true;
 	label?: string;
 	createdAt: number;
 	// Tombstone: set on delete; the row is removed once the server confirms.
@@ -106,6 +118,8 @@ export type LocalProgress = {
 	// How much of the whole text was read, see lib/progress.ts. Not there when the
 	// length of the chapters was unknown.
 	bookFraction?: number;
+	// The words there. Its edition is always that of the text on this device.
+	mark?: PlaceMark;
 	// Device wall-clock time used only to coalesce edits on this device. It is
 	// never sent to the server or compared with another device's clock.
 	editedAt: number;
@@ -211,6 +225,10 @@ export type LocalHighlight = SyncedRow & {
 	// Some of what stands before and after them.
 	before?: string;
 	after?: string;
+	// As in the mark of other places.
+	edition?: string;
+	progress?: number;
+	chapter?: string;
 	color: HighlightColor;
 	note?: string;
 	// The note was written since the server's last answer.
@@ -482,6 +500,8 @@ export const isLocalSectionKey = (id: string) => id.startsWith("local:");
 
 type ImportedBook = {
 	bookId: string;
+	// Nothing: the file it was added with. See convex/edition.ts.
+	edition?: string;
 	title: string;
 	author?: string;
 	language?: string;
@@ -506,9 +526,11 @@ export async function saveImportedBook(
 	input: ImportedBook,
 	targetDb: LibriumDatabase = db,
 	known: Partial<LocalBook> = {},
+	// For places that are here without their words.
+	server?: KnownPlaces,
 ) {
 	try {
-		await saveBook(input, targetDb, known);
+		await saveBook(input, targetDb, known, server);
 	} catch (error) {
 		// Safari keeps no files in a private tab. The words are worth having.
 		const isFull =
@@ -516,11 +538,12 @@ export async function saveImportedBook(
 		if (isFull || (!input.cover && input.images.length === 0)) {
 			throw error;
 		}
-		await saveBook({ ...input, cover: undefined, images: [] }, targetDb, {
-			...known,
-			coverBlob: undefined,
-			coverVersion: undefined,
-		});
+		await saveBook(
+			{ ...input, cover: undefined, images: [] },
+			targetDb,
+			{ ...known, coverBlob: undefined, coverVersion: undefined },
+			server,
+		);
 	}
 }
 
@@ -528,12 +551,24 @@ async function saveBook(
 	input: ImportedBook,
 	targetDb: LibriumDatabase,
 	known: Partial<LocalBook>,
+	server?: KnownPlaces,
 ) {
 	const { bookId } = input;
 	await targetDb.transaction(
 		"rw",
-		[targetDb.books, targetDb.sections, targetDb.images, targetDb.contents],
+		[
+			targetDb.books,
+			targetDb.sections,
+			targetDb.images,
+			targetDb.contents,
+			targetDb.progress,
+			targetDb.bookmarks,
+			targetDb.highlights,
+			targetDb.bookPictures,
+		],
 		async () => {
+			// While the old text is there.
+			await carryPlaces(targetDb, bookId, input, server);
 			await targetDb.books.put({
 				bookId,
 				title: input.title,
@@ -543,6 +578,7 @@ async function saveBook(
 				coverType: input.cover?.contentType,
 				sectionCount: input.sections.length,
 				parserVersion: PARSER_VERSION,
+				edition: input.edition,
 				addedAt: Date.now(),
 				// At once, not after it: the library watches this row, and would take
 				// a cover without a version for an old one.

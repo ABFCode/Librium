@@ -1,4 +1,5 @@
 import { isTextImport } from "./convertTextOffThread";
+import type { OlderBook } from "./olderBook";
 
 export type SavedBook = {
 	bookId: string;
@@ -10,7 +11,11 @@ export type SavedBook = {
 export type ImportItem = {
 	id: string;
 	file: File;
-	status: "waiting" | "importing" | "done" | "failed";
+	// asked: it looks like a newer file of a book that is here. Someone has to say.
+	status: "waiting" | "importing" | "asked" | "done" | "failed";
+	older?: OlderBook;
+	// It was said that it is a book of its own.
+	isNew?: boolean;
 	// Set once the book is on this device and can be read, which is before its
 	// backup in the cloud is finished.
 	saved?: Omit<SavedBook, "cover"> & { coverUrl?: string };
@@ -21,12 +26,13 @@ export type ImportItem = {
 
 /**
  * Adds one file, reporting as soon as the book can be read, or null if it had
- * to be taken away again.
+ * to be taken away again. Or only asks, and has added nothing.
  */
 export type Importer = (
 	file: File,
 	onSaved: (book: SavedBook | null) => void,
-) => Promise<{ warning?: string }>;
+	isNew?: boolean,
+) => Promise<{ warning?: string; older?: OlderBook }>;
 
 const fileKey = (file: File) =>
 	`${file.name}-${file.size}-${file.lastModified}`;
@@ -80,7 +86,9 @@ export class ImportQueue {
 	 * let alone get them, and results of an earlier visit are old news.
 	 */
 	open(owner: string | null) {
-		if (owner !== this.owner || !this.isRunning) {
+		const isOver =
+			!this.isRunning && !this.items.some(({ status }) => status === "asked");
+		if (owner !== this.owner || isOver) {
 			this.reset();
 			this.owner = owner;
 		}
@@ -139,11 +147,33 @@ export class ImportQueue {
 		void this.run(importer, isSameOwner);
 	}
 
+	/** It is a book of its own, although there is one of that name. */
+	addAsNew(id: string, importer: Importer, isSameOwner: () => boolean) {
+		this.patch(id, { status: "waiting", older: undefined, isNew: true });
+		void this.run(importer, isSameOwner);
+	}
+
+	/** The book that was here has this file now. */
+	setUpdated(id: string) {
+		const { older } = this.items.find((item) => item.id === id) ?? {};
+		if (older) {
+			this.patch(id, {
+				status: "done",
+				saved: {
+					bookId: older.bookId,
+					title: older.title,
+					chapters: older.chapters.after,
+				},
+			});
+		}
+	}
+
 	/** One that has started is allowed to finish, never abandoned half-way. */
 	remove(ids: string[]) {
 		this.set(
 			this.items.filter(
-				(item) => item.status !== "waiting" || !ids.includes(item.id),
+				({ id, status }) =>
+					(status !== "waiting" && status !== "asked") || !ids.includes(id),
 			),
 		);
 	}
@@ -169,14 +199,20 @@ export class ImportQueue {
 			this.patch(next.id, { status: "importing" });
 			let result: Partial<ImportItem>;
 			try {
-				const { warning } = await importer(next.file, (book) => {
-					if (isCurrent()) {
-						this.patch(next.id, {
-							saved: book ? withCoverUrl(book) : undefined,
-						});
-					}
-				});
-				result = { status: "done", warning };
+				const { warning, older } = await importer(
+					next.file,
+					(book) => {
+						if (isCurrent()) {
+							this.patch(next.id, {
+								saved: book ? withCoverUrl(book) : undefined,
+							});
+						}
+					},
+					next.isNew,
+				);
+				result = older
+					? { status: "asked", older }
+					: { status: "done", warning };
 			} catch (err) {
 				result = {
 					status: "failed",

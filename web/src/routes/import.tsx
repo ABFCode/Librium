@@ -6,6 +6,7 @@ import { Cover } from "../components/BookCard";
 import { Icon } from "../components/Icon";
 import { StillBook } from "../components/OpenBook";
 import { RequireAuth } from "../components/RequireAuth";
+import { UpdateBookDialog } from "../components/UpdateBookDialog";
 import { useImportFlow } from "../hooks/useImportFlow";
 import { filesFromDataTransfer } from "../lib/fileTree";
 import type { ImportItem } from "../lib/importQueue";
@@ -57,7 +58,18 @@ const plural = (count: number) =>
 	`${count.toLocaleString()} book${count === 1 ? "" : "s"}`;
 
 function AddBooks() {
-	const { items, error, setError, addFiles, retry, remove } = useImportFlow();
+	const {
+		items,
+		error,
+		setError,
+		addFiles,
+		retry,
+		remove,
+		addAsNew,
+		setUpdated,
+	} = useImportFlow();
+	const [updatingId, setUpdatingId] = useState<string | null>(null);
+	const updating = items.find(({ id }) => id === updatingId);
 	const [isDragging, setIsDragging] = useState(false);
 	// The newest are what the library shows first.
 	const newest = items.some(
@@ -185,10 +197,14 @@ function AddBooks() {
 	const waiting = items.filter((item) => item.status === "waiting");
 	const isBusy =
 		waiting.length > 0 || items.some((item) => item.status === "importing");
+	const asked = items.filter((item) => item.status === "asked").length;
 	// What is on this device counts, even if its backup is still to come.
 	const added = items.filter(
 		(item) =>
 			item.status === "done" || (item.status === "failed" && item.saved),
+	).length;
+	const updated = items.filter(
+		(item) => item.status === "done" && item.older,
 	).length;
 	const lost = items.filter(
 		(item) => item.status === "failed" && !item.saved,
@@ -208,16 +224,31 @@ function AddBooks() {
 					<h1 role="status">
 						{isBusy
 							? `Adding ${plural(items.length)}`
-							: added === 0
-								? "That didn't work"
-								: `${plural(added)} added`}
+							: asked > 0
+								? asked === 1
+									? "One is here already"
+									: `${asked.toLocaleString()} are here already`
+								: added === 0
+									? "That didn't work"
+									: [
+											added > updated ? `${plural(added - updated)} added` : "",
+											updated > 0
+												? added > updated
+													? `${updated.toLocaleString()} updated`
+													: `${plural(updated)} updated`
+												: "",
+										]
+											.filter(Boolean)
+											.join(", ")}
 					</h1>
 					<p>
 						{isBusy
 							? "Open any that are ready. The rest keep coming while Librium stays open."
-							: lost === 0
-								? `${added === 1 ? "It's" : "They're"} in your library.`
-								: `${plural(lost)} couldn't be added. The reason is under ${lost === 1 ? "it" : "each one"}.`}
+							: asked > 0
+								? "Update the book with the file, or add the file as a new book."
+								: lost === 0
+									? `${added === 1 ? "It's" : "They're"} in your library.`
+									: `${plural(lost)} couldn't be added. The reason is under ${lost === 1 ? "it" : "each one"}.`}
 					</p>
 					<div className="scene-actions">
 						<button
@@ -253,20 +284,36 @@ function AddBooks() {
 						item={item}
 						onRetry={() => retry(item.id)}
 						onRemove={() => remove([item.id])}
+						onUpdate={() => setUpdatingId(item.id)}
+						onAddAsNew={() => addAsNew(item.id)}
 					/>
 				))}
 			</div>
+			{updating?.older ? (
+				<UpdateBookDialog
+					bookId={updating.older.bookId}
+					title={updating.older.title}
+					file={updating.file}
+					onClose={() => setUpdatingId(null)}
+					onUpdated={() => setUpdated(updating.id)}
+				/>
+			) : null}
 		</>
 	);
 }
 
+const chaptersText = (count: number) =>
+	`${count.toLocaleString()} chapter${count === 1 ? "" : "s"}`;
+
 const describe = (item: ImportItem): string => {
-	const chapters = item.saved
-		? `${item.saved.chapters.toLocaleString()} chapter${item.saved.chapters === 1 ? "" : "s"}`
-		: "";
+	const chapters = item.saved ? chaptersText(item.saved.chapters) : "";
 	switch (item.status) {
 		case "waiting":
 			return "Waiting";
+		case "asked":
+			return item.older
+				? `${chaptersText(item.older.chapters.after)} in this file, ${item.older.chapters.before.toLocaleString()} in your library`
+				: "";
 		case "importing":
 			return item.saved ? "Backing up. You can read it now." : "Opening";
 		case "done":
@@ -282,12 +329,16 @@ function ImportCard({
 	item,
 	onRetry,
 	onRemove,
+	onUpdate,
+	onAddAsNew,
 }: {
 	item: ImportItem;
 	onRetry: () => void;
 	onRemove: () => void;
+	onUpdate: () => void;
+	onAddAsNew: () => void;
 }) {
-	const { saved, status, file } = item;
+	const { saved, status, file, older } = item;
 	const isLost = status === "failed" && !saved;
 	const cover = saved ? (
 		<Cover title={saved.title} url={saved.coverUrl} />
@@ -314,14 +365,26 @@ function ImportCard({
 				cover
 			)}
 			<div className="book-meta">
-				{saved ? <div className="book-title">{saved.title}</div> : null}
+				{saved || older ? (
+					<div className="book-title">{(saved ?? older)?.title}</div>
+				) : null}
 				<div className="import-state">{describe(item)}</div>
 				{isLost ? (
 					<button type="button" className="import-retry" onClick={onRetry}>
 						Try again
 					</button>
 				) : null}
-				{status === "waiting" ? (
+				{status === "asked" ? (
+					<div className="import-choice">
+						<button type="button" className="import-retry" onClick={onUpdate}>
+							Update
+						</button>
+						<button type="button" className="import-retry" onClick={onAddAsNew}>
+							Add as new
+						</button>
+					</div>
+				) : null}
+				{status === "waiting" || status === "asked" ? (
 					<button type="button" className="icon-btn" onClick={onRemove}>
 						<span className="sr-only">Don't add {file.name}</span>
 						<Icon name="close" size={14} />

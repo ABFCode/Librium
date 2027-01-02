@@ -139,7 +139,10 @@ export const BookmarkList = ({
 							onClick={() => onOpen(bookmark)}
 						>
 							{label ? <b>{label}</b> : null}
-							<small>{chapter}</small>
+							<small>
+								{chapter}
+								{bookmark.isNear ? " · about there" : ""}
+							</small>
 							{words?.get(clientKey) ? <q>{words.get(clientKey)}</q> : null}
 						</button>
 						<button

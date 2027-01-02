@@ -1,9 +1,15 @@
 // What runs on a simulated device: the app's own hooks for syncing, on the pages
 // where the app uses them, without anything to look at.
 import { useLiveQuery } from "dexie-react-hooks";
-import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import {
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useSyncExternalStore,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "../../../convex/_generated/api";
+import { editionOf, fileOfBook } from "../../../convex/edition";
 import { useBookmarkSync } from "../../hooks/useBookmarkSync";
 import { useCollectionSync } from "../../hooks/useCollectionSync";
 import { useHighlights } from "../../hooks/useHighlights";
@@ -13,9 +19,10 @@ import { useStatusSync } from "../../hooks/useStatusSync";
 import { useTextRules } from "../../hooks/useTextRules";
 import { useUserSettings } from "../../hooks/useUserSettings";
 import { useWaitingChanges } from "../../hooks/useWaitingChanges";
-import { activateUserDatabase, db } from "../../lib/db";
+import { activateUserDatabase, db, saveImportedBook } from "../../lib/db";
 import { useKeptTable } from "../../lib/keep";
 import { useConvexAuth, useQuery } from "./convexReact";
+import { fileOf, sectionsOf } from "./text";
 
 const useBooks = () => {
 	const { isAuthenticated: canQuery } = useConvexAuth();
@@ -35,12 +42,13 @@ const useLibrary = () => {
 		corrections: useTextRules({ canQuery }),
 	};
 };
-const useReader = (bookId: string) => {
+type Text = { edition?: string };
+const useReader = (bookId: string, text: Text | null) => {
 	const { isAuthenticated: canQuery } = useConvexAuth();
 	return {
-		place: useProgressSync({ bookId, canQuery }),
-		marks: useBookmarkSync({ bookId, canQuery }),
-		highlights: useHighlights({ bookId, canQuery }),
+		place: useProgressSync({ bookId, canQuery, text }),
+		marks: useBookmarkSync({ bookId, canQuery, text }),
+		highlights: useHighlights({ bookId, canQuery, text }),
 		settings: useUserSettings(),
 		corrections: useTextRules({ canQuery }),
 	};
@@ -53,6 +61,8 @@ export type Shown = {
 	reader?: Reader;
 	bookId?: string;
 	isHere?: boolean;
+	// Of the text on the page.
+	edition?: string;
 };
 
 const LibraryPage = ({ onShow }: { onShow: (shown: Shown) => void }) => {
@@ -60,35 +70,66 @@ const LibraryPage = ({ onShow }: { onShow: (shown: Shown) => void }) => {
 	useLayoutEffect(() => onShow({ library }));
 	return null;
 };
-const ReaderPage = ({
-	bookId,
-	onShow,
-}: {
-	bookId: string;
-	onShow: (shown: Shown) => void;
-}) => {
-	const reader = useReader(bookId);
+type ReaderPageProps = { bookId: string; onShow: (shown: Shown) => void };
+type Hashes = { _id: string; contentHash?: string; originalHash?: string };
+const ReaderPage = ({ bookId, onShow }: ReaderPageProps) => {
+	const database = db;
 	const { remoteBooks } = useBooks();
-	// Its text comes from the server, once. Before that there is nothing to read.
-	const isHere = useLiveQuery(
-		async () => Boolean((await db.books.get(bookId))?.parserVersion),
-		[bookId],
-	);
-	const isListed = (remoteBooks as { _id: string }[] | undefined)?.some(
+	// Its text comes from the server. Before that there is nothing to read, and when
+	// the book gets a newer file, this device gets that.
+	const text = useLiveQuery(async () => {
+		const book = await database.books.get(bookId);
+		return book?.parserVersion ? { edition: book.edition } : null;
+	}, [bookId]);
+	const book = (remoteBooks as Hashes[] | undefined)?.find(
 		({ _id }) => _id === bookId,
 	);
+	const edition = book && editionOf(fileOfBook(book));
+	const isOld = text && text.edition !== edition;
+	const hash = book?.contentHash;
 	useEffect(() => {
-		if (isListed && isHere === false) {
-			void db.books.put({
-				bookId,
-				title: "",
-				sectionCount: 1,
-				parserVersion: "sim",
-				addedAt: Date.now(),
-			});
+		if (hash && (text === null || isOld)) {
+			void keepText(database, bookId, hash, edition);
 		}
-	}, [bookId, isListed, isHere]);
-	useLayoutEffect(() => onShow({ reader, bookId, isHere }));
+	}, [bookId, hash, edition, text, isOld]);
+	return (
+		<TextPage
+			key={text ? `${text.edition}` : ""}
+			bookId={bookId}
+			isHere={Boolean(text)}
+			text={text ?? undefined}
+			onShow={onShow}
+		/>
+	);
+};
+const keepText = async (
+	database: typeof db,
+	bookId: string,
+	hash: string,
+	edition: string | undefined,
+) => {
+	const title = (await database.books.get(bookId))?.title ?? "";
+	await saveImportedBook(
+		{
+			bookId,
+			title,
+			edition,
+			sections: sectionsOf(fileOf(hash)),
+			images: [],
+		},
+		database,
+	);
+};
+// As the real reader, which starts again with another text.
+const TextPage = ({
+	bookId,
+	text: { edition } = {},
+	isHere,
+	onShow,
+}: ReaderPageProps & { text?: Text; isHere: boolean }) => {
+	const text = useMemo(() => (isHere ? { edition } : null), [isHere, edition]);
+	const reader = useReader(bookId, text);
+	useLayoutEffect(() => onShow({ reader, bookId, isHere, edition }));
 	return null;
 };
 
@@ -130,14 +171,30 @@ export const start = (
 				listener();
 			}
 		},
+		/** What updating a book leaves here. */
+		updateBook: (bookId: string, hash: string, originalHash: string) =>
+			keepText(
+				db,
+				bookId,
+				hash,
+				editionOf(fileOfBook({ contentHash: hash, originalHash })),
+			),
+		forgetWords: () =>
+			db.transaction("rw", db.progress, db.bookmarks, async () => {
+				await db.progress.toCollection().modify((row) => {
+					row.mark = undefined;
+				});
+				await db.bookmarks.toCollection().modify((row) => {
+					row.mark = undefined;
+				});
+			}),
 		/** What an import leaves here, before its file is on the server. */
 		importBook: async (bookId: string, title: string) => {
-			await db.books.put({
+			await saveImportedBook({
 				bookId,
 				title,
-				sectionCount: 1,
-				parserVersion: "sim",
-				addedAt: Date.now(),
+				sections: sectionsOf(0),
+				images: [],
 			});
 			await db.pendingUploads.put({
 				bookId,

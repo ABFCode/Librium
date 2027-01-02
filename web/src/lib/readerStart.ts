@@ -30,7 +30,10 @@ export type ReaderStart = {
 const cachedPlace = (bookId: string) => {
 	if (!convexClient.connectionState().isWebSocketConnected) return undefined;
 	return convexClient
-		.watchQuery(api.userBooks.getUserBook, { bookId: bookId as never })
+		.watchQuery(api.userBooks.getUserBook, {
+			bookId: bookId as never,
+			knowsEditions: true,
+		})
 		.localQueryResult();
 };
 
@@ -55,6 +58,8 @@ export const readerStart = async (
 			(remote?.progressEditedAt !== undefined ? remote.updatedAt : 0);
 		const isRemoteNewer =
 			remote &&
+			// Else it has to be looked up first, which the reader does.
+			remote.mark?.edition === book?.edition &&
 			(!progress || (!progress.dirty && version > progress.syncedServerTime));
 		const place = isRemoteNewer
 			? {

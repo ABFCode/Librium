@@ -2,6 +2,7 @@ import type { ReactMutation } from "convex/react";
 import type { Table } from "dexie";
 import type { api } from "../../convex/_generated/api";
 import type { LibriumDatabase, ReaderSettingField, SyncedRow } from "./db";
+import { keepHere, progressHere, withWords } from "./places";
 import { getSyncDeviceInfo } from "./syncDevice";
 
 // What was changed on this device and the server doesn't know yet goes out from
@@ -47,7 +48,7 @@ export const sendPlace = async (
 	bookId: string,
 	send: SendPlace,
 ) => {
-	const row = await database.progress.get(bookId);
+	const { row, mark } = await withWords(database, database.progress, bookId);
 	if (!row?.dirty) {
 		return false;
 	}
@@ -60,15 +61,32 @@ export const sendPlace = async (
 		lastBlockOffset: row.blockOffset,
 		lastSectionFraction: row.sectionFraction ?? 0,
 		lastBookFraction: row.bookFraction,
+		mark,
+		knowsEditions: true,
 		baseServerTime: row.syncedServerTime,
 		deviceId: device.id,
 		deviceKind: device.kind,
 		edit: editedAt,
 	});
-	await database.progress
-		.where("bookId")
-		.equals(bookId)
-		.modify((p) => {
+	// That of another device may count in another edition.
+	const lookUp = async () =>
+		result.accepted
+			? null
+			: progressHere(database, {
+					bookId,
+					sectionIndex: result.lastSectionIndex,
+					blockIndex: result.lastBlockIndex ?? 0,
+					blockOffset: result.lastBlockOffset ?? 0,
+					sectionFraction: result.lastSectionFraction ?? 0,
+					bookFraction: result.lastBookFraction,
+					mark: result.mark,
+					editedAt: result.serverTime,
+					dirty: 0,
+					syncedServerTime: result.serverTime,
+				});
+	const live = database.progress.where("bookId").equals(bookId);
+	await keepHere(database, bookId, database.progress, lookUp, (other) =>
+		live.modify((p, ref) => {
 			const verdict = settle({
 				isChangedSince: p.editedAt > editedAt,
 				isDirty: p.dirty === 1,
@@ -82,25 +100,25 @@ export const sendPlace = async (
 			} else if (verdict === "take") {
 				// A rejection is a genuine foreign conflict (the server accepts
 				// same-device stale bases), so adopting the echo is correct.
-				if (result.accepted) {
+				if (other) {
+					ref.value = other;
+					return;
+				}
+				if (p.mark?.edition === row.mark?.edition) {
 					// What was sent, which need not be what is here by now.
 					p.sectionIndex = result.lastSectionIndex ?? row.sectionIndex;
 					p.blockIndex = result.lastBlockIndex ?? row.blockIndex;
 					p.blockOffset = result.lastBlockOffset ?? row.blockOffset;
 					p.sectionFraction = result.lastSectionFraction ?? row.sectionFraction;
 					p.bookFraction = result.lastBookFraction ?? row.bookFraction;
-				} else {
-					p.sectionIndex = result.lastSectionIndex;
-					p.blockIndex = result.lastBlockIndex ?? 0;
-					p.blockOffset = result.lastBlockOffset ?? 0;
-					p.sectionFraction = result.lastSectionFraction ?? 0;
-					p.bookFraction = result.lastBookFraction;
-					p.editedAt = result.serverTime;
+					p.mark = result.mark ?? mark;
 				}
+				// Otherwise the book was updated meanwhile, and its place moved with it.
 				p.syncedServerTime = result.serverTime;
 				p.dirty = 0;
 			}
-		});
+		}),
+	);
 	return true;
 };
 
@@ -123,7 +141,11 @@ export const sendBookmark = async (
 	clientKey: string,
 	send: SendBookmark,
 ) => {
-	const row = await database.bookmarks.get(clientKey);
+	const { row, mark } = await withWords(
+		database,
+		database.bookmarks,
+		clientKey,
+	);
 	if (!row?.dirty) {
 		return false;
 	}
@@ -205,6 +227,8 @@ export const sendBookmark = async (
 		sectionIndex: row.sectionIndex,
 		blockIndex: row.blockIndex,
 		offset: row.offset,
+		mark,
+		knowsEditions: true,
 		label: row.label,
 		clientKey,
 		createdAt: row.createdAt,
@@ -610,6 +634,9 @@ export const sendHighlight = (
 				text: row.text,
 				before: row.before,
 				after: row.after,
+				edition: row.edition,
+				progress: row.progress,
+				chapter: row.chapter,
 				color: row.color,
 				note: row.note,
 				changesNote: row.isNoteNew,

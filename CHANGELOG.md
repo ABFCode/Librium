@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- **Update a book from a newer file.** When a web novel has new chapters, choose "Update from file" in the book's menu. Your place, bookmarks, highlights, collections and corrections stay, also when the new chapters are at the front or in between. Before anything changes, Librium shows how many chapters are new, where you will go on and what it couldn't find in the file.
+- **Adding a newer file asks first.** If a file you add looks like a newer one of a book in your library, Librium asks whether to update that book or add a new one.
+- **All your devices follow.** They fetch the new file when you open the book. What you read offline in the old file still counts, and is found again in the new one.
+- **Places are saved with their words.** A place used to be only a chapter and paragraph number. Now Librium can also find it by the text, so better chapter detection in later versions won't move it. Places you saved before keep working as they are.
+- **Deploy note:** deploy Convex before the web app. Stored data stays as it is, and version 0.27.2 works with the new server. In a book that was updated, a device that still runs an older version stays at its own place and keeps what is read there until it has the new version.
+
 ## 0.27.2 - 2026-12-30
 - **Downloaded books open faster.** The reader shows the text on this device straight away, even on the first visit to a book while sign-in is still being checked. If another device has a newer place, the reader goes there when it arrives.
 - **Keep your place as the book loads.** The reader respects the first scroll while fonts and sync are catching up. When another tab updates an open book’s chapters, the reader follows the text without starting a second download.
