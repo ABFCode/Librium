@@ -236,13 +236,6 @@
 		white-space: nowrap;
 		overflow: hidden;
 	}
-	.catalog-language svg {
-		display: inline;
-		vertical-align: baseline;
-	}
-	.catalog-language strong {
-		color: var(--ok);
-	}
 	.catalog-detail {
 		position: relative;
 		display: flex;

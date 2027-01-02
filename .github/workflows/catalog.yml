@@ -20,12 +20,11 @@ jobs:
       - name: Refresh public metadata and thumbnails
         run: |
           curl -fsSL --retry 3 https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2 -o "$RUNNER_TEMP/rdf.tar.bz2"
-          curl -fsSL --retry 3 https://standardebooks.org/feeds/atom/new-releases -o "$RUNNER_TEMP/releases.xml"
           digest=$(sha256sum "$RUNNER_TEMP/rdf.tar.bz2" | cut -d' ' -f1)
           if [ "$digest" != "$(cat web/catalog/rdf.sha256)" ]; then
             python3 web/catalog/build.py "$RUNNER_TEMP/rdf.tar.bz2"
           fi
-          python3 web/catalog/art.py "$RUNNER_TEMP/releases.xml"
+          python3 web/catalog/art.py
           python3 web/catalog/check.py
       - name: Propose changes for review
         env:
@@ -41,4 +40,4 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'Refresh Discover catalog'
           git push origin "$branch"
-          gh pr create --head "$branch" --title 'Refresh Discover catalog' --body 'Generated from Project Gutenberg RDF and Standard Ebooks new releases. Review the generated files and run catalog tests before merging.'
+          gh pr create --head "$branch" --title 'Refresh Discover catalog' --body 'Generated from Project Gutenberg RDF. Review the generated files and run catalog tests before merging.'

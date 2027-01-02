@@ -24,7 +24,4 @@ for part in (HERE / "details").glob("part-*.bin"):
 assert seen == ids
 for group in json.loads((HERE / "shelves.json").read_text()):
     assert set(group["books"]) <= ids
-for release in json.loads((HERE / "releases.json").read_text()):
-    assert release["url"].startswith("https://standardebooks.org/ebooks/")
-    assert release["title"]
 print(f"{len(ids)} editions, {summaries} summaries. Catalog checks passed.")

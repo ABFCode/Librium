@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import releases from "../../catalog/releases.json";
 import collections from "../../catalog/shelves.json";
 import { CatalogCover } from "../components/CatalogCover";
 import { CatalogDetails } from "../components/CatalogDetails";
@@ -11,10 +10,8 @@ import {
 	type CatalogResults,
 	type CatalogSearch,
 	type Edition,
-	fold,
 	gutenbergId,
 	languageName,
-	type Release,
 } from "../lib/catalog";
 
 export const Route = createFileRoute("/discover")({
@@ -78,7 +75,6 @@ function useCatalog(search: CatalogSearch) {
 	};
 }
 
-type Book = Edition | Release;
 const features = [
 	{
 		id: 1342,
@@ -187,7 +183,10 @@ function Filter({
 
 function Catalog() {
 	const [search, setSearch] = useState(initial);
-	const [selected, setSelected] = useState<{ book: Book; group: Edition[] }>();
+	const [selected, setSelected] = useState<{
+		book: Edition;
+		group: Edition[];
+	}>();
 	const [section, setSection] = useState(0);
 	const { results, retry } = useCatalog(search);
 	const imports = useCatalogImports();
@@ -206,38 +205,22 @@ function Catalog() {
 				.sort((a, b) => a[1].localeCompare(b[1])),
 		[results?.languages],
 	);
-	const standard =
-		search.shelf || (search.language && search.language !== "en")
-			? []
-			: releases.filter((book) =>
-					fold(search.query)
-						.split(" ")
-						.every((word) =>
-							fold(`${book.title} ${book.author}`).includes(word),
-						),
-				);
-	const select = (book: Book) => {
-		const group = Array.isArray(book)
-			? (results?.groups[book[0]] ?? [book])
-			: [];
-		const preferred =
-			exact || gutenbergId(search.query)
-				? book
-				: (group.find(([id]) => imports.bookId(id)) ?? book);
+	const select = (book: Edition) => {
+		const group = results?.groups[book[0]] ?? [book];
+		const preferred = gutenbergId(search.query)
+			? book
+			: (group.find(([id]) => imports.bookId(id)) ?? book);
 		setSelected({ book: preferred, group });
 	};
-	const card = (book: Book) => {
-		const gutenberg = Array.isArray(book);
-		const [key, title, author] = gutenberg
-			? book
-			: [book.cover, book.title, book.author];
-		const group = gutenberg ? (results?.groups[book[0]] ?? [book]) : [];
+	const card = (book: Edition) => {
+		const [id, title, author, languages] = book;
+		const group = results?.groups[id] ?? [book];
 		const owned = group.find(([id]) => imports.bookId(id));
-		const item = gutenberg ? imports.itemFor(book[0]) : null;
+		const item = imports.itemFor(id);
 		return (
 			<button
 				type="button"
-				key={key}
+				key={id}
 				className="book-card"
 				title={title}
 				onClick={() => select(book)}
@@ -249,17 +232,10 @@ function Catalog() {
 				<div className="book-author">
 					{author.replace(/ \([^()]*\)/g, "") || author || "Unknown author"}
 				</div>
-				{!gutenberg && (
-					<div className="catalog-language">
-						External download <Icon name="external-link" size={12} />
-					</div>
-				)}
-				{gutenberg && (
-					<div className="catalog-language">
-						{book[3].map(languageName).join(", ")}
-						{group.length > 1 && ` · ${group.length} editions`}
-					</div>
-				)}
+				<div className="catalog-language">
+					{languages.map(languageName).join(", ")}
+					{group.length > 1 && ` · ${group.length} editions`}
+				</div>
 				{owned ? (
 					<strong className="catalog-owned">In your library</strong>
 				) : item?.status === "importing" || item?.status === "waiting" ? (
@@ -268,23 +244,6 @@ function Catalog() {
 			</button>
 		);
 	};
-	const standardShelf = standard.length > 0 && (
-		<section className="catalog-section">
-			<div className="catalog-heading">
-				<h2>
-					{filtered ? "Standard Ebooks matches" : "New from Standard Ebooks"}
-				</h2>
-				<a
-					href="https://standardebooks.org/ebooks"
-					target="_blank"
-					rel="noreferrer"
-				>
-					Visit site <Icon name="external-link" size={13} />
-				</a>
-			</div>
-			<div className="catalog-strip">{standard.map(card)}</div>
-		</section>
-	);
 	return (
 		<main className="discover page-width">
 			<div className="catalog-tools">
@@ -360,7 +319,6 @@ function Catalog() {
 							</section>
 						</>
 					)}
-					{standardShelf}
 					<section id="popular" className="catalog-section">
 						<div className="catalog-heading">
 							<h2>{filtered ? "Results" : "Popular books"}</h2>
@@ -379,7 +337,7 @@ function Catalog() {
 								</button>
 							)}
 						</div>
-						{!results.total && !standard.length && (
+						{!results.total && (
 							<p>
 								{/^https?:/i.test(search.query.trim())
 									? "Use a Project Gutenberg book link, such as https://www.gutenberg.org/ebooks/1342. Only editions in this catalog can be added here."

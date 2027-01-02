@@ -110,8 +110,7 @@ function PrivacyPage() {
 						Discover searches the catalog on your device. When you add a book,
 						Librium requests its number from a Project Gutenberg mirror without
 						sending your account details. We keep the time of your last request
-						and a daily count to limit downloads. Standard Ebooks links open
-						their site in a new tab.
+						and a daily count to limit downloads.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">

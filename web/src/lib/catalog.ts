@@ -36,7 +36,7 @@ export const gutenbergId = (value: string) => {
 	return match ? Number(match[1]) : undefined;
 };
 
-export const fold = (value: string) =>
+const fold = (value: string) =>
 	value
 		.normalize("NFKD")
 		.replace(/\p{M}/gu, "")
@@ -115,7 +115,6 @@ export function catalogSearch(books: Edition[]) {
 	};
 }
 
-export type Release = typeof import("../../catalog/releases.json")[number];
 const names = new Intl.DisplayNames(["en"], { type: "language" });
 export function languageName(code: string) {
 	try {

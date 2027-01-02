@@ -38,13 +38,18 @@ test("find a free edition from the empty library and from Add books", async ({
 	).toBeVisible();
 	await page.setViewportSize({ width: 375, height: 780 });
 	await page.getByRole("button", { name: "A mystery to solve" }).click();
-	await expect(page.locator(".catalog-strip").first()).toContainText(
-		"Sherlock Holmes",
-	);
-	await page.locator(".catalog-strip").last().locator("button").first().click();
+	const shelf = page.locator(".catalog-strip");
+	await expect(shelf).toHaveCount(1);
+	await shelf
+		.getByRole("button", { name: /Sherlock Holmes/ })
+		.first()
+		.click();
 	await expect(
-		page.getByRole("link", { name: "Download from Standard Ebooks" }),
-	).toHaveAttribute("href", /^https:\/\/standardebooks\.org\/ebooks\//);
+		page.getByRole("link", { name: /Project Gutenberg #/ }),
+	).toHaveAttribute("href", /^https:\/\/www\.gutenberg\.org\/ebooks\/\d+$/);
+	await expect(
+		page.getByRole("button", { name: "Add to library" }),
+	).toBeEnabled();
 	await page.keyboard.press("Escape");
 	await page.getByRole("button", { name: "Show more" }).click();
 	await expect(cards).toHaveCount(48);

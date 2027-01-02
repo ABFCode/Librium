@@ -30,9 +30,8 @@ function TermsPage() {
 						Only add books you have the right to keep. You can upload your own
 						files or choose an edition in Discover. Check the rights where you
 						live. Discover includes works that Project Gutenberg marks as public
-						domain in the United States and links to Standard Ebooks. For
-						Gutenberg editions, Start reading and Add to library both download
-						the EPUB and back it up like any other book.
+						domain in the United States. Start reading and Add to library both
+						download the EPUB and back it up like any other book.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">
