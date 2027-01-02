@@ -1,4 +1,4 @@
-import { isTextImport } from "./convertTextOffThread";
+import { isBookFile } from "./bookFiles";
 
 export type SavedBook = {
 	bookId: string;
@@ -37,9 +37,6 @@ export type Importer = (
 
 const fileKey = (file: File) =>
 	`${file.name}-${file.size}-${file.lastModified}`;
-
-export const isBookFile = (file: File) =>
-	file.name.toLowerCase().endsWith(".epub") || isTextImport(file.name);
 
 const withCoverUrl = ({ cover, ...book }: SavedBook) => ({
 	...book,

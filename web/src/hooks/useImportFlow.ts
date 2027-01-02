@@ -28,7 +28,9 @@ export const useImportFlow = () => {
 		addFiles: (files: FileList | File[]) => {
 			const isAdded = importQueue.add(Array.from(files), importer, isSameOwner);
 			setError(
-				isAdded ? null : "Only EPUB, .txt, and .md files are supported.",
+				isAdded
+					? null
+					: "Only EPUB, Kindle, .txt, and .md files are supported.",
 			);
 		},
 		retry: (id: string) => importQueue.retry(id, importer, isSameOwner),

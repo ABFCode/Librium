@@ -7,7 +7,7 @@ import { Icon } from "../components/Icon";
 import { StillBook } from "../components/OpenBook";
 import { RequireAuth } from "../components/RequireAuth";
 import { useImportFlow } from "../hooks/useImportFlow";
-import { filesFromDataTransfer } from "../lib/fileTree";
+import { filesFromDataTransfer, picked } from "../lib/fileTree";
 import type { ImportItem } from "../lib/importQueue";
 import { useLastAnswer } from "../lib/keep";
 import { drawAheadOnDevice } from "../lib/openBook/ahead";
@@ -117,7 +117,7 @@ function AddBooks() {
 
 	const pick = (event: React.ChangeEvent<HTMLInputElement>) => {
 		if (event.target.files?.length) {
-			addFiles(event.target.files);
+			addFiles(picked(event.target.files));
 		}
 		event.target.value = "";
 	};
@@ -129,7 +129,7 @@ function AddBooks() {
 				type="file"
 				multiple
 				aria-label="Files to add"
-				accept=".epub,.txt,.md,.markdown,application/epub+zip,text/plain,text/markdown"
+				accept=".epub,.mobi,.azw3,.azw,.prc,.txt,.md,.markdown,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook,application/vnd.amazon.mobi8-ebook,text/plain,text/markdown"
 				onChange={pick}
 			/>
 			<input
@@ -157,7 +157,7 @@ function AddBooks() {
 				</div>
 				<div className="scene-welcome page-width">
 					<h1>{isDragging ? "Let go to add them" : "Drop your books here"}</h1>
-					<p>EPUB, .txt and .md files, or a whole folder.</p>
+					<p>EPUB, Kindle, .txt and .md files, or a whole folder.</p>
 					<div className="scene-actions">
 						<button
 							type="button"

@@ -112,7 +112,7 @@ pnpm test:e2e
 
 ## Known limitations
 
-- EPUB and plain text (`.txt`, `.md`) only (additional formats planned).
+- EPUB, Kindle (`.mobi`, `.azw3`, `.azw`, `.prc`, without copy protection) and plain text (`.txt`, `.md`) only. Kindle and text files are kept as EPUBs.
 - A device must download a book once before that book is available offline on that device.
 
 ## Status

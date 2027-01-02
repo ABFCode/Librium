@@ -1,8 +1,9 @@
 import type { useConvex, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { needsConversion } from "./bookFiles";
 import { asChapters } from "./chapters";
 import { sha256Hex } from "./contentHash";
-import { convertTextOffThread, isTextImport } from "./convertTextOffThread";
+import { convertToEpubOffThread } from "./convertToEpubOffThread";
 import { deleteLocalBook, type LibriumDatabase, saveImportedBook } from "./db";
 import { noteStep, reportProblem } from "./deviceLog";
 import type { Importer } from "./importQueue";
@@ -29,17 +30,17 @@ export const makeImporter =
 	async (file, onSaved, gutenbergId) => {
 		noteStep("Adding a book");
 		let bytes = new Uint8Array(await file.arrayBuffer());
-		const textImport = isTextImport(file.name);
+		const isConverted = needsConversion(file.name);
 
-		// .txt/.md webnovel rips become real EPUBs first (spine text ingestion,
-		// off-thread) and then ride the exact same pipeline — R2 gets a proper
+		// .txt/.md webnovel rips and Kindle books become real EPUBs first
+		// (off-thread) and then ride the exact same pipeline — R2 gets a proper
 		// EPUB, so seeding/export/metadata all work identically.
-		if (textImport) {
-			bytes = await convertTextOffThread(bytes, file.name);
+		if (isConverted) {
+			bytes = await convertToEpubOffThread(bytes, file.name);
 		}
 		// fileName keeps the source's name (provenance); fileSize describes the
-		// bytes actually stored in R2 — for text imports that's the converted
-		// EPUB, not the original rip.
+		// bytes actually stored in R2 — for text and Kindle files that's
+		// the converted EPUB, not the original.
 		const storedSize = bytes.byteLength;
 		const contentHash = await sha256Hex(bytes);
 		// Blob construction snapshots the bytes before the EPUB buffer is
@@ -51,11 +52,11 @@ export const makeImporter =
 
 		// Parse entirely in the browser, off the main thread — a 2,000-chapter
 		// webnovel no longer freezes the import UI. Original EPUBs can be re-read
-		// from File if the worker chunk fails; generated text EPUBs retain the
+		// from File if the worker chunk fails; converted ones retain the
 		// existing non-transfer fallback to avoid converting twice.
 		let payload = await parseEpubOffThread(
 			bytes,
-			textImport
+			isConverted
 				? undefined
 				: {
 						transfer: true,

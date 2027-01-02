@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isTextImport } from "../lib/convertTextOffThread";
 import { parseEpubToPayload } from "../lib/epub";
 import { convertTextToEpub } from "../lib/textToEpubCore";
 import { payloadText } from "./corpusFixtures";
@@ -61,13 +60,5 @@ describe("convertTextToEpub", () => {
 			"First Steps",
 			"Second Wind",
 		]);
-	});
-
-	it("recognizes text imports by extension only", () => {
-		expect(isTextImport("book.txt")).toBe(true);
-		expect(isTextImport("book.MD")).toBe(true);
-		expect(isTextImport("book.markdown")).toBe(true);
-		expect(isTextImport("book.epub")).toBe(false);
-		expect(isTextImport("txt")).toBe(false);
 	});
 });

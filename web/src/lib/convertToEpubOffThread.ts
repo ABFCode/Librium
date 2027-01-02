@@ -1,14 +1,7 @@
-// Convert a .txt/.md file to EPUB bytes off the main thread, with the same
+// Convert a text or Kindle file to EPUB bytes off the main thread, with the same
 // worker-first / lazy in-page fallback shape as parseEpubOffThread. Unlike
 // the export rewrite, a conversion FAILURE fails the import for that file —
-// there's no raw-copy fallback that makes sense for unparseable text input.
-
-// Cheap predicate, deliberately NOT in textToEpubCore: the flow imports it
-// statically, and putting it next to the spine-heavy converter would drag
-// the whole text engine into the main import chunk.
-export function isTextImport(fileName: string): boolean {
-	return /\.(txt|md|markdown)$/i.test(fileName);
-}
+// there's no raw-copy fallback that makes sense for input that can't be read.
 
 type WorkerResult =
 	{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; error: string };
@@ -17,18 +10,18 @@ function convertInPage(
 	bytes: Uint8Array,
 	fileName: string,
 ): Promise<Uint8Array<ArrayBuffer>> {
-	return import("./textToEpubCore").then(({ convertTextToEpub }) =>
-		convertTextToEpub(bytes, fileName),
+	return import("./convertToEpub").then(({ convertToEpub }) =>
+		convertToEpub(bytes, fileName),
 	);
 }
 
-export function convertTextOffThread(
+export function convertToEpubOffThread(
 	bytes: Uint8Array,
 	fileName: string,
 ): Promise<Uint8Array<ArrayBuffer>> {
 	let worker: Worker;
 	try {
-		worker = new Worker(new URL("./convertText.worker.ts", import.meta.url), {
+		worker = new Worker(new URL("./convertToEpub.worker.ts", import.meta.url), {
 			type: "module",
 		});
 	} catch {

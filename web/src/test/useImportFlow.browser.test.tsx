@@ -22,7 +22,7 @@ describe("useImportFlow", () => {
 		await act(() => result.current.addFiles([file("cover.jpg")]));
 		expect(result.current.items).toHaveLength(0);
 		expect(result.current.error).toBe(
-			"Only EPUB, .txt, and .md files are supported.",
+			"Only EPUB, Kindle, .txt, and .md files are supported.",
 		);
 	});
 
