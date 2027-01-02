@@ -3,7 +3,7 @@ import { components, internal } from "./_generated/api";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { endSessions, findSuspension } from "./authHelpers";
 import { findSupporterGrant } from "./billing";
-import { bookAssetKey } from "./books";
+import { keysOf } from "./books";
 import { accountEmails, forgetPasswordLinks } from "./email";
 import { findAccountLimit } from "./quota";
 import { r2 } from "./r2";
@@ -246,8 +246,9 @@ export const eraseLibraryInternal = internalMutation({
 		for (const book of books) {
 			// Derived keys, unconditionally: a book deleted mid-import may hold
 			// objects its row never recorded.
-			await r2.deleteObject(ctx, bookAssetKey(book._id, "epub"));
-			await r2.deleteObject(ctx, bookAssetKey(book._id, "cover"));
+			for (const key of keysOf(book)) {
+				await r2.deleteObject(ctx, key);
+			}
 			await ctx.db.delete("books", book._id);
 		}
 		if (books.length > 0) {

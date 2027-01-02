@@ -3,6 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { getViewerUserId, requireViewerUserId } from "./authHelpers";
 import { highlightColor } from "./highlightColor";
+import { cleanEdition } from "./placeMark";
 import { cleanDeviceId, judge, nextServerVersion } from "./syncVersion";
 
 // Words that were marked in a book, with a note or without. One function saves all
@@ -11,16 +12,21 @@ import { cleanDeviceId, judge, nextServerVersion } from "./syncVersion";
 const LONGEST_TEXT = 6_000;
 const LONGEST_NOTE = 10_000;
 const MOST_IN_A_BOOK = 5_000;
+const LONGEST_NAME = 200;
 
 export const listByBook = query({
-	args: { bookId: v.id("books") },
-	handler: async (ctx, { bookId }) => {
+	args: {
+		bookId: v.id("books"),
+		// Not from a Librium before places had editions.
+		knowsEditions: v.optional(v.literal(true)),
+	},
+	handler: async (ctx, { bookId, knowsEditions }) => {
 		const userId = await getViewerUserId(ctx);
 		if (!userId) {
 			return [];
 		}
 		// Tombstones included, so that other devices delete theirs.
-		return await ctx.db
+		const rows = await ctx.db
 			.query("highlights")
 			.withIndex("by_user_book", (q) =>
 				q.eq("userId", userId).eq("bookId", bookId),
@@ -28,6 +34,9 @@ export const listByBook = query({
 			// Of too many the newest.
 			.order("desc")
 			.take(MOST_IN_A_BOOK);
+		return knowsEditions
+			? rows
+			: rows.filter((row) => row.deletedAt || !row.edition);
 	},
 });
 
@@ -59,6 +68,9 @@ export const save = mutation({
 		text: v.string(),
 		before: v.optional(v.string()),
 		after: v.optional(v.string()),
+		edition: v.optional(v.string()),
+		progress: v.optional(v.number()),
+		chapter: v.optional(v.string()),
 		color: highlightColor,
 		note: v.optional(v.string()),
 		// The note was written since the last answer, not only the color changed.
@@ -79,7 +91,8 @@ export const save = mutation({
 		if (
 			args.text.length > LONGEST_TEXT ||
 			(args.note?.length ?? 0) > LONGEST_NOTE ||
-			args.clientKey.length > 100
+			args.clientKey.length > 100 ||
+			(args.chapter?.length ?? 0) > LONGEST_NAME
 		) {
 			throw new Error("Invalid highlight.");
 		}
@@ -98,6 +111,7 @@ export const save = mutation({
 			text: "",
 			before: undefined,
 			after: undefined,
+			chapter: undefined,
 			note: undefined,
 			deletedAt: now,
 		});
@@ -105,6 +119,7 @@ export const save = mutation({
 			const now = nextServerVersion(0);
 			const highlight = {
 				...args,
+				edition: cleanEdition(args.edition),
 				noteUpdatedAt: now,
 				...(isDeleted ? gone(now) : {}),
 				userId,

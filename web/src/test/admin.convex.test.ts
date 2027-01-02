@@ -140,6 +140,8 @@ describe("account deletion", () => {
 		expect(deleteObject.mock.calls.map(([, key]) => key)).toEqual([
 			`books/${a.bookId}/book.epub`,
 			`books/${a.bookId}/cover`,
+			// The one that its row names, as of a newer file.
+			"books/placeholder-alice/book.epub",
 		]);
 
 		expect(await rowsFor(t, a.userId)).toEqual({

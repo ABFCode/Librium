@@ -5,6 +5,8 @@ import {
 	requireBookOwner,
 	requireViewerUserId,
 } from "./authHelpers";
+import { fileOfBook } from "./edition";
+import { cleanMark, placeMark } from "./placeMark";
 import {
 	cleanDeviceId,
 	isRepeat,
@@ -15,6 +17,8 @@ import {
 export const listByUserBook = query({
 	args: {
 		bookId: v.id("books"),
+		// Not from a Librium before places had editions.
+		knowsEditions: v.optional(v.literal(true)),
 	},
 	handler: async (ctx, args) => {
 		const userId = await getViewerUserId(ctx);
@@ -26,12 +30,16 @@ export const listByUserBook = query({
 		if (!book || book.ownerId !== userId) {
 			return [];
 		}
-		return await ctx.db
+		const rows = await ctx.db
 			.query("bookmarks")
 			.withIndex("by_user_book", (q) =>
 				q.eq("userId", userId).eq("bookId", args.bookId),
 			)
 			.collect();
+		return args.knowsEditions
+			? rows
+			: // Others would lead anywhere in the text that it has.
+				rows.filter((row) => row.deletedAt || !row.mark?.edition);
 	},
 });
 
@@ -41,6 +49,9 @@ export const createBookmark = mutation({
 		sectionIndex: v.number(),
 		blockIndex: v.number(),
 		offset: v.number(),
+		mark: v.optional(placeMark),
+		// See updateProgress.
+		knowsEditions: v.optional(v.literal(true)),
 		label: v.optional(v.string()),
 		// Client-generated key: retried offline pushes create exactly one row.
 		clientKey: v.optional(v.string()),
@@ -48,7 +59,11 @@ export const createBookmark = mutation({
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
-		await requireBookOwner(ctx, args.bookId);
+		const { book } = await requireBookOwner(ctx, args.bookId);
+		if (!args.mark && !args.knowsEditions && fileOfBook(book) !== "") {
+			// It is sent again by the next version of Librium.
+			throw new Error("Please reload Librium to save this bookmark.");
+		}
 		const now = Date.now();
 		if (args.clientKey) {
 			const existing = await ctx.db
@@ -68,6 +83,7 @@ export const createBookmark = mutation({
 			sectionIndex: args.sectionIndex,
 			blockIndex: args.blockIndex,
 			offset: args.offset,
+			mark: cleanMark(args.mark),
 			label: args.label,
 			createdAt: args.createdAt ?? now,
 			clientKey: args.clientKey,
@@ -140,6 +156,8 @@ export const deleteBookmark = mutation({
 		await ctx.db.patch(args.bookmarkId, {
 			deletedAt: Date.now(),
 			updatedAt: Date.now(),
+			// Without the words.
+			mark: undefined,
 		});
 	},
 });

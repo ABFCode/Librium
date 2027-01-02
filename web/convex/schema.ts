@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { highlightColor } from "./highlightColor";
+import { placeMark } from "./placeMark";
 
 // Blobs live in Cloudflare R2 (raw EPUB + cover only — ROADMAP Phase 5).
 // Parsed content is derived data: devices re-parse the EPUB locally, so there
@@ -51,6 +52,9 @@ const books = defineTable({
 	fileSize: v.optional(v.number()),
 	// SHA-256 of the final EPUB bytes. Per-owner idempotency key for imports.
 	contentHash: v.optional(v.string()),
+	// That of the file it was added with, once a newer one has taken its place.
+	// Places that don't say their edition count in that. See edition.ts.
+	originalHash: v.optional(v.string()),
 	createdAt: v.number(),
 	updatedAt: v.number(),
 })
@@ -73,6 +77,8 @@ const userBooks = defineTable({
 	// How much of the whole text that is, by the length of its chapters. Only a
 	// device that has the book knows, so it comes with the place, or not at all.
 	lastBookFraction: v.optional(v.number()),
+	// What the numbers count in, and the words there.
+	mark: v.optional(placeMark),
 	updatedAt: v.number(),
 	// Server time of the last *reading* activity (open or progress) — drives the
 	// "Recent" shelf sort. Deliberately separate from updatedAt: status edits
@@ -136,6 +142,7 @@ const progressHistory = defineTable({
 	blockIndex: v.optional(v.number()),
 	blockOffset: v.optional(v.number()),
 	sectionFraction: v.optional(v.number()),
+	mark: v.optional(placeMark),
 	progressServerTime: v.number(),
 	recordedAt: v.number(),
 	deviceId: v.optional(v.string()),
@@ -211,6 +218,10 @@ const highlights = defineTable({
 	// Some of what stands before and after them.
 	before: v.optional(v.string()),
 	after: v.optional(v.string()),
+	// The rest of what placeMark.ts has for other places.
+	edition: v.optional(v.string()),
+	progress: v.optional(v.number()),
+	chapter: v.optional(v.string()),
 	color: highlightColor,
 	note: v.optional(v.string()),
 	// The version in which the note was changed last.
@@ -300,6 +311,7 @@ const bookmarks = defineTable({
 	sectionIndex: v.number(),
 	blockIndex: v.number(),
 	offset: v.number(),
+	mark: v.optional(placeMark),
 	label: v.optional(v.string()),
 	createdAt: v.number(),
 	// Sync (ROADMAP Phase 4): client-generated key for idempotent offline

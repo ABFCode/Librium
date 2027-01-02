@@ -1,7 +1,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalQuery } from "./_generated/server";
-import { bookAssetKey } from "./books";
 import { r2 } from "./r2";
 
 // ── Orphaned-object sweep ────────────────────────────────────────────────
@@ -18,7 +17,7 @@ import { r2 } from "./r2";
 const ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 const SWEEP_PAGE = 100;
 
-const KEY_PATTERN = /^books\/([^/]+)\/(book\.epub|cover)$/;
+const KEY_PATTERN = /^books\/([^/]+)\/(book(?:-[a-f0-9]{16})?\.epub|cover)$/;
 
 /** Is this R2 key currently claimed by its book row? */
 export const isKeyAttached = internalQuery({
@@ -37,13 +36,7 @@ export const isKeyAttached = internalQuery({
 		if (!book) {
 			return false;
 		}
-		const expected =
-			match[2] === "book.epub"
-				? bookAssetKey(bookId, "epub")
-				: bookAssetKey(bookId, "cover");
-		return match[2] === "book.epub"
-			? book.epubKey === expected
-			: book.coverKey === expected;
+		return args.key === (match[2] === "cover" ? book.coverKey : book.epubKey);
 	},
 });
 

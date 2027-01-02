@@ -14,6 +14,7 @@ import {
 	requireBookOwner,
 	requireViewerUserId,
 } from "./authHelpers";
+import { fileOfBook, fileOfEdition } from "./edition";
 import {
 	assertWithinQuota,
 	checkQuota,
@@ -125,11 +126,20 @@ export const registerImport = mutation({
  * parser may find more of them, and a saved place is held to this number.
  */
 export const setSectionCount = mutation({
-	args: { bookId: v.id("books"), sectionCount: v.number() },
-	handler: async (ctx, { bookId, sectionCount }) => {
+	args: {
+		bookId: v.id("books"),
+		sectionCount: v.number(),
+		// The edition that was read.
+		edition: v.optional(v.string()),
+	},
+	handler: async (ctx, { bookId, sectionCount, edition }) => {
 		const { book } = await requireBookOwner(ctx, bookId);
 		if (!Number.isInteger(sectionCount) || sectionCount < 1) {
 			throw new Error("Invalid chapter count.");
+		}
+		if (fileOfEdition(edition) !== fileOfBook(book)) {
+			// Of a file that a newer one has taken the place of.
+			return;
 		}
 		if (book.sectionCount !== sectionCount) {
 			await ctx.db.patch(bookId, { sectionCount });
@@ -143,6 +153,21 @@ export const bookAssetKey = (
 	bookId: Id<"books"> | string,
 	kind: "epub" | "cover",
 ) => (kind === "epub" ? `books/${bookId}/book.epub` : `books/${bookId}/cover`);
+
+/** All that a book can have in storage, whether its row knows of it or not. */
+export const keysOf = ({
+	_id,
+	epubKey,
+}: {
+	_id: Id<"books">;
+	epubKey?: string;
+}) => [
+	...new Set([
+		bookAssetKey(_id, "epub"),
+		bookAssetKey(_id, "cover"),
+		...(epubKey ? [epubKey] : []),
+	]),
+];
 
 /**
  * Signed R2 upload URL with a structured key (books/{bookId}/…) so the
@@ -196,6 +221,9 @@ export const attachFiles = mutation({
 		}
 		if (args.coverKey && args.coverKey !== bookAssetKey(args.bookId, "cover")) {
 			throw new Error("coverKey does not belong to this book.");
+		}
+		if (args.epubKey && book.originalHash) {
+			throw new Error("This book has a newer file.");
 		}
 		const now = Date.now();
 		await ctx.db.patch(args.bookId, {
@@ -284,7 +312,11 @@ export const attachVerified = internalMutation({
 		// and here the object IS the live master copy (e.g. a downgraded
 		// supporter over the free limit retrying a flaky finalize).
 		const alreadyAttached = Boolean(book.epubKey);
-		if (alreadyAttached && book.fileSize === args.verifiedSize) {
+		if (
+			// A newer file has its own key. See bookUpdates.ts.
+			book.originalHash ||
+			(alreadyAttached && book.fileSize === args.verifiedSize)
+		) {
 			return { ok: true, coverStamp: null };
 		}
 		// Size changed on an attached book (only reachable by re-PUTting with a
@@ -537,14 +569,15 @@ export const deleteBook = action({
 		bookId: v.id("books"),
 	},
 	handler: async (ctx, args) => {
-		await ctx.runMutation(internal.books.deleteBookData, {
+		const { epubKey } = await ctx.runMutation(internal.books.deleteBookData, {
 			bookId: args.bookId,
 		});
 		// Delete the DERIVED keys unconditionally, not just what the row
 		// recorded: a book deleted mid-import (registered, uploaded, never
 		// finalized) has no epubKey/coverKey, but its objects may exist —
 		// deleting only row keys would strand them in the bucket forever.
-		await r2.deleteObject(ctx, bookAssetKey(args.bookId, "epub"));
-		await r2.deleteObject(ctx, bookAssetKey(args.bookId, "cover"));
+		for (const key of keysOf({ _id: args.bookId, epubKey })) {
+			await r2.deleteObject(ctx, key);
+		}
 	},
 });

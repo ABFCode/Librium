@@ -7,6 +7,8 @@ import {
 	requireBookOwner,
 	requireViewerUserId,
 } from "./authHelpers";
+import { fileOfBook, fileOfEdition } from "./edition";
+import { cleanMark, type PlaceMark, placeMark } from "./placeMark";
 import {
 	cleanDeviceId,
 	isRepeat,
@@ -32,9 +34,14 @@ type ProgressPoint = {
 	blockIndex: number;
 	blockOffset: number;
 	sectionFraction: number;
+	mark?: PlaceMark;
 };
 
+// The same numbers in another edition are another place.
+const isSameEdition = (a: ProgressPoint, b: ProgressPoint) =>
+	a.mark?.edition === b.mark?.edition;
 const samePoint = (a: ProgressPoint, b: ProgressPoint) =>
+	isSameEdition(a, b) &&
 	a.sectionIndex === b.sectionIndex &&
 	a.blockIndex === b.blockIndex &&
 	a.blockOffset === b.blockOffset &&
@@ -59,9 +66,15 @@ const pointFromUserBook = (
 		lastBlockIndex?: number;
 		lastBlockOffset?: number;
 		lastSectionFraction?: number;
+		mark?: PlaceMark;
 	},
-	sectionCount?: number,
+	book: Pick<Doc<"books">, "sectionCount" | "contentHash" | "originalHash">,
 ): ProgressPoint => {
+	// How many sections another file has isn't known here.
+	const sectionCount =
+		fileOfEdition(entry.mark?.edition) === fileOfBook(book)
+			? book.sectionCount
+			: undefined;
 	const index = (value: number | undefined) =>
 		Number.isFinite(value) ? Math.max(0, Math.floor(value ?? 0)) : 0;
 	const sectionIndex = index(entry.lastSectionIndex);
@@ -73,6 +86,7 @@ const pointFromUserBook = (
 		blockIndex: index(entry.lastBlockIndex),
 		blockOffset: fractionOf(entry.lastBlockOffset),
 		sectionFraction: fractionOf(entry.lastSectionFraction),
+		mark: entry.mark,
 	};
 };
 
@@ -109,6 +123,7 @@ async function preserveProgressCheckpoint(
 			blockIndex: latest.blockIndex ?? 0,
 			blockOffset: latest.blockOffset ?? 0,
 			sectionFraction: latest.sectionFraction ?? 0,
+			mark: latest.mark,
 		})
 	) {
 		return latest._id;
@@ -117,7 +132,8 @@ async function preserveProgressCheckpoint(
 	if (!args.force) {
 		const changedChapter =
 			args.nextPoint !== undefined &&
-			args.nextPoint.sectionIndex !== args.point.sectionIndex;
+			(!isSameEdition(args.nextPoint, args.point) ||
+				args.nextPoint.sectionIndex !== args.point.sectionIndex);
 		if (!changedChapter) {
 			const lastFraction =
 				latest?.sectionIndex === args.point.sectionIndex
@@ -142,6 +158,7 @@ async function preserveProgressCheckpoint(
 		blockIndex: args.point.blockIndex,
 		blockOffset: args.point.blockOffset,
 		sectionFraction: args.point.sectionFraction,
+		mark: args.point.mark,
 		progressServerTime: args.progressServerTime,
 		recordedAt: args.recordedAt,
 		deviceId: cleanDeviceId(args.deviceId),
@@ -199,6 +216,8 @@ export const upsertUserBook = mutation({
 export const getUserBook = query({
 	args: {
 		bookId: v.id("books"),
+		// Not from a Librium before places had editions.
+		knowsEditions: v.optional(v.literal(true)),
 	},
 	handler: async (ctx, args) => {
 		const userId = await getViewerUserId(ctx);
@@ -211,12 +230,22 @@ export const getUserBook = query({
 		if (!book || book.ownerId !== userId) {
 			return null;
 		}
-		return await ctx.db
+		const entry = await ctx.db
 			.query("userBooks")
 			.withIndex("by_user_book", (q) =>
 				q.eq("userId", userId).eq("bookId", args.bookId),
 			)
 			.first();
+		if (entry && !args.knowsEditions && fileOfBook(book) !== "") {
+			// It has the text of the first file, and would take these numbers for that.
+			// Without a version it stays where it is.
+			return {
+				...entry,
+				progressUpdatedAt: undefined,
+				progressEditedAt: undefined,
+			};
+		}
+		return entry;
 	},
 });
 
@@ -228,6 +257,10 @@ export const updateProgress = mutation({
 		lastBlockOffset: v.optional(v.number()),
 		lastSectionFraction: v.optional(v.number()),
 		lastBookFraction: v.optional(v.number()),
+		mark: v.optional(placeMark),
+		// Without words it is then of the first file, read by an older Librium on a
+		// device that has no text of the book any more.
+		knowsEditions: v.optional(v.literal(true)),
 		// Last server version this device actually merged before editing.
 		baseServerTime: v.optional(v.number()),
 		deviceId: v.optional(v.string()),
@@ -259,6 +292,12 @@ export const updateProgress = mutation({
 			edit: args.edit,
 		};
 		const isKnown = isRepeat(versions);
+		if (!args.mark && !args.knowsEditions && fileOfBook(book) !== "") {
+			// From a Librium that knows of no editions. Whether it has the book as it was
+			// or as it is now can't be told. An error, so that it keeps the place and the
+			// next version can send it with its words.
+			throw new Error("Please reload Librium to save your place.");
+		}
 		if (existing && (isKnown || rejectsStaleBase(versions))) {
 			return {
 				id: existing._id,
@@ -269,8 +308,10 @@ export const updateProgress = mutation({
 				lastBlockOffset: existing.lastBlockOffset,
 				lastSectionFraction: existing.lastSectionFraction,
 				lastBookFraction: existing.lastBookFraction,
+				mark: existing.mark,
 			};
 		}
+		const mark = cleanMark(args.mark);
 		const requestedPoint = pointFromUserBook(
 			{
 				lastSectionIndex:
@@ -279,12 +320,16 @@ export const updateProgress = mutation({
 				lastBlockOffset: args.lastBlockOffset ?? existing?.lastBlockOffset ?? 0,
 				lastSectionFraction:
 					args.lastSectionFraction ?? existing?.lastSectionFraction ?? 0,
+				mark,
 			},
-			book.sectionCount,
+			book,
 		);
 		if (existing && currentServerTime > 0) {
-			const currentPoint = pointFromUserBook(existing, book.sectionCount);
+			const currentPoint = pointFromUserBook(existing, book);
 			if (samePoint(currentPoint, requestedPoint)) {
+				if (mark && !existing.mark) {
+					await ctx.db.patch(existing._id, { mark });
+				}
 				return {
 					id: existing._id,
 					accepted: true,
@@ -294,6 +339,7 @@ export const updateProgress = mutation({
 					lastBlockOffset: currentPoint.blockOffset,
 					lastSectionFraction: currentPoint.sectionFraction,
 					lastBookFraction: existing.lastBookFraction,
+					mark: mark ?? existing.mark,
 				};
 			}
 		}
@@ -311,6 +357,8 @@ export const updateProgress = mutation({
 				args.lastBookFraction === undefined
 					? undefined
 					: fractionOf(args.lastBookFraction),
+			// The same.
+			mark,
 			updatedAt: now,
 			// Reading is activity → drives Recent recency.
 			lastActivityAt: now,
@@ -322,7 +370,7 @@ export const updateProgress = mutation({
 
 		await countReader(ctx, userId);
 		if (existing) {
-			const previousPoint = pointFromUserBook(existing, book.sectionCount);
+			const previousPoint = pointFromUserBook(existing, book);
 			const nextPoint = requestedPoint;
 			if (!samePoint(previousPoint, nextPoint)) {
 				await preserveProgressCheckpoint(ctx, {
@@ -335,6 +383,7 @@ export const updateProgress = mutation({
 					deviceKind: existing.progressDeviceKind,
 					cause: "reading",
 					largeBackwardJump:
+						isSameEdition(previousPoint, nextPoint) &&
 						previousPoint.sectionIndex - nextPoint.sectionIndex >= 2,
 					nextPoint,
 				});
@@ -349,6 +398,7 @@ export const updateProgress = mutation({
 				lastBlockOffset: patch.lastBlockOffset,
 				lastSectionFraction: patch.lastSectionFraction,
 				lastBookFraction: patch.lastBookFraction,
+				mark,
 			};
 		}
 
@@ -366,7 +416,106 @@ export const updateProgress = mutation({
 			lastBlockOffset: patch.lastBlockOffset,
 			lastSectionFraction: patch.lastSectionFraction,
 			lastBookFraction: patch.lastBookFraction,
+			mark,
 		};
+	},
+});
+
+/**
+ * The same place in other words: counted in the file that the book has now. Not a new
+ * version of it, nor reading, so nothing that another device has yet to send is
+ * turned away by it.
+ */
+export const restatePlace = mutation({
+	args: {
+		bookId: v.id("books"),
+		lastSectionIndex: v.number(),
+		lastBlockIndex: v.number(),
+		lastBlockOffset: v.number(),
+		lastSectionFraction: v.number(),
+		lastBookFraction: v.optional(v.number()),
+		mark: placeMark,
+		// The version of the place that this is another way to say.
+		serverTime: v.number(),
+	},
+	handler: async (ctx, args) => {
+		const userId = await requireViewerUserId(ctx);
+		const { book } = await requireBookOwner(ctx, args.bookId);
+		const existing = await ctx.db
+			.query("userBooks")
+			.withIndex("by_user_book", (q) =>
+				q.eq("userId", userId).eq("bookId", args.bookId),
+			)
+			.first();
+		const mark = cleanMark(args.mark);
+		const file = fileOfBook(book);
+		if (
+			!existing ||
+			placeVersion(existing) !== args.serverTime ||
+			fileOfEdition(mark?.edition) !== file ||
+			fileOfEdition(existing.mark?.edition) === file
+		) {
+			return;
+		}
+		const point = pointFromUserBook({ ...args, mark }, book);
+		await ctx.db.patch(existing._id, {
+			lastSectionIndex: point.sectionIndex,
+			lastBlockIndex: point.blockIndex,
+			lastBlockOffset: point.blockOffset,
+			lastSectionFraction: point.sectionFraction,
+			lastBookFraction:
+				args.lastBookFraction === undefined
+					? undefined
+					: fractionOf(args.lastBookFraction),
+			mark,
+		});
+	},
+});
+
+const MOST_AT_ONCE = 500;
+
+/**
+ * The words for places from before they were saved with them, while there is still a
+ * device with the text that they count in. Only where there are none.
+ */
+export const describePlaces = mutation({
+	args: {
+		bookId: v.id("books"),
+		// Of the current place, if that has none.
+		current: v.optional(v.object({ serverTime: v.number(), mark: placeMark })),
+		history: v.array(
+			v.object({ id: v.id("progressHistory"), mark: placeMark }),
+		),
+		bookmarks: v.array(v.object({ id: v.id("bookmarks"), mark: placeMark })),
+	},
+	handler: async (ctx, { bookId, current, history, bookmarks }) => {
+		const userId = await requireViewerUserId(ctx);
+		await requireBookOwner(ctx, bookId);
+		if (history.length + bookmarks.length > MOST_AT_ONCE) {
+			throw new Error("Too many places at once.");
+		}
+		if (current) {
+			const entry = await ctx.db
+				.query("userBooks")
+				.withIndex("by_user_book", (q) =>
+					q.eq("userId", userId).eq("bookId", bookId),
+				)
+				.first();
+			if (entry && !entry.mark && placeVersion(entry) === current.serverTime) {
+				await ctx.db.patch(entry._id, { mark: cleanMark(current.mark) });
+			}
+		}
+		for (const { id, mark } of [...history, ...bookmarks]) {
+			const row = await ctx.db.get(id);
+			if (
+				row?.userId === userId &&
+				row.bookId === bookId &&
+				!row.mark &&
+				!("deletedAt" in row && row.deletedAt)
+			) {
+				await ctx.db.patch(id, { mark: cleanMark(mark) });
+			}
+		}
 	},
 });
 
@@ -404,10 +553,18 @@ export const setBookFraction = mutation({
 });
 
 export const listProgressHistory = query({
-	args: { bookId: v.id("books") },
+	args: {
+		bookId: v.id("books"),
+		// Not from a Librium before places had editions.
+		knowsEditions: v.optional(v.literal(true)),
+	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
-		await requireBookOwner(ctx, args.bookId);
+		const { book } = await requireBookOwner(ctx, args.bookId);
+		if (!args.knowsEditions && fileOfBook(book) !== "") {
+			// It would go back to numbers that don't belong to the text that it has.
+			return { current: null, history: [] };
+		}
 		const current = await ctx.db
 			.query("userBooks")
 			.withIndex("by_user_book", (q) =>
@@ -430,6 +587,7 @@ export const listProgressHistory = query({
 							blockIndex: current.lastBlockIndex ?? 0,
 							blockOffset: current.lastBlockOffset ?? 0,
 							sectionFraction: current.lastSectionFraction ?? 0,
+							mark: current.mark,
 							serverTime: currentServerTime,
 							deviceId: current.progressDeviceId,
 							deviceKind: current.progressDeviceKind,
@@ -460,6 +618,7 @@ export const restoreProgress = mutation({
 			throw new Error("Reading-history checkpoint not found.");
 		}
 		if (
+			fileOfEdition(checkpoint.mark?.edition) === fileOfBook(book) &&
 			book.sectionCount !== undefined &&
 			checkpoint.sectionIndex >= book.sectionCount
 		) {
@@ -484,17 +643,19 @@ export const restoreProgress = mutation({
 				lastBlockIndex: existing.lastBlockIndex,
 				lastBlockOffset: existing.lastBlockOffset,
 				lastSectionFraction: existing.lastSectionFraction,
+				mark: existing.mark,
 			};
 		}
-		const currentPoint = pointFromUserBook(existing, book.sectionCount);
+		const currentPoint = pointFromUserBook(existing, book);
 		const restoredPoint = pointFromUserBook(
 			{
 				lastSectionIndex: checkpoint.sectionIndex,
 				lastBlockIndex: checkpoint.blockIndex,
 				lastBlockOffset: checkpoint.blockOffset,
 				lastSectionFraction: checkpoint.sectionFraction,
+				mark: checkpoint.mark,
 			},
-			book.sectionCount,
+			book,
 		);
 		if (samePoint(currentPoint, restoredPoint)) {
 			return {
@@ -505,6 +666,7 @@ export const restoreProgress = mutation({
 				lastBlockIndex: currentPoint.blockIndex,
 				lastBlockOffset: currentPoint.blockOffset,
 				lastSectionFraction: currentPoint.sectionFraction,
+				mark: currentPoint.mark,
 			};
 		}
 
@@ -521,6 +683,7 @@ export const restoreProgress = mutation({
 			deviceKind: existing.progressDeviceKind,
 			cause: "restore",
 			largeBackwardJump:
+				isSameEdition(currentPoint, restoredPoint) &&
 				currentPoint.sectionIndex - restoredPoint.sectionIndex >= 2,
 			force: true,
 		});
@@ -529,6 +692,7 @@ export const restoreProgress = mutation({
 			lastBlockIndex: restoredPoint.blockIndex,
 			lastBlockOffset: restoredPoint.blockOffset,
 			lastSectionFraction: restoredPoint.sectionFraction,
+			mark: restoredPoint.mark,
 			lastBookFraction: undefined,
 			updatedAt: now,
 			lastActivityAt: now,
@@ -546,6 +710,7 @@ export const restoreProgress = mutation({
 			lastBlockIndex: restoredPoint.blockIndex,
 			lastBlockOffset: restoredPoint.blockOffset,
 			lastSectionFraction: restoredPoint.sectionFraction,
+			mark: restoredPoint.mark,
 		};
 	},
 });
@@ -704,8 +869,11 @@ export const listByUser = query({
 			const lastIndex = entry.lastSectionIndex ?? 0;
 			// For places without lastBookFraction, and for web clients from before it:
 			// completed chapters plus the fraction of the current one.
-			const progress =
-				totalSections > 0
+			const isOfThisFile =
+				fileOfEdition(entry.mark?.edition) === fileOfBook(book);
+			const progress = !isOfThisFile
+				? (entry.mark?.progress ?? 0)
+				: totalSections > 0
 					? Math.min(
 							(lastIndex + (entry.lastSectionFraction ?? 0)) / totalSections,
 							1,
@@ -717,6 +885,7 @@ export const listByUser = query({
 				lastSectionIndex: lastIndex,
 				lastSectionFraction: entry.lastSectionFraction,
 				lastBookFraction: entry.lastBookFraction,
+				edition: entry.mark?.edition,
 				placeUpdatedAt: placeVersion(entry),
 				placeDeviceId: entry.progressDeviceId,
 				totalSections,
