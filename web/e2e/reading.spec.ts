@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
 import { chapterLine, searchFor } from "./reader";
+import { place, scrollToPart } from "./readerFixture";
 
 // The whole local-first spine in one journey: account → import (parse to
 // IndexedDB) → read → position persists across reload → whole-book search
@@ -67,8 +68,10 @@ test("sign up, import, read, restore, search", async ({ page }) => {
 
 	// ── Scroll deep, wait for the trailing progress save, reload ───────────
 	const target = scroller(page).locator('[data-chunk-index="20"]');
-	await target.scrollIntoViewIfNeeded();
-	await page.waitForTimeout(1200);
+	await scrollToPart(target);
+	await expect
+		.poll(async () => (await place(page))?.blockIndex)
+		.toBeGreaterThan(0);
 	const savedTop = await scroller(page).evaluate((el) => el.scrollTop);
 	expect(savedTop).toBeGreaterThan(0);
 

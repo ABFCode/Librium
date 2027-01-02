@@ -7,7 +7,7 @@ import {
 	openPanel,
 	searchFor,
 } from "./reader";
-import { openNewBook, shell, text } from "./readerFixture";
+import { openNewBook, scrollToPart, shell, text } from "./readerFixture";
 
 // Books that are one file with one entry in their contents, and chapters so long
 // that they are drawn in pieces.
@@ -93,7 +93,7 @@ test("a whole novel in one entry has its chapters", async ({ page }) => {
 	await expect(paragraph(page, "Tale 3, line 1.")).toBeInViewport();
 
 	// The place is saved as before there were chapters: by section and block.
-	await paragraph(page, "Tale 3, line 30.").evaluate((e) => e.scrollIntoView());
+	await scrollToPart(paragraph(page, "Tale 3, line 30."));
 	await expect
 		.poll(async () => (await saved(page)).blockIndex)
 		.toBeGreaterThan(145);
@@ -183,7 +183,7 @@ test("the percentage goes by the length of the text", async ({ page }) => {
 	await expect(where).toContainText("0.0%");
 	await chooseChapter(page, 2);
 	await expect(where).toContainText(/\b25%/);
-	await paragraph(page, "Late 90.").evaluate((e) => e.scrollIntoView());
+	await scrollToPart(paragraph(page, "Late 90."));
 	await expect(where).toContainText(/\b6[23]%/);
 	await expect
 		.poll(async () => (await saved(page)).bookFraction)
@@ -294,7 +294,7 @@ test("a book that is read again with other cuts keeps the place", async ({
 		"aria-valuetext",
 		"Chapter 3",
 	);
-	await paragraph(page, "Tale 3, line 30.").evaluate((e) => e.scrollIntoView());
+	await scrollToPart(paragraph(page, "Tale 3, line 30."));
 	await expect
 		.poll(async () => (await saved(page)).blockIndex)
 		.toBeGreaterThan(145);
@@ -311,8 +311,6 @@ test("a book that is read again with other cuts keeps the place", async ({
 			.where("bookId")
 			.equals(bookId)
 			.sortBy("orderIndex");
-		await db.books.update(bookId, { parserVersion: "older" });
-		await new Promise((resolve) => setTimeout(resolve, 300));
 		const parts = sections[1].parts.map(
 			(part: { title: string; from: number }) => ({
 				title: `${part.title}, anew`,
@@ -320,7 +318,8 @@ test("a book that is read again with other cuts keeps the place", async ({
 			}),
 		);
 		sections[1] = { ...sections[1], parts };
-		await saveImportedBook({ bookId, title, sections, images: [] });
+		const newer = { bookId, title, sections, images: [] };
+		await saveImportedBook(newer, db, { parserVersion: "newer" });
 	});
 	await expect(chapterLine(page)).toHaveAttribute(
 		"aria-valuetext",

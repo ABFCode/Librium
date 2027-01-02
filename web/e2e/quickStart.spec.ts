@@ -1,6 +1,6 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 import { chooseChapter } from "./reader";
-import { openNewBook, text } from "./readerFixture";
+import { openNewBook, place, scrollTo, text } from "./readerFixture";
 
 // What is on this device shows at once, and the sign-in is checked behind it.
 
@@ -34,25 +34,6 @@ const holdSignIn = async (page: Page) => {
 	};
 };
 
-const place = (page: Page) =>
-	page.evaluate(async () => {
-		const { db } = await import(
-			/* @vite-ignore */ `${location.origin}/src/lib/db.ts`
-		);
-		const [row] = await db.progress.toArray();
-		if (!row) {
-			return null;
-		}
-		const { sectionIndex, blockIndex, dirty, syncedServerTime } = row;
-		return { sectionIndex, blockIndex, dirty, syncedServerTime };
-	});
-
-/** As by hand: a page that moves without that was moved by late pictures or lines. */
-const scrollTo = (page: Page, top: number) =>
-	text(page).evaluate((element, top) => {
-		element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
-		element.scrollTo(0, top);
-	}, top);
 const scrolled = (page: Page) =>
 	text(page).evaluate((element) => element.scrollTop);
 

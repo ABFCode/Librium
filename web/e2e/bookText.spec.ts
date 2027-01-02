@@ -1,7 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildEpub } from "./fixtureEpub";
 import { chapterLine } from "./reader";
-import { isQuiet, openNewBook, shell, text } from "./readerFixture";
+import {
+	isQuiet,
+	openNewBook,
+	scrollToPart,
+	shell,
+	text,
+} from "./readerFixture";
 
 // What real books do that a tidy one doesn't, and how the reader shows it.
 
@@ -84,9 +90,7 @@ test("a book that is read again while it is open keeps the place", async ({
 	test.setTimeout(90_000);
 	const title = "Read Again";
 	await openNewBook(page, title);
-	await paragraph(page, "Chapter one, paragraph 20.").evaluate((element) =>
-		element.scrollIntoView(),
-	);
+	await scrollToPart(paragraph(page, "Chapter one, paragraph 20."));
 	await page.waitForTimeout(700);
 	await expect(paragraph(page, "Chapter one, paragraph 20.")).toBeInViewport();
 	const before = await topOf(page, "Chapter one, paragraph 20.");
@@ -100,9 +104,7 @@ test("a book that is read again while it is open keeps the place", async ({
 			.where("bookId")
 			.equals(book.bookId)
 			.sortBy("orderIndex");
-		await db.books.update(book.bookId, { parserVersion: "older" });
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		await saveImportedBook({
+		const newer = {
 			bookId: book.bookId,
 			title: book.title,
 			images: [],
@@ -123,7 +125,8 @@ test("a book that is read again while it is open keeps the place", async ({
 				},
 				{ ...old[2] },
 			],
-		});
+		};
+		await saveImportedBook(newer, db, { parserVersion: "newer" });
 	});
 	await expect(chapterLine(page)).toHaveAttribute(
 		"aria-valuetext",

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
 import { chapterLine, closePanel, searchFor } from "./reader";
+import { scrollToPart } from "./readerFixture";
 
 const password = "e2e-password-123";
 const title = "Offline PWA Fixture";
@@ -93,7 +94,7 @@ test("production PWA cold-starts the library and reader offline", async ({
 
 	await closePanel(offlinePage);
 	const target = reader.locator('[data-chunk-index="2"]');
-	await target.scrollIntoViewIfNeeded();
+	await scrollToPart(target);
 	await offlinePage.locator(".reader-bookmark-button").click();
 	await expect(offlinePage.locator(".reader-bookmark-notice")).toHaveText(
 		/Bookmark added/,
