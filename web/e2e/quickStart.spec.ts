@@ -95,6 +95,27 @@ const holdText = (page: Page) =>
 		});
 	});
 
+test("a late image cannot undo a scroll before its event arrives", async ({
+	page,
+}) => {
+	await openNewBook(page, "First scroll");
+	await hasTypeface(page);
+	await syncedPlace(page);
+	const top = await text(page).evaluate((element) => {
+		const image = document.createElement("img");
+		image.hidden = true;
+		element.append(image);
+		element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+		element.scrollTo(0, 200);
+		// Image and font callbacks can run before the next frame delivers scroll.
+		image.dispatchEvent(new Event("load"));
+		image.remove();
+		return element.scrollTop;
+	});
+	expect(top).toBe(200);
+	await syncedPlace(page, 0);
+});
+
 test("books show and open before the sign-in is confirmed", async ({
 	page,
 }) => {
