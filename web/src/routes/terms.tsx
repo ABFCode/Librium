@@ -13,25 +13,26 @@ function TermsPage() {
 				<div>
 					<h1 className="text-3xl">Terms of service</h1>
 					<p className="mt-1 text-sm text-[var(--muted-2)]">
-						Effective July 2026 · <Link to="/privacy">Privacy policy</Link>
+						Effective January 2027 · <Link to="/privacy">Privacy policy</Link>
 					</p>
 				</div>
 
 				<section className="flex flex-col gap-4 text-sm leading-relaxed text-[var(--muted)]">
 					<p>
-						Librium is a reading app for EPUBs and text files you already have.
-						Your library is yours: books you import are stored for your account
-						only, are never shared, published, or used for anything besides
-						showing them back to you, and can be exported as EPUB files at any
-						time.
+						Librium is a reading app for EPUBs and text files. Your library is
+						yours: books you import are stored for your account only, are never
+						shared, published, or used for anything besides showing them back to
+						you, and can be exported as EPUB files at any time.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">Your content</h2>
 					<p>
-						You may only upload content you have the right to possess. Librium
-						hosts no catalog, sells no books, and fetches no book content from
-						anywhere. Everything in your library got there because you put it
-						there. You are responsible for what you upload.
+						Only add books you have the right to keep. You can upload your own
+						files or choose an edition in Discover. Check the rights where you
+						live. Discover includes works that Project Gutenberg marks as public
+						domain in the United States and links to Standard Ebooks. For
+						Gutenberg editions, Start reading and Add to library both download
+						the EPUB and back it up like any other book.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">

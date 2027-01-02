@@ -297,6 +297,11 @@ export const eraseLibraryInternal = internalMutation({
 					.query("userSettings")
 					.withIndex("by_user", (q) => q.eq("userId", userId))
 					.take(ERASE_ROWS),
+			() =>
+				db
+					.query("catalogDownloads")
+					.withIndex("by_user", (q) => q.eq("userId", userId))
+					.take(ERASE_ROWS),
 		];
 		for (const next of nextRows) {
 			const rows = await next();

@@ -115,9 +115,14 @@ export const LibraryScene = ({ books, coverUrls }: LibrarySceneProps) => {
 					<p>
 						Add the books you have. They open on every device, even offline.
 					</p>
-					<Link className="pill" to="/import">
-						Add books
-					</Link>
+					<div className="scene-actions">
+						<Link className="pill" to="/import">
+							Add books
+						</Link>
+						<Link className="scene-link" to="/discover">
+							Browse free books
+						</Link>
+					</div>
 				</div>
 			</section>
 		);

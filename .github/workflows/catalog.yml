@@ -1,0 +1,44 @@
+name: Refresh Discover
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: refresh-discover
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refresh public metadata and thumbnails
+        run: |
+          curl -fsSL --retry 3 https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2 -o "$RUNNER_TEMP/rdf.tar.bz2"
+          curl -fsSL --retry 3 https://standardebooks.org/feeds/atom/new-releases -o "$RUNNER_TEMP/releases.xml"
+          digest=$(sha256sum "$RUNNER_TEMP/rdf.tar.bz2" | cut -d' ' -f1)
+          if [ "$digest" != "$(cat web/catalog/rdf.sha256)" ]; then
+            python3 web/catalog/build.py "$RUNNER_TEMP/rdf.tar.bz2"
+          fi
+          python3 web/catalog/art.py "$RUNNER_TEMP/releases.xml"
+          python3 web/catalog/check.py
+      - name: Propose changes for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add web/catalog
+          if git diff --cached --quiet; then exit 0; fi
+          pending=$(gh pr list --state open --search 'in:title "Refresh Discover catalog" author:app/github-actions' --json number --jq 'length')
+          if [ "$pending" != 0 ]; then echo "A refresh is already awaiting review."; exit 0; fi
+          branch="automation/discover-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh Discover catalog'
+          git push origin "$branch"
+          gh pr create --head "$branch" --title 'Refresh Discover catalog' --body 'Generated from Project Gutenberg RDF and Standard Ebooks new releases. Review the generated files and run catalog tests before merging.'

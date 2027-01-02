@@ -56,12 +56,18 @@ export const registerImport = mutation({
 		sectionCount: v.number(),
 		contentHash: v.string(),
 		metadata: metadataSchema,
+		gutenbergId: v.optional(v.number()),
 	},
 	handler: async (ctx, args) => {
 		const userId = await requireViewerUserId(ctx);
 		if (!/^[a-f0-9]{64}$/.test(args.contentHash)) {
 			throw new Error("Invalid content hash.");
 		}
+		if (
+			args.gutenbergId !== undefined &&
+			(!Number.isSafeInteger(args.gutenbergId) || args.gutenbergId < 1)
+		)
+			throw new Error("Invalid edition number.");
 		const existing = await ctx.db
 			.query("books")
 			.withIndex("by_owner_hash", (q) =>
@@ -69,6 +75,10 @@ export const registerImport = mutation({
 			)
 			.first();
 		if (existing) {
+			if (args.gutenbergId && !existing.gutenbergId)
+				await ctx.db.patch("books", existing._id, {
+					gutenbergId: args.gutenbergId,
+				});
 			return {
 				bookId: existing._id,
 				alreadyAttached: Boolean(existing.epubKey),
@@ -97,6 +107,7 @@ export const registerImport = mutation({
 			seriesIndex: m.seriesIndex,
 			subjects: m.subjects,
 			identifiers: m.identifiers,
+			gutenbergId: args.gutenbergId,
 			sectionCount: args.sectionCount,
 			fileName: args.fileName,
 			fileSize: args.fileSize,

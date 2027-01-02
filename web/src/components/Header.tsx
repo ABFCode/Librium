@@ -15,11 +15,13 @@ type HeaderProps = {
 	isOverScene?: boolean;
 	// Only people who are signed in get to see this page.
 	isForMembers?: boolean;
+	discovering?: boolean;
 };
 
 export default function Header({
 	isOverScene = false,
 	isForMembers = false,
+	discovering = false,
 }: HeaderProps) {
 	const { data: session, isPending } = authClient.useSession();
 	const user = session?.user;
@@ -50,8 +52,11 @@ export default function Header({
 
 	return (
 		<header className={`app-header ${isOverScene ? "is-over-scene" : ""}`}>
-			<nav className="page-width flex h-full items-center gap-7">
-				<Link className="wordmark" to={isMember ? "/library" : "/"}>
+			<nav className="page-width flex h-full items-center gap-2 md:gap-7">
+				<Link
+					className="wordmark max-[360px]:text-xl"
+					to={isMember ? "/library" : "/"}
+				>
 					Librium
 				</Link>
 				{isMember ? (
@@ -62,6 +67,13 @@ export default function Header({
 							activeProps={{ className: "is-active" }}
 						>
 							Library
+						</Link>
+						<Link
+							className="header-link"
+							to="/discover"
+							activeProps={{ className: "is-active" }}
+						>
+							Discover
 						</Link>
 						{showAdmin ? (
 							<Link
@@ -74,8 +86,16 @@ export default function Header({
 						) : null}
 					</div>
 				) : null}
-				<div className="ml-auto flex items-center gap-2.5">
+				<div className="ml-auto flex items-center gap-2.5 max-[360px]:gap-1.5">
 					<ConnectionNote />
+					{isMember && (
+						<Link
+							className="header-link md:hidden text-sm"
+							to={discovering ? "/library" : "/discover"}
+						>
+							{discovering ? "Library" : "Discover"}
+						</Link>
+					)}
 					{isMember ? (
 						<>
 							<Link

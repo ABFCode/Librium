@@ -10,6 +10,8 @@ import { highlightColor } from "./highlightColor";
 const users = defineTable({
 	authProvider: v.string(),
 	externalId: v.string(),
+	// Older local Discover previews wrote this before catalogDownloads existed.
+	catalogDownloadAt: v.optional(v.number()),
 	email: v.optional(v.string()),
 	name: v.optional(v.string()),
 	createdAt: v.number(),
@@ -29,6 +31,7 @@ const books = defineTable({
 	// Linked source page (e.g. a NovelUpdates series URL) — set by the user,
 	// used for "Open source page" and page-based metadata fetch.
 	sourceUrl: v.optional(v.string()),
+	gutenbergId: v.optional(v.number()),
 	identifiers: v.optional(
 		v.array(
 			v.object({
@@ -530,6 +533,12 @@ const deviceDays = defineTable({
 }).index("by_day", ["day", "browser", "name"]);
 
 export default defineSchema({
+	catalogDownloads: defineTable({
+		userId: v.id("users"),
+		day: v.number(),
+		count: v.number(),
+		last: v.number(),
+	}).index("by_user", ["userId"]),
 	deviceProblems,
 	deviceReports,
 	deviceDays,

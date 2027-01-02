@@ -166,3 +166,37 @@ describe("import queue", () => {
 		expect(statuses()).toEqual([]);
 	});
 });
+
+it("keeps a download across pages, retries with fresh bytes, and isolates accounts", async () => {
+	const queue = new ImportQueue();
+	queue.open("reader");
+	const load = vi
+		.fn()
+		.mockResolvedValueOnce(file("bad.epub"))
+		.mockResolvedValueOnce(file("good.epub"));
+	const entry = { id: 1342, title: "Pride and Prejudice", load };
+	const importer = vi
+		.fn<Importer>()
+		.mockRejectedValueOnce(new Error("damaged"))
+		.mockResolvedValue({});
+	queue.addCatalog(entry, importer, () => true);
+	queue.open("reader");
+	queue.addCatalog(entry, importer, () => true);
+	await expect.poll(() => queue.getItems()[0].status).toBe("failed");
+	queue.retry(queue.getItems()[0].id, importer, () => true);
+	await expect.poll(() => queue.getItems()[0].status).toBe("done");
+	expect(load).toHaveBeenCalledTimes(2);
+	expect(importer.mock.calls.map(([book, , id]) => [book.name, id])).toEqual([
+		["bad.epub", 1342],
+		["good.epub", 1342],
+	]);
+	queue.addCatalog(
+		{ ...entry, load: async () => file("late.epub") },
+		importer,
+		() => true,
+	);
+	queue.open("other");
+	await Promise.resolve();
+	expect(queue.getItems()).toEqual([]);
+	expect(importer).toHaveBeenCalledTimes(2);
+});

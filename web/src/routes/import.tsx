@@ -173,6 +173,9 @@ function AddBooks() {
 						>
 							Choose a folder
 						</button>
+						<Link className="scene-link" to="/discover">
+							Browse free books
+						</Link>
 					</div>
 					{problem}
 					<StorageLine />
@@ -273,7 +276,7 @@ const describe = (item: ImportItem): string => {
 			return item.warning ?? chapters;
 		case "failed":
 			return item.saved
-				? "On this device. Not backed up yet, and Librium will try again."
+				? "Saved on this device. Cloud backup incomplete."
 				: (item.error ?? "Couldn't add this file");
 	}
 };

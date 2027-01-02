@@ -26,7 +26,7 @@ type ImportDeps = {
 /** A file becomes a book: read here, saved here, then backed up to the cloud. */
 export const makeImporter =
 	({ convex, registerImport, database }: ImportDeps): Importer =>
-	async (file, onSaved) => {
+	async (file, onSaved, gutenbergId) => {
 		noteStep("Adding a book");
 		let bytes = new Uint8Array(await file.arrayBuffer());
 		const textImport = isTextImport(file.name);
@@ -89,6 +89,7 @@ export const makeImporter =
 		try {
 			const registration = await registerImport({
 				fileName: file.name,
+				gutenbergId,
 				fileSize: storedSize,
 				sectionCount: payload.sections.length,
 				contentHash,

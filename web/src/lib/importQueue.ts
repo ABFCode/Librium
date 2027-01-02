@@ -7,7 +7,13 @@ export type SavedBook = {
 	cover?: Blob;
 };
 
+export type CatalogImport = {
+	id: number;
+	title: string;
+	load: () => Promise<File>;
+};
 export type ImportItem = {
+	catalog?: CatalogImport;
 	id: string;
 	file: File;
 	status: "waiting" | "importing" | "done" | "failed";
@@ -26,6 +32,7 @@ export type ImportItem = {
 export type Importer = (
 	file: File,
 	onSaved: (book: SavedBook | null) => void,
+	gutenbergId?: number,
 ) => Promise<{ warning?: string }>;
 
 const fileKey = (file: File) =>
@@ -134,6 +141,27 @@ export class ImportQueue {
 		return true;
 	}
 
+	addCatalog(
+		catalog: CatalogImport,
+		importer: Importer,
+		isSameOwner: () => boolean,
+	) {
+		const previous = this.items.find((item) => item.catalog?.id === catalog.id);
+		if (previous) {
+			if (previous.status === "importing" || previous.status === "waiting")
+				return;
+			if (previous.saved?.coverUrl)
+				URL.revokeObjectURL(previous.saved.coverUrl);
+		}
+		// Only the label stays in memory. Retrying obtains a fresh copy.
+		const file = new File([], `${catalog.title}.epub`);
+		this.set([
+			...this.items.filter((item) => item !== previous),
+			{ catalog, file, id: crypto.randomUUID(), status: "waiting" },
+		]);
+		void this.run(importer, isSameOwner);
+	}
+
 	retry(id: string, importer: Importer, isSameOwner: () => boolean) {
 		this.patch(id, { status: "waiting", error: undefined });
 		void this.run(importer, isSameOwner);
@@ -169,13 +197,23 @@ export class ImportQueue {
 			this.patch(next.id, { status: "importing" });
 			let result: Partial<ImportItem>;
 			try {
-				const { warning } = await importer(next.file, (book) => {
-					if (isCurrent()) {
-						this.patch(next.id, {
-							saved: book ? withCoverUrl(book) : undefined,
-						});
-					}
-				});
+				const file = next.catalog ? await next.catalog.load() : next.file;
+				if (!isCurrent()) return;
+				if (!isSameOwner()) {
+					this.reset();
+					return;
+				}
+				const { warning } = await importer(
+					file,
+					(book) => {
+						if (isCurrent()) {
+							this.patch(next.id, {
+								saved: book ? withCoverUrl(book) : undefined,
+							});
+						}
+					},
+					next.catalog?.id,
+				);
 				result = { status: "done", warning };
 			} catch (err) {
 				result = {
