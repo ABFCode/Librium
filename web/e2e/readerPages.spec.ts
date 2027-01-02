@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { chapterLine } from "./reader";
-import { isQuiet, openNewBook, shell, tap, text } from "./readerFixture";
+import { isQuiet, openNewBook, place, shell, tap, text } from "./readerFixture";
 
 const pageNumber = (page: Page) => page.locator(".reader-page-number");
 const chapterIs = (page: Page, name: RegExp) =>
@@ -196,10 +196,13 @@ test("the line leads to a chapter, also after a reload", async ({ page }) => {
 	const start = await text(page).innerText();
 	await dragTo(0.98);
 	await expect(text(page)).not.toContainText("Chapter one, paragraph 2");
+	await expect.poll(async () => (await place(page))?.sectionIndex).toBe(2);
 	await page.reload();
 	await expect(text(page)).toContainText("paragraph 2");
 	await dragTo(0.02);
 	await expect.poll(() => text(page).innerText()).toBe(start);
+	// Let go where it already was, its label goes all the same.
+	await dragTo(0.02);
 });
 
 test("the end of a chapter names the one after it, also while that opens", async ({

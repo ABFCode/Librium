@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { buildFixtureEpub } from "./fixtureEpub";
 
 /** A new account with one book, open at its first chapter. Its email address. */
@@ -57,3 +57,31 @@ export const tap = async (page: Page, across: number, down = 0.5) => {
 		box.y + box.height * down,
 	);
 };
+
+/** What this device has saved of its first book. */
+export const place = (page: Page) =>
+	page.evaluate(async () => {
+		const { db } = await import(
+			/* @vite-ignore */ `${location.origin}/src/lib/db.ts`
+		);
+		const [row] = await db.progress.toArray();
+		if (!row) {
+			return null;
+		}
+		const { sectionIndex, blockIndex, dirty, syncedServerTime } = row;
+		return { sectionIndex, blockIndex, dirty, syncedServerTime };
+	});
+
+/** As by hand: a page that moves without that was moved by late pictures or lines. */
+export const scrollTo = (page: Page, top: number) =>
+	text(page).evaluate((element, top) => {
+		element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+		element.scrollTo(0, top);
+	}, top);
+
+/** The same, to a part of the text. */
+export const scrollToPart = (part: Locator) =>
+	part.evaluate((element) => {
+		element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+		element.scrollIntoView();
+	});

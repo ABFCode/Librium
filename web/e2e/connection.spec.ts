@@ -1,6 +1,6 @@
 import { type AddressInfo, createServer } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
-import { openNewBook } from "./readerFixture";
+import { openNewBook, scrollTo } from "./readerFixture";
 
 // A phone's connection can die without a word: requests are neither answered
 // nor refused. What the page does then, and what it reports about it.
@@ -160,9 +160,7 @@ test("a place is saved soon after the live connection has died", async ({
 		line.isDead = true;
 	}
 	const before = lines.length;
-	await page
-		.locator(".reader-main-scroll")
-		.evaluate((element) => element.scrollBy(0, 600));
+	await scrollTo(page, 600);
 	await expect.poll(isSaved).toBe(false);
 	// Convex alone would take a minute to notice.
 	await expect.poll(isSaved, { timeout: 30_000 }).toBe(true);

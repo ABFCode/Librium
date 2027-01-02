@@ -2589,7 +2589,11 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 										"--done": `${((dragged ?? activeIndex) / Math.max(1, sections.length - 1)) * 100}%`,
 									} as CSSProperties
 								}
-								onChange={(event) => setDragged(Number(event.target.value))}
+								onChange={(event) => {
+									const index = Number(event.target.value);
+									// Let go where it was, it sends no change event.
+									setDragged(index === activeIndex ? null : index);
+								}}
 							/>
 							<button
 								type="button"
