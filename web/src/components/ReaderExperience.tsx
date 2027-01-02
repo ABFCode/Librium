@@ -710,6 +710,18 @@ export function ReaderExperience({ bookId, start }: ReaderExperienceProps) {
 	);
 	/** The same place in lines that have changed. */
 	const keepPlace = useCallback(() => {
+		// The browser can move the viewport before it delivers the scroll
+		// event. Let that event capture the new anchor before a late font or
+		// picture can put the reader back at the old one.
+		const container = scroller.current;
+		if (
+			container &&
+			container.dataset.layout !== "pages" &&
+			isTouched.current &&
+			Math.abs(offsetOf(container) - putAt.current) > 2
+		) {
+			return;
+		}
 		if (held.current) {
 			const { blockIndex, fraction } = held.current;
 			placeAt({ place: { blockIndex, fraction } });
