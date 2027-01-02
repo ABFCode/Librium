@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { useCatalogImports } from "../hooks/useCatalogImports";
-import { type Edition, languageName, type Release } from "../lib/catalog";
+import { type Edition, languageName } from "../lib/catalog";
 import { readCatalog } from "../lib/catalogData";
 import { useTrouble } from "../lib/connection";
 import { formatStorage } from "../lib/quotaErrors";
@@ -198,16 +198,13 @@ export function CatalogDetails({
 	imports,
 	close,
 }: {
-	book: Edition | Release;
+	book: Edition;
 	group: Edition[];
 	imports: Imports;
 	close: () => void;
 }) {
 	const [selected, setSelected] = useState(book);
-	const pg = Array.isArray(selected);
-	const [, title, author] = pg
-		? selected
-		: [null, selected.title, selected.author];
+	const [, title, author] = selected;
 	return (
 		<Modal
 			label={title}
@@ -231,68 +228,34 @@ export function CatalogDetails({
 						<p>{author}</p>
 					</div>
 				</div>
-				{pg ? (
-					<>
-						{group.length > 1 && (
-							<label className="catalog-switch">
-								Edition
-								<select
-									aria-label="Edition"
-									value={selected[0]}
-									onChange={(event) =>
-										setSelected(group[event.target.selectedIndex])
-									}
-								>
-									{group.map(([id, , , , , , plain]) => (
-										<option key={id} value={id}>
-											#{id} · {plain ? "Text only" : "With images"}
-											{imports.bookId(id) ? " ✓" : ""}
-										</option>
-									))}
-								</select>
-							</label>
-						)}
-						<About
-							key={selected[0]}
-							book={selected}
-							multiple={group.length > 1}
-						/>
-						{!imports.bookId(selected[0]) && (
-							<p className="text-sm text-muted">
-								Listed as public domain in the US. Check local rights before
-								downloading.
-							</p>
-						)}
-					</>
-				) : (
-					<>
-						<p className="text-sm text-muted">
-							Standard Ebooks · Released {releaseMonth(selected.date)}
-						</p>
-						<p>{selected.summary}</p>
-						<p className="text-sm text-muted">
-							Download the EPUB on Standard Ebooks, then return here to import
-							the file. Check local rights before downloading.
-						</p>
-					</>
+				{group.length > 1 && (
+					<label className="catalog-switch">
+						Edition
+						<select
+							aria-label="Edition"
+							value={selected[0]}
+							onChange={(event) =>
+								setSelected(group[event.target.selectedIndex])
+							}
+						>
+							{group.map(([id, , , , , , plain]) => (
+								<option key={id} value={id}>
+									#{id} · {plain ? "Text only" : "With images"}
+									{imports.bookId(id) ? " ✓" : ""}
+								</option>
+							))}
+						</select>
+					</label>
+				)}
+				<About key={selected[0]} book={selected} multiple={group.length > 1} />
+				{!imports.bookId(selected[0]) && (
+					<p className="text-sm text-muted">
+						Listed as public domain in the US. Check local rights before
+						downloading.
+					</p>
 				)}
 			</div>
-			{pg ? (
-				<Actions key={selected[0]} book={selected} imports={imports} />
-			) : (
-				<div className="catalog-actions">
-					<a
-						href={selected.url}
-						className="pill"
-						target="_blank"
-						rel="noreferrer"
-					>
-						Download from Standard Ebooks{" "}
-						<Icon name="external-link" size={16} />
-					</a>
-					<Link to="/import">Import downloaded file</Link>
-				</div>
-			)}
+			<Actions key={selected[0]} book={selected} imports={imports} />
 		</Modal>
 	);
 }

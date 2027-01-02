@@ -59,15 +59,15 @@ EPUBs are parsed in the browser on upload (no separate parser service).
 
 ## Refreshing Discover
 
-Discover searches [Project Gutenberg metadata](https://www.gutenberg.org/ebooks/offline_catalogs.html) on the device. The first visit caches a compressed index, including summaries for up to 500 popular editions. Opening a book fetches the relevant details file, which includes available summaries, translators and release dates. The app keeps the ten most recent files for offline use. Home shelves use locally hosted thumbnails. Other books have a generated cover. The [Standard Ebooks feed](https://standardebooks.org/feeds/atom) supplies the latest 15 releases. Readers get those EPUBs from the publisher’s site and import them in Add books.
+Discover searches [Project Gutenberg metadata](https://www.gutenberg.org/ebooks/offline_catalogs.html) on the device. The first visit caches a compressed index, including summaries for up to 500 popular editions. Opening a book fetches the relevant details file, which includes available summaries, translators and release dates. The app keeps the ten most recent files for offline use. Home shelves use locally hosted thumbnails. Other books have a generated cover.
 
 The Refresh Discover workflow checks weekly and can be run manually. It proposes updated assets in a pull request where the repository allows GitHub Actions to open one. An existing proposal must be reviewed before the next one is created. Run these commands from the repository root with Python 3.11 or later for a manual refresh.
 
 ```sh
 curl -fL https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2 -o /tmp/gutenberg-rdf.tar.bz2
-curl -fL https://standardebooks.org/feeds/atom/new-releases -o /tmp/standard-releases.xml
 python3 web/catalog/build.py /tmp/gutenberg-rdf.tar.bz2
-python3 web/catalog/art.py /tmp/standard-releases.xml
+python3 web/catalog/art.py
+python3 web/catalog/check.py
 ```
 
 Keep the generated files in `web/catalog` together. The SHA-256 identifies the RDF archive. The builder includes text works marked public domain in the US, preferring EPUB 3 with images and falling back to the edition without illustrations when needed to fit 10 MiB. The server allowlist maps each included ID to this choice. Deploy Convex before the web app.

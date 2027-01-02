@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Edition, Release } from "../lib/catalog";
+import type { Edition } from "../lib/catalog";
 import { Cover } from "./BookCard";
 
 const art = import.meta.glob<string>("../../catalog/covers/*.jpg", {
@@ -7,9 +7,9 @@ const art = import.meta.glob<string>("../../catalog/covers/*.jpg", {
 	import: "default",
 	eager: true,
 });
-export function CatalogCover({ book }: { book: Edition | Release }) {
-	const [key, title] = Array.isArray(book) ? book : [book.cover, book.title];
-	const src = art[`../../catalog/covers/${key}.jpg`];
+export function CatalogCover({ book }: { book: Edition }) {
+	const [id, title] = book;
+	const src = art[`../../catalog/covers/${id}.jpg`];
 	const [failed, setFailed] = useState<string>();
 	if (src && failed !== src)
 		return (
@@ -17,7 +17,6 @@ export function CatalogCover({ book }: { book: Edition | Release }) {
 				<img src={src} alt="" loading="lazy" onError={() => setFailed(src)} />
 			</div>
 		);
-	const id = typeof key === "number" ? key : title.length;
 	const design = (id + Math.floor(id / 10)) % 5;
 	return (
 		<Cover title={title.split(/[:;] /)[0]}>
