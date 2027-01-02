@@ -1,0 +1,22 @@
+[
+	{
+		"title": "Down the rabbit hole",
+		"books": [11, 55, 16, 113, 236, 12, 45, 2591]
+	},
+	{
+		"title": "A mystery to solve",
+		"books": [1661, 863, 2852, 65238, 244, 61262, 2097, 209]
+	},
+	{
+		"title": "Love and second thoughts",
+		"books": [1342, 1260, 768, 105, 158, 161, 2641, 141]
+	},
+	{
+		"title": "Strange new worlds",
+		"books": [35, 84, 164, 36, 5230, 62, 159, 123]
+	},
+	{
+		"title": "After dark",
+		"books": [345, 174, 43, 1952, 2148, 209, 62215, 59828]
+	}
+]

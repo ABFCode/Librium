@@ -14,7 +14,7 @@ function PrivacyPage() {
 				<div>
 					<h1 className="text-3xl">Privacy policy</h1>
 					<p className="mt-1 text-sm text-[var(--muted-2)]">
-						Effective December 2026 · <Link to="/terms">Terms of service</Link>
+						Effective January 2027 · <Link to="/terms">Terms of service</Link>
 					</p>
 				</div>
 
@@ -104,6 +104,14 @@ function PrivacyPage() {
 						handled there. If you look up a book's details, its title, author,
 						or ISBN goes to Open Library and Google Books, with nothing about
 						you.
+					</p>
+
+					<p>
+						Discover searches the catalog on your device. When you add a book,
+						Librium requests its number from a Project Gutenberg mirror without
+						sending your account details. We keep the time of your last request
+						and a daily count to limit downloads. Standard Ebooks links open
+						their site in a new tab.
 					</p>
 
 					<h2 className="mt-2 text-lg text-[var(--ink)]">

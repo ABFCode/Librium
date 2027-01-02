@@ -1,0 +1,410 @@
+@layer components {
+	.discover {
+		padding-block: 30px 86px;
+	}
+	.discover h1 {
+		font-size: clamp(34px, 3.3vw, 48px);
+		margin-right: 20px;
+		line-height: 1.2;
+	}
+	.discover a:not(.pill),
+	.discover .scene-link {
+		color: var(--accent);
+		text-underline-offset: 3px;
+		text-decoration: underline;
+	}
+	.discover :where(a) svg,
+	.catalog-pick svg {
+		display: inline;
+		vertical-align: middle;
+	}
+	.catalog-tools {
+		display: grid;
+		grid-template-columns: auto minmax(240px, 1fr) minmax(170px, 230px) 170px;
+		gap: 12px;
+		margin-bottom: 26px;
+		align-items: center;
+	}
+	.catalog-tools label,
+	.catalog-switch select {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		background: var(--surface);
+		border: 1px solid var(--outline);
+		border-radius: var(--radius-md);
+		min-width: 0;
+		padding: 10px 14px;
+		min-height: 46px;
+		line-height: 1.25;
+	}
+	.catalog-tools input {
+		min-width: 0;
+		flex: 1;
+	}
+	.catalog-tools label:focus-within {
+		outline: 2px solid var(--accent);
+	}
+	body[data-sky] .catalog-tools input:focus-visible {
+		outline: 0;
+	}
+	.catalog-filter {
+		justify-content: space-between;
+	}
+	.catalog-filter svg {
+		flex-shrink: 0;
+	}
+	.catalog-filter select {
+		position: absolute;
+		inset: 0;
+		opacity: 0;
+		width: 100%;
+		cursor: pointer;
+	}
+	.catalog-filter:has(:disabled) {
+		opacity: 0.55;
+	}
+	.catalog-feature {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 24px clamp(18px, 4vw, 60px);
+		background:
+			radial-gradient(ellipse at 0% 90%, #a4845140, transparent 55%),
+			var(--bg-2);
+		border: 1px solid var(--outline);
+		border-radius: var(--radius-lg);
+	}
+	.catalog-pick {
+		display: flex;
+		align-items: center;
+		gap: clamp(24px, 4vw, 56px);
+		text-align: left;
+		min-width: 0;
+	}
+	.discover .book-cover {
+		container-type: inline-size;
+		box-shadow:
+			inset 5px 0 4px #0002,
+			0 9px 15px -9px #0006;
+	}
+	.catalog-pick .book-cover {
+		flex: none;
+		width: 128px;
+		transform: rotate(-4deg);
+		box-shadow: var(--shadow-soft);
+	}
+	.catalog-kicker {
+		font: 700 12px / 1.5 var(--font-body);
+		letter-spacing: 0.125em;
+		text-transform: uppercase;
+		color: var(--accent);
+	}
+	.catalog-pick h2 {
+		margin: 4px 0;
+		font-size: clamp(24px, 3vw, 38px);
+		line-height: 1.16;
+	}
+	.catalog-pick p {
+		margin: 12px 0;
+		color: var(--muted);
+		max-width: 56ch;
+	}
+	.catalog-pick strong {
+		color: var(--accent);
+		font-size: 15px;
+	}
+	.catalog-arrows {
+		display: flex;
+		flex: none;
+		gap: 6px;
+	}
+	.catalog-arrows .icon-btn {
+		width: 44px;
+		height: 44px;
+		flex: none;
+		border: 1px solid var(--outline);
+		background: var(--surface);
+	}
+	.catalog-section {
+		margin-top: 32px;
+		scroll-margin-top: 20px;
+	}
+	.discover .catalog-heading a {
+		margin-left: auto;
+		font-size: 15px;
+	}
+	.catalog-chips {
+		display: flex;
+		gap: 8px;
+		margin: -6px 0 12px;
+		padding: 4px 0;
+		overflow: auto;
+		scrollbar-width: thin;
+	}
+	.catalog-chips button {
+		padding: 8px 15px;
+		border-radius: 99px;
+		border: 1px solid var(--outline);
+		white-space: nowrap;
+		font-weight: 550;
+		font-size: 14px;
+	}
+	.catalog-chips [aria-pressed="true"] {
+		background: var(--ink);
+		color: var(--surface);
+	}
+	.catalog-strip {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: calc((100% - 140px) / 8);
+		gap: 20px;
+		overflow-x: auto;
+		scrollbar-width: thin;
+		align-items: start;
+		padding: 6px 0 14px;
+		scroll-snap-type: x proximity;
+	}
+	.catalog-strip button {
+		scroll-snap-align: start;
+	}
+	.catalog-strip button:hover .book-cover {
+		transform: translateY(-4px);
+	}
+	.catalog-owned {
+		color: var(--ok);
+		font-size: 13px;
+	}
+	.discover .book-cover.catalog-art {
+		background: var(--surface-3);
+	}
+	.discover .catalog-art img {
+		object-fit: fill;
+	}
+	.catalog-heading {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 6px 14px;
+		margin-bottom: 20px;
+	}
+	.catalog-heading h2 {
+		font-size: 24px;
+	}
+	.catalog-heading .scene-link {
+		margin-left: auto;
+		color: var(--accent);
+	}
+	.discover .book-card {
+		text-align: left;
+		min-width: 0;
+	}
+	.discover .book-title {
+		margin-top: 12px;
+	}
+	.discover .book-cover:not(.catalog-art)::after {
+		content: "";
+		position: absolute;
+		inset: 5%;
+		border: 1px solid #f6d8a578;
+	}
+	.discover .book-cover-title {
+		inset: 0 0 auto;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 5;
+		font-size: 10.5cqw;
+		padding: 12% 11% 0;
+		line-height: 1.21;
+		text-align: center;
+		text-wrap: balance;
+		color: #fff6e3;
+	}
+	.catalog-print {
+		position: absolute;
+		inset: auto 5% 5%;
+		width: 90%;
+		color: #f1d4a1;
+		overflow: hidden;
+	}
+	.catalog-language {
+		font-size: 13px;
+		color: var(--muted-2);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.catalog-language svg {
+		display: inline;
+		vertical-align: baseline;
+	}
+	.catalog-language strong {
+		color: var(--ok);
+	}
+	.catalog-detail {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		max-width: 610px;
+		width: 100%;
+		max-height: 90dvh;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+	}
+	.catalog-body {
+		overflow: auto;
+		padding: 28px 30px 20px;
+		overscroll-behavior: contain;
+	}
+	.catalog-body > p {
+		margin-top: 12px;
+		line-height: 1.48;
+	}
+	.catalog-body .catalog-kicker {
+		margin-top: 20px;
+	}
+	.catalog-body .catalog-summary {
+		font-size: 15px;
+		margin-top: 5px;
+	}
+	.catalog-switch {
+		display: flex;
+		align-items: center;
+		margin-top: 20px;
+		gap: 10px;
+		font-size: 15px;
+	}
+	.catalog-switch select {
+		flex: 1;
+		min-height: 40px;
+		padding: 8px;
+		background: var(--surface-2);
+	}
+	.catalog-actions {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 10px 24px;
+		padding: 16px 30px;
+		border-top: 1px solid var(--outline);
+		background: var(--surface);
+	}
+	.catalog-actions p {
+		width: 100%;
+	}
+	.catalog-actions .scene-link {
+		font-weight: 600;
+	}
+	.catalog-edition {
+		display: grid;
+		grid-template-columns: 108px minmax(0, 1fr);
+		align-items: center;
+		gap: 24px;
+		padding-right: 24px;
+	}
+	.catalog-edition h2 {
+		font-size: 27px;
+		line-height: 1.2;
+		margin-bottom: 7px;
+	}
+	@media (max-width: 1050px) {
+		.catalog-tools {
+			grid-template-columns: 1fr 1fr;
+		}
+		.catalog-strip {
+			grid-auto-columns: 150px;
+		}
+	}
+	@media (max-width: 819px) {
+		.catalog-tools {
+			gap: 8px;
+			margin-bottom: 18px;
+		}
+		.catalog-search,
+		.catalog-tools h1 {
+			grid-column: 1 / -1;
+		}
+		.catalog-tools h1 {
+			margin-bottom: 8px;
+		}
+		.catalog-tools .catalog-filter {
+			padding: 8px 10px;
+			font-size: 15px;
+			height: 100%;
+			gap: 4px;
+			overflow-wrap: anywhere;
+		}
+		.discover {
+			padding-top: 18px;
+		}
+		.discover .book-grid {
+			grid-template-columns: repeat(auto-fill, minmax(min(42%, 140px), 1fr));
+		}
+		.catalog-detail {
+			max-height: 94dvh;
+		}
+		.catalog-body {
+			padding: 24px 18px 16px;
+		}
+		.catalog-actions {
+			padding: 14px 16px;
+			gap: 10px 16px;
+			font-size: 15px;
+		}
+		.catalog-actions .pill {
+			height: 44px;
+			font-size: 15px;
+			padding: 0 16px;
+		}
+		.catalog-edition {
+			grid-template-columns: 83px minmax(0, 1fr);
+			gap: 14px;
+			padding-right: 24px;
+		}
+		.catalog-edition h2 {
+			font-size: 21px;
+		}
+		.catalog-feature {
+			padding: 16px 12px 16px 18px;
+			gap: 10px;
+		}
+		.catalog-arrows {
+			flex-direction: column;
+		}
+		.catalog-pick {
+			gap: 12px;
+		}
+		.catalog-pick .book-cover {
+			width: clamp(64px, 20vw, 108px);
+		}
+		.catalog-pick h2 {
+			font-size: 20px;
+		}
+		.catalog-pick p {
+			display: none;
+		}
+		.catalog-pick strong {
+			display: block;
+			margin-top: 6px;
+			font-size: 14px;
+		}
+		.catalog-kicker {
+			font-size: 10px;
+		}
+		.catalog-heading h2 {
+			font-size: 21px;
+		}
+		.discover .catalog-heading a {
+			font-size: 14px;
+		}
+		.catalog-section {
+			margin-top: 22px;
+		}
+		.catalog-strip {
+			grid-auto-columns: clamp(112px, 36vw, 148px);
+			gap: 14px;
+		}
+	}
+}

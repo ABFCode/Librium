@@ -35,6 +35,9 @@ export const Route = createRootRoute({
 });
 
 function RootLayout() {
+	const discovering = useRouterState({
+		select: (state) => state.location.pathname === "/discover",
+	});
 	const hideChrome = useRouterState({
 		select: (state) =>
 			state.matches.some((match) => match.staticData.chrome === false),
@@ -83,6 +86,7 @@ function RootLayout() {
 				<LocalDatabaseBoundary isGate={isGate}>
 					{hideChrome ? null : (
 						<Header
+							discovering={discovering}
 							isOverScene={isOverScene}
 							isForMembers={isOverScene && !isGate}
 						/>

@@ -79,6 +79,16 @@ const config = defineConfig({
 				// The ready-made pictures of the open book: each device needs only a
 				// few of them, so they are kept once they have been shown.
 				runtimeCaching: [
+					// Cover thumbnails are only needed on Discover.
+					{
+						urlPattern: /\/static\/.*\.jpg$/,
+						handler: "CacheFirst",
+						options: {
+							cacheName: "discover-art",
+							cacheableResponse: { statuses: [200] },
+							expiration: { maxEntries: 150 },
+						},
+					},
 					{
 						urlPattern: /\/static\/.*\.webp$/,
 						handler: "CacheFirst",

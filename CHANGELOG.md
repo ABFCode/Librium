@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.0 - 2027-01-01
+- **Discover free books.** Browse featured reads and five curated shelves, or search over 77,000 Project Gutenberg editions by title, author, number or book link. Filter by language and subject, compare editions and read available summaries.
+- **Start reading or save for later.** Open a Gutenberg book straight away or add it to your Library. Downloads continue while you move between pages. Books use the usual offline storage and private backup.
+- **New from Standard Ebooks.** Browse recent releases, download an EPUB on the publisher’s site and import it in Librium.
+- **Search offline.** After the first visit, the catalog is available on the device. Adding a new book needs a connection.
+- Deploy Convex before the web app. The new catalog functions support the existing importer and track per-account download limits.
+
 ## 0.27.2 - 2026-12-30
 - **Downloaded books open faster.** The reader shows the text on this device straight away, even on the first visit to a book while sign-in is still being checked. If another device has a newer place, the reader goes there when it arrives.
 - **Keep your place as the book loads.** The reader respects the first scroll while fonts and sync are catching up. When another tab updates an open book’s chapters, the reader follows the text without starting a second download.
