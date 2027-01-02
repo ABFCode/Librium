@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.28.0 - 2027-01-01
+## 0.28.0 - 2027-01-02
 - **Discover free books.** Browse featured reads and five curated shelves, or search over 77,000 Project Gutenberg editions by title, author, number or book link. Filter by language and subject, compare editions and read available summaries.
 - **Start reading or save for later.** Open a Gutenberg book straight away or add it to your Library. Downloads continue while you move between pages. Books use the usual offline storage and private backup.
 - **Search offline.** After the first visit, the catalog is available on the device. Adding a new book needs a connection.
 - **Add Kindle books.** Librium now takes `.mobi`, `.azw3`, `.azw` and `.prc` files without copy protection. They are kept as EPUBs, so reading, backup and export work like for any other book. If a folder holds the same book as an EPUB and for Kindle, it is added once.
 - **Keep your first scroll.** A font or image finishing loading as you scroll can no longer pull the page back to its previous position before the browser reports your movement.
+- **The chapter slider lets go.** Its label no longer stays on the page when you let go of the slider on the chapter you were already in.
 - Deploy Convex before the web app. The new catalog functions support the existing importer and track per-account download limits.
 
 ## 0.27.2 - 2026-12-30
